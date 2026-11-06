@@ -1,0 +1,57 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Reads the exact pnpm version from package.json's packageManager field.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up standalone Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Verify Node.js runtime
+        run: node -e "if (process.versions.electron || !/^22\./.test(process.versions.node)) { throw new Error('Standalone Node.js 22 is required') }; console.log('Node.js ' + process.version)"
+
+      - name: Set up Python for HTTPS integration tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install HTTPS test dependency
+        run: python -m pip install cryptography==44.0.3
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The suite includes SQLite tests, so the native module must target Node,
+      # not Electron. pnpm install permits its build via onlyBuiltDependencies
+      # in pnpm-workspace.yaml (pnpm 10 ignores package.json's "pnpm" field).
+      - name: Run tests
+        run: pnpm test
+
+      - name: Verify disabled E2E guard
+        run: node --test tests/e2e/isolation.node.cjs tests/e2e/path-guard.node.cjs
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      # This is the electron-vite development build, not dist:win/NSIS.
+      - name: Build application
+        run: pnpm build

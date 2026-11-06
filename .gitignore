@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+coverage/
+*.log
+.env*
+!.env.example
+.kagent-*/
+.workbuddy/

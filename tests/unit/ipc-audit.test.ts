@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { BrowserWindow } from 'electron';
+import type { AppService } from '../../src/main/ipc/register';
+
+const ipc = vi.hoisted(() => ({ handlers: new Map<string, (event: any, arg: unknown) => Promise<unknown>>() }));
+vi.mock('electron', () => ({ ipcMain: {
+  handle: (channel: string, handler: (event: any, arg: unknown) => Promise<unknown>) => ipc.handlers.set(channel, handler),
+  removeHandler: (channel: string) => ipc.handlers.delete(channel),
+} }));
+import { registerIpc, SafeAppError } from '../../src/main/ipc/register';
+
+describe('audit IPC', () => {
+  it('authenticates the invalidation handshake before consuming it', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const take = vi.fn(() => ({ sessionIds: ['00000000-0000-4000-8000-000000000001'], all: false }));
+    const dispose = registerIpc(window, frame.url, {} as AppService, take);
+    try {
+      const invoke = ipc.handlers.get('kagent:takeAuditInvalidations')!;
+      const event = { sender: contents, senderFrame: frame };
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, undefined)).rejects.toThrow('Unauthorized');
+      await expect(invoke(event, { extra: true })).rejects.toThrow('操作失败');
+      expect(take).not.toHaveBeenCalled();
+      await expect(invoke(event, undefined)).resolves.toEqual({ sessionIds: ['00000000-0000-4000-8000-000000000001'], all: false });
+      expect(take).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+  it('validates request identity and forwards only valid sends', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { sendMessage } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:sendMessage')!;
+      const event = { sender: contents, senderFrame: frame };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001', content: 'hello', requestId: '00000000-0000-4000-8000-000000000002' };
+      await expect(invoke(event, input)).resolves.toBeUndefined();
+      expect(sendMessage).toHaveBeenCalledWith(input);
+      for (const bad of [{ ...input, requestId: 'invalid' }, { sessionId: input.sessionId, content: input.content }, { ...input, extra: true }]) {
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      }
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    } finally { dispose(); }
+  });
+  it('requires the trusted main frame, validates session id, and sanitizes errors', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const listAudit = vi.fn().mockResolvedValue({ toolCalls: [], approvals: [] });
+    const dispose = registerIpc(window, frame.url, { listAudit } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:listAudit')!;
+      const event = { sender: contents, senderFrame: frame };
+      const id = '00000000-0000-4000-8000-000000000001';
+      await expect(invoke(event, id)).resolves.toEqual({ toolCalls: [], approvals: [] });
+      expect(listAudit).toHaveBeenCalledWith(id);
+      await expect(invoke(event, 'bad')).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, id)).rejects.toThrow('Unauthorized');
+      await expect(invoke({ ...event, sender: {} }, id)).rejects.toThrow('Unauthorized');
+      frame.url = 'file:///app/evil.html';
+      await expect(invoke(event, id)).rejects.toThrow('Unauthorized');
+      frame.url = 'file:///app/index.html';
+      listAudit.mockRejectedValueOnce(new Error('secret path'));
+      await expect(invoke(event, id)).rejects.toThrow('操作失败');
+      listAudit.mockRejectedValueOnce(new SafeAppError('会话不存在。'));
+      await expect(invoke(event, id)).rejects.toThrow('会话不存在。');
+      expect(listAudit).toHaveBeenCalledTimes(3);
+    } finally { dispose(); }
+    expect(ipc.handlers.has('kagent:listAudit')).toBe(false);
+  });
+  it('accepts only the workspace and chat modes when creating a session', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const createSession = vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000001' });
+    const dispose = registerIpc(window, frame.url, { createSession } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:createSession')!;
+      const event = { sender: contents, senderFrame: frame };
+      await invoke(event, 'chat');
+      await invoke(event, 'workspace');
+      expect(createSession.mock.calls.map(([mode]) => mode)).toEqual(['chat', 'workspace']);
+      for (const bad of [undefined, 'file:///etc', 'C:\\work', { mode: 'chat' }, 1]) {
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      }
+      expect(createSession).toHaveBeenCalledTimes(2);
+    } finally { dispose(); }
+  });
+});

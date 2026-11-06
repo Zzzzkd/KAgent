@@ -1,0 +1,49 @@
+{
+  "name": "kagent",
+  "version": "0.1.0",
+  "description": "A permission-first Windows desktop agent",
+  "main": "./out/main/index.js",
+  "private": true,
+  "packageManager": "pnpm@10.34.5",
+  "engines": { "node": ">=22.15.0 <23", "pnpm": "10.34.5" },
+  "scripts": {
+    "preinstall": "node -e \"if (process.versions.electron || !/^22\\./.test(process.versions.node)) { console.error('Use standalone Node.js 22 (see .nvmrc), not the DSH Electron runtime.'); process.exit(1) }\"",
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "native:node": "pnpm rebuild better-sqlite3",
+    "native:electron": "node scripts/force-native-rebuild.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "better-sqlite3": "11.10.0",
+    "openai": "4.104.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "22.15.30",
+    "@types/react": "18.3.23",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.5.2",
+    "electron": "35.7.5",
+    "electron-builder": "26.0.12",
+    "electron-vite": "3.1.0",
+    "typescript": "5.8.3",
+    "vite": "6.3.5",
+    "vitest": "3.2.4"
+  },
+  "build": {
+    "appId": "com.kagent.desktop",
+    "productName": "KAgent",
+    "directories": { "output": "dist" },
+    "beforeBuild": "./scripts/force-native-rebuild.cjs",
+    "afterPack": "./scripts/verify-packed-native.cjs",
+    "files": ["out/**/*", "package.json"],
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

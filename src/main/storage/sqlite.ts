@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
+
+export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
+export interface Session {
+  id: string;
+  title: string;
+  workspacePath: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Message {
+  id: string;
+  sessionId: string;
+  role: MessageRole;
+  content: string;
+  createdAt: string;
+}
+export interface CreateSessionInput { title: string; workspacePath: string }
+export interface AddMessageInput { sessionId: string; role: MessageRole; content: string }
+
+export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'unknown';
+// unknown means no reliable final result is available; side effects may have occurred.
+export type AuditToolStatus = 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown';
+export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
+export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
+
+const SCHEMA_VERSION = 3;
+const auditNames = new Set(['list_files', 'read_file', 'search_files', 'propose_file_change', 'unknown']);
+const toolStatuses = new Set(['started', 'succeeded', 'failed', 'cancelled']);
+const approvalStatuses = new Set(['pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed']);
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const roles = new Set<string>(['user', 'assistant', 'tool', 'system']);
+
+function validateInput(input: unknown, keys: string[], allowEmpty: string[] = []): asserts input is Record<string, string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Invalid input');
+  const record = input as Record<string, unknown>;
+  if (Object.keys(record).some((key) => !keys.includes(key))) throw new TypeError('Unexpected input field');
+  for (const key of keys) {
+    if (typeof record[key] !== 'string' || (!allowEmpty.includes(key) && !(record[key] as string).trim())) {
+      throw new TypeError(`Invalid ${key}`);
+    }
+  }
+}
+
+/** Stores conversation data only, never credentials. Callers must keep secrets out of free-text fields. */
+export class SqliteStore {
+  private readonly db: Database.Database;
+
+  constructor(path: string) {
+    this.db = new Database(path);
+    try {
+      this.db.pragma('foreign_keys = ON');
+      this.migrate();
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  private migrate(): void {
+    this.db.transaction(() => {
+      const version = this.db.pragma('user_version', { simple: true }) as number;
+      if (version > SCHEMA_VERSION) throw new Error(`Unsupported database version: ${version}`);
+      if (version < 1) {
+        this.db.exec(`
+          CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_path TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+          );
+          CREATE TABLE messages (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'tool', 'system')),
+            content TEXT NOT NULL, created_at TEXT NOT NULL
+          );
+          CREATE INDEX messages_session_id ON messages(session_id);
+          PRAGMA user_version = 1;
+        `);
+      }
+      if (version < 2) {
+        this.db.exec(`
+          CREATE TABLE tool_calls (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK (name IN ('list_files', 'read_file', 'search_files', 'propose_file_change', 'unknown')),
+            status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed', 'cancelled')), created_at TEXT NOT NULL
+          );
+          CREATE INDEX tool_calls_session_id ON tool_calls(session_id);
+          CREATE TABLE approvals (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            tool_call_id TEXT NOT NULL REFERENCES tool_calls(id) ON DELETE CASCADE,
+            operation TEXT NOT NULL CHECK (operation IN ('create', 'modify')),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed')),
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX approvals_session_id ON approvals(session_id);
+          PRAGMA user_version = 2;
+        `);
+      }
+      if (version < 3) {
+        // Rebuild the child before dropping its old parent so foreign keys stay enabled.
+        this.db.exec(`
+          CREATE TABLE tool_calls_v3 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK (name IN ('list_files', 'read_file', 'search_files', 'propose_file_change', 'unknown')),
+            status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed', 'cancelled', 'unknown')), created_at TEXT NOT NULL
+          );
+          INSERT INTO tool_calls_v3 SELECT * FROM tool_calls ORDER BY rowid;
+          CREATE TABLE approvals_v3 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            tool_call_id TEXT NOT NULL REFERENCES tool_calls_v3(id) ON DELETE CASCADE,
+            operation TEXT NOT NULL CHECK (operation IN ('create', 'modify')),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown')),
+            created_at TEXT NOT NULL
+          );
+          INSERT INTO approvals_v3 SELECT * FROM approvals ORDER BY rowid;
+          DROP TABLE approvals;
+          DROP TABLE tool_calls;
+          ALTER TABLE tool_calls_v3 RENAME TO tool_calls;
+          ALTER TABLE approvals_v3 RENAME TO approvals;
+          CREATE INDEX tool_calls_session_id ON tool_calls(session_id);
+          CREATE INDEX approvals_session_id ON approvals(session_id);
+          PRAGMA user_version = 3;
+        `);
+      }
+    })();
+  }
+
+  /** Call only once at exclusive application startup, before accepting any new work.
+   * Incomplete records have unknown outcomes; their external side effects may have occurred.
+   * A SQLite connection alone does not establish exclusive ownership of the application. */
+  recoverInterruptedAudit(): void {
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE tool_calls SET status = 'unknown' WHERE status = 'started'").run();
+      this.db.prepare("UPDATE approvals SET status = 'unknown' WHERE status = 'pending'").run();
+    })();
+  }
+
+  createSession(input: CreateSessionInput): Session {
+    // An empty workspacePath marks a chat-only session: no root, no file tools.
+    validateInput(input, ['title', 'workspacePath'], ['workspacePath']);
+    const now = new Date().toISOString();
+    const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, createdAt: now, updatedAt: now };
+    this.db.prepare('INSERT INTO sessions (id, title, workspace_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run(session.id, session.title, session.workspacePath, session.createdAt, session.updatedAt);
+    return session;
+  }
+
+  getSession(id: string): Session | undefined {
+    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, created_at AS createdAt,
+      updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
+  }
+
+  listSessions(): Session[] {
+    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, created_at AS createdAt,
+      updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
+  }
+
+  deleteSession(id: string): boolean {
+    return this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes > 0;
+  }
+
+  addMessage(input: AddMessageInput): Message {
+    validateInput(input, ['sessionId', 'role', 'content'], ['content']);
+    if (!roles.has(input.role)) throw new TypeError('Invalid role');
+    const message: Message = { id: randomUUID(), sessionId: input.sessionId, role: input.role, content: input.content, createdAt: new Date().toISOString() };
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(message.id, message.sessionId, message.role, message.content, message.createdAt);
+      this.db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(message.createdAt, message.sessionId);
+    })();
+    return message;
+  }
+
+  listMessages(sessionId: string): Message[] {
+    return this.db.prepare(`SELECT id, session_id AS sessionId, role, content, created_at AS createdAt
+      FROM messages WHERE session_id = ? ORDER BY rowid ASC`).all(sessionId) as Message[];
+  }
+
+  // Audit fields are a strict, bounded vocabulary: no arguments, paths, content, errors or credentials.
+  startToolCall(input: { sessionId: string; name: AuditToolName }): ToolCallRecord {
+    validateInput(input, ['sessionId', 'name']);
+    if (!uuid.test(input.sessionId) || !auditNames.has(input.name)) throw new TypeError('Invalid audit input');
+    const record: ToolCallRecord = { id: randomUUID(), sessionId: input.sessionId, name: input.name, status: 'started', createdAt: new Date().toISOString() };
+    this.db.prepare('INSERT INTO tool_calls VALUES (?, ?, ?, ?, ?)').run(record.id, record.sessionId, record.name, record.status, record.createdAt);
+    return record;
+  }
+
+  finishToolCall(input: { id: string; status: Exclude<AuditToolStatus, 'started' | 'unknown'> }): void {
+    validateInput(input, ['id', 'status']);
+    if (!uuid.test(input.id) || !toolStatuses.has(input.status) || input.status === ('started' as string)) throw new TypeError('Invalid audit input');
+    if (!this.db.prepare("UPDATE tool_calls SET status = ? WHERE id = ? AND status = 'started'").run(input.status, input.id).changes) throw new Error('Tool call not pending');
+  }
+
+  addApproval(input: { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify' }): ApprovalRecord {
+    validateInput(input, ['id', 'sessionId', 'toolCallId', 'operation']);
+    if (![input.id, input.sessionId, input.toolCallId].every(id => uuid.test(id)) || !['create', 'modify'].includes(input.operation)) throw new TypeError('Invalid audit input');
+    const record: ApprovalRecord = { ...input, status: 'pending', createdAt: new Date().toISOString() };
+    if (!this.db.prepare('SELECT 1 FROM tool_calls WHERE id = ? AND session_id = ?').get(input.toolCallId, input.sessionId)) throw new Error('Tool call not found');
+    this.db.prepare('INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?)').run(record.id, record.sessionId, record.toolCallId, record.operation, record.status, record.createdAt);
+    return record;
+  }
+
+  finishApproval(input: { id: string; status: Exclude<AuditApprovalStatus, 'pending' | 'unknown'> }): void {
+    validateInput(input, ['id', 'status']);
+    if (!uuid.test(input.id) || !approvalStatuses.has(input.status) || input.status === ('pending' as string)) throw new TypeError('Invalid audit input');
+    if (!this.db.prepare("UPDATE approvals SET status = ? WHERE id = ? AND status = 'pending'").run(input.status, input.id).changes) throw new Error('Approval not pending');
+  }
+
+  /** Atomically preserve uncertainty after an approval execution throws unexpectedly. */
+  markApprovalOutcomeUnknown(input: { id: string; toolCallId: string }): void {
+    validateInput(input, ['id', 'toolCallId']);
+    if (!uuid.test(input.id) || !uuid.test(input.toolCallId)) throw new TypeError('Invalid audit input');
+    this.db.transaction(() => {
+      const approval = this.db.prepare("UPDATE approvals SET status = 'unknown' WHERE id = ? AND tool_call_id = ? AND status = 'pending'").run(input.id, input.toolCallId);
+      if (!approval.changes) throw new Error('Approval not pending');
+      const call = this.db.prepare("UPDATE tool_calls SET status = 'unknown' WHERE id = ? AND status = 'started'").run(input.toolCallId);
+      if (!call.changes) throw new Error('Tool call not pending');
+    })();
+  }
+
+  listToolCalls(sessionId: string): ToolCallRecord[] {
+    return this.db.prepare('SELECT id, session_id AS sessionId, name, status, created_at AS createdAt FROM tool_calls WHERE session_id = ? ORDER BY rowid').all(sessionId) as ToolCallRecord[];
+  }
+
+  listApprovals(sessionId: string): ApprovalRecord[] {
+    return this.db.prepare('SELECT id, session_id AS sessionId, tool_call_id AS toolCallId, operation, status, created_at AS createdAt FROM approvals WHERE session_id = ? ORDER BY rowid').all(sessionId) as ApprovalRecord[];
+  }
+
+  close(): void { this.db.close(); }
+}

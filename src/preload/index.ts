@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { AppEvent, KAgentApi } from '../shared/api';
+
+const api: KAgentApi = {
+  listSessions: () => ipcRenderer.invoke('kagent:listSessions'),
+  createSession: mode => ipcRenderer.invoke('kagent:createSession', mode),
+  listMessages: sessionId => ipcRenderer.invoke('kagent:listMessages', sessionId),
+  listAudit: sessionId => ipcRenderer.invoke('kagent:listAudit', sessionId),
+  takeAuditInvalidations: () => ipcRenderer.invoke('kagent:takeAuditInvalidations'),
+  deleteSession: sessionId => ipcRenderer.invoke('kagent:deleteSession', sessionId),
+  selectWorkspace: () => ipcRenderer.invoke('kagent:selectWorkspace'),
+  getSettings: () => ipcRenderer.invoke('kagent:getSettings'),
+  saveSettings: input => ipcRenderer.invoke('kagent:saveSettings', input),
+  testConnection: () => ipcRenderer.invoke('kagent:testConnection'),
+  sendMessage: input => ipcRenderer.invoke('kagent:sendMessage', input),
+  stopTask: sessionId => ipcRenderer.invoke('kagent:stopTask', sessionId),
+  respondToApproval: input => ipcRenderer.invoke('kagent:respondToApproval', input),
+  onEvent: callback => {
+    if (typeof callback !== 'function') throw new TypeError('callback must be a function');
+    const listener = (_event: Electron.IpcRendererEvent, value: AppEvent): void => callback(value);
+    ipcRenderer.on('kagent:event', listener);
+    return () => ipcRenderer.removeListener('kagent:event', listener);
+  }
+};
+contextBridge.exposeInMainWorld('kagent', Object.freeze(api));

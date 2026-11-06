@@ -1,0 +1,219 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, open, realpath } from 'node:fs/promises';
+import path from 'node:path';
+import { TextDecoder } from 'node:util';
+
+const MAX_BYTES = 1024 * 1024;
+export type ChangeOperation = 'create' | 'modify';
+export type ChangeStatus = 'pending' | 'applying' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed';
+export interface ChangeRequest {
+  workspaceRoot: string;
+  relativePath: string;
+  operation: ChangeOperation;
+  newContent: string;
+  description: string;
+}
+export interface ChangeProposal extends ChangeRequest {
+  id: string;
+  oldContent: string | null;
+  originalHash: string | null;
+  /** Exact full-file before/after representation; consumers must not interpret it as a unified patch. */
+  diff: { before: string | null; after: string };
+  status: ChangeStatus;
+  error?: string;
+}
+
+class Conflict extends Error {}
+class Cancelled extends Error {}
+function checkCancellation(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Cancelled('Approval cancelled before writing');
+}
+function digest(value: Buffer): string { return createHash('sha256').update(value).digest('hex'); }
+function text(value: Buffer): string {
+  if (value.length > MAX_BYTES || value.some(byte => byte <= 0x08 || byte === 0x0b || byte === 0x0c || (byte >= 0x0e && byte <= 0x1f) || byte === 0x7f)) {
+    throw new Error('File is binary or exceeds the size limit');
+  }
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value); }
+  catch { throw new Error('File is not valid UTF-8'); }
+}
+function validateRequest(request: ChangeRequest): void {
+  if (!request || typeof request.workspaceRoot !== 'string' || !path.isAbsolute(request.workspaceRoot) ||
+      typeof request.relativePath !== 'string' || !request.relativePath ||
+      typeof request.newContent !== 'string' || typeof request.description !== 'string' ||
+      !['create', 'modify'].includes(request.operation)) throw new Error('Invalid change request');
+  const name = request.relativePath;
+  // Reject Windows aliases and default-ignorable Unicode that can mislead reviewers.
+  // Unicode property escapes are supported by the project's Node 22 runtime on all platforms.
+  if (path.isAbsolute(name) || path.win32.isAbsolute(name) || name.includes('\\') || name.includes('\0') ||
+      /[<>:"|?*\x00-\x1f]/.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name) || name.split('/').some(part => !part || part === '.' || part === '..' ||
+        /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
+    throw new Error('Invalid or unsafe relative path');
+  }
+  const bytes = Buffer.from(request.newContent, 'utf8');
+  if (bytes.length > MAX_BYTES || request.newContent.includes('\0') || text(bytes) !== request.newContent) {
+    throw new Error('New content is invalid or too large');
+  }
+}
+function isMissing(error: unknown): boolean { return (error as NodeJS.ErrnoException)?.code === 'ENOENT'; }
+
+/** Conservatively reject symlinks in the root, its ancestors, and every existing target component. */
+async function inspectPath(root: string, relativePath: string): Promise<string> {
+  const absoluteRoot = path.resolve(root);
+  const parsed = path.parse(absoluteRoot);
+  let current = parsed.root;
+  for (const component of absoluteRoot.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
+    current = path.join(current, component);
+    const stat = await lstat(current);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Unsafe workspace path');
+  }
+  const canonicalRoot = await realpath(absoluteRoot);
+  const components = relativePath.split('/');
+  current = absoluteRoot;
+  for (let i = 0; i < components.length; i++) {
+    current = path.join(current, components[i]);
+    try {
+      const stat = await lstat(current);
+      if (stat.isSymbolicLink() || (i < components.length - 1 && !stat.isDirectory()) ||
+          (i === components.length - 1 && !stat.isFile())) throw new Error('Unsafe target path');
+      const actual = await realpath(current);
+      const rel = path.relative(canonicalRoot, actual);
+      if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new Error('Target outside workspace');
+    } catch (error) {
+      if (i === components.length - 1 && isMissing(error)) continue;
+      throw error;
+    }
+  }
+  return current;
+}
+// These path-based checks narrow the race window; they are not an OS sandbox or an
+// atomic, directory-handle-relative open. A concurrent attacker can still race them.
+async function verifyOpenFile(handle: import('node:fs/promises').FileHandle, root: string, relativePath: string): Promise<void> {
+  const opened = await handle.stat({ bigint: true });
+  if (!opened.isFile() || opened.nlink !== 1n || opened.size > BigInt(MAX_BYTES) || opened.ino === 0n) {
+    throw new Error('File is not a safe regular file or its identity is unavailable');
+  }
+  const target = await inspectPath(root, relativePath);
+  const current = await lstat(target, { bigint: true });
+  if (!current.isFile() || current.nlink !== 1n || current.size > BigInt(MAX_BYTES) ||
+      current.ino === 0n || current.dev !== opened.dev || current.ino !== opened.ino) {
+    throw new Error('Target identity changed or is unavailable');
+  }
+}
+async function readRegular(file: string, root: string, relativePath: string, signal?: AbortSignal): Promise<Buffer> {
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    await verifyOpenFile(handle, root, relativePath);
+    checkCancellation(signal);
+    const result = await handle.readFile();
+    text(result);
+    return result;
+  } finally { await handle.close(); }
+}
+function copy(proposal: ChangeProposal): ChangeProposal { return { ...proposal, diff: { ...proposal.diff } }; }
+
+/** Process-local proposals only. The caller must authenticate approval requests and persist audit records. */
+export class ChangeApprovalManager {
+  private readonly proposals = new Map<string, ChangeProposal>();
+
+  async propose(request: ChangeRequest, signal?: AbortSignal): Promise<ChangeProposal> {
+    checkCancellation(signal);
+    validateRequest(request);
+    const normalized = { ...request, workspaceRoot: path.resolve(request.workspaceRoot) };
+    const target = await inspectPath(normalized.workspaceRoot, normalized.relativePath);
+    let original: Buffer | null = null;
+    if (normalized.operation === 'modify') original = await readRegular(target, normalized.workspaceRoot, normalized.relativePath, signal);
+    else {
+      try { await lstat(target); throw new Conflict('Creation target already exists'); }
+      catch (error) { if (!isMissing(error)) throw error; }
+    }
+    const oldContent = original === null ? null : text(original);
+    const proposal: ChangeProposal = {
+      ...normalized, id: randomUUID(), oldContent, originalHash: original === null ? null : digest(original),
+      diff: { before: oldContent, after: normalized.newContent }, status: 'pending'
+    };
+    checkCancellation(signal);
+    this.proposals.set(proposal.id, proposal);
+    return copy(proposal);
+  }
+
+  get(id: string): ChangeProposal | undefined {
+    const proposal = this.proposals.get(id);
+    return proposal && copy(proposal);
+  }
+
+  reject(id: string): ChangeProposal {
+    const proposal = this.pending(id);
+    proposal.status = 'rejected';
+    return copy(proposal);
+  }
+
+  cancel(id: string): ChangeProposal {
+    const proposal = this.pending(id);
+    proposal.status = 'cancelled';
+    return copy(proposal);
+  }
+
+  /** Cancellation is best effort before the first mutation; it cannot interrupt or roll back an in-flight write. */
+  async approve(id: string, signal?: AbortSignal): Promise<ChangeProposal> {
+    const proposal = this.pending(id);
+    proposal.status = 'applying'; // claim before the first await, including concurrent reject/approve calls
+    let mutationStarted = false;
+    try {
+      checkCancellation(signal);
+      const target = await inspectPath(proposal.workspaceRoot, proposal.relativePath);
+      if (proposal.operation === 'create') {
+        // Exclusive open itself creates the file. Once started, finish the operation even if cancelled.
+        // Cancellation and filesystem mutation cannot be made atomic with Node's path-based APIs.
+        checkCancellation(signal);
+        let handle;
+        try { handle = await open(target, 'wx'); mutationStarted = true; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') throw new Conflict('Creation target already exists');
+          throw error;
+        }
+        try { await handle.writeFile(proposal.newContent, 'utf8'); } finally { await handle.close(); }
+      } else {
+        let handle;
+        try { handle = await open(target, constants.O_RDWR | (constants.O_NOFOLLOW || 0)); }
+        catch (error) { if (isMissing(error)) throw new Conflict('Original file no longer exists'); throw error; }
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile() || stat.nlink > 1 || stat.size > MAX_BYTES) throw new Conflict('Original file is no longer a safe text file');
+          const current = await handle.readFile();
+          if (digest(current) !== proposal.originalHash) throw new Conflict('Original file changed since proposal');
+          // Recheck the path immediately before writing; concurrent external mutation can still race this check.
+          await inspectPath(proposal.workspaceRoot, proposal.relativePath);
+          const now = await lstat(target);
+          if (now.dev !== stat.dev || now.ino !== stat.ino) throw new Conflict('Target identity changed');
+          const bytes = Buffer.from(proposal.newContent, 'utf8');
+          // Last cancellation boundary before the first write or truncate. In-flight I/O cannot be rolled back.
+          checkCancellation(signal);
+          mutationStarted = true; // A failed write or truncate may already have changed the file.
+          let offset = 0;
+          while (offset < bytes.length) {
+            const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset, offset);
+            if (bytesWritten === 0) throw new Error('Unable to write file');
+            offset += bytesWritten;
+          }
+          await handle.truncate(bytes.length);
+        } finally { await handle.close(); }
+      }
+      proposal.status = 'approved';
+    } catch (error) {
+      proposal.status = error instanceof Cancelled ? 'cancelled' : error instanceof Conflict ? 'conflict' : 'failed';
+      proposal.error = mutationStarted
+        ? '写入失败，文件可能已留下部分修改；请检查实际文件状态。'
+        : error instanceof Cancelled ? '审批已取消，未开始写入。'
+        : error instanceof Conflict ? '审批冲突，目标文件已变化或不再安全。'
+        : '审批失败，未开始写入。';
+    }
+    return copy(proposal);
+  }
+
+  private pending(id: string): ChangeProposal {
+    const proposal = this.proposals.get(id);
+    if (!proposal || proposal.status !== 'pending') throw new Error('Proposal not found or no longer pending');
+    return proposal;
+  }
+}
