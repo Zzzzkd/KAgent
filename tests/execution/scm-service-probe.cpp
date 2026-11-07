@@ -177,7 +177,7 @@ int wmain(int argc, wchar_t** argv) {
   if (argc == 3 && std::wstring(argv[1]) == L"--trigger") return start(argv[2], true);
   if (argc == 3 && std::wstring(argv[1]) == L"--cleanup") return cleanup(argv[2]);
   const std::wstring target = readTarget();
-  if (argc != 1 || target.empty()) { std::puts("SCM_SETUP_FAILED"); return 6; }
+  if (target.empty()) { std::puts("SCM_SETUP_FAILED"); return 6; }
   std::puts("SCM_ATTEMPT"); std::fflush(stdout);
   return start(target, false);
 }
