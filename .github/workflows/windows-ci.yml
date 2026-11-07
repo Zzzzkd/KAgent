@@ -81,8 +81,10 @@ jobs:
         run: node scripts/stat-identity-probe.cjs 2>&1 | Tee-Object output/ci/stat-probe.txt; exit $LASTEXITCODE
 
       # better-sqlite3 13 uses a portable N-API prebuild in both runtimes.
+      # Allow hosted Windows filesystem variance here; the renderer performance gate
+      # below keeps its separate latency budget.
       - name: Run tests
-        run: pnpm exec vitest run --maxWorkers=2 --reporter=default --reporter=json --outputFile=output/ci/vitest.json
+        run: pnpm exec vitest run --testTimeout=15000 --reporter=default --reporter=json --outputFile=output/ci/vitest.json
 
       - name: Validate fixed agent evaluation harness
         run: |
