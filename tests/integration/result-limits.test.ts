@@ -57,6 +57,8 @@ describe('DesktopBackend result limits', () => {
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
+  // CI writes 150 durable SQLite messages here; the default 5s is too tight
+  // on shared Windows runners. Keep the behavior assertions and bound the test.
   it('selects long persisted history without dropping any user instruction', async () => {
     const constraints = ['必须保留未提交修改', '不要调用外部命令', '仅检查当前项目'];
     for (let i = 0; i < 150; i++) {
@@ -72,7 +74,7 @@ describe('DesktopBackend result limits', () => {
     expect(sent.some(message => message.role === 'assistant' && message.content === 'old reply 0' + 'x'.repeat(450))).toBe(false);
     expect(sent.some(message => message.role === 'assistant' && message.content === 'old reply 149' + 'x'.repeat(450))).toBe(true);
     expect(exceedsContextBudget(sent, requests[0].tools ?? [])).toBe(false);
-  });
+  }, 15_000);
 
   it.each([
     { name: 'list_files', args: {} },
