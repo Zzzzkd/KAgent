@@ -96,6 +96,7 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
         const initialMilliseconds = performance.now() - start;
         const typingValues = [];
         window.__audit.longs = [];
+        const typingStart = performance.now();
         for (let i = 0; i < 60; i++) {
           await new Promise(resolve => {
             const target = document.querySelector('textarea');
@@ -106,7 +107,6 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
           });
         }
         const hiddenDetails = { toggleAvailable: !!document.querySelector('[data-original-toggle]'), hiddenOriginalCharacters: document.querySelector('.diff-original')?.textContent.length ?? 0 };
-        const longsAtExpandStart = window.__audit.longs.length;
         const expandStart = performance.now();
         const toggle = document.querySelector('[data-original-toggle]');
         if (toggle) toggle.click();
@@ -115,7 +115,10 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
         const expandedOriginalCharacters = [...document.querySelectorAll('.diff-original')].reduce((sum, el) => sum + el.textContent.length, 0);
         const approvalButton = document.querySelector('.approval-actions .primary').getBoundingClientRect();
         const composer = document.querySelector('.composer').getBoundingClientRect();
-        return { mode, beforeBytes: new TextEncoder().encode(before).length, ...hiddenDetails, expandedOriginalCharacters, expansionMilliseconds, initialMilliseconds, typingValues, longTasks: window.__audit.longs.slice(), typingLongTasks: window.__audit.longs.slice(0, longsAtExpandStart), expansionLongTasks: window.__audit.longs.slice(longsAtExpandStart), expandedLayout: { viewport: innerHeight, approvalButtonTop: approvalButton.top, approvalButtonBottom: approvalButton.bottom, composerTop: composer.top, composerBottom: composer.bottom, documentScrollHeight: document.documentElement.scrollHeight } };
+        // PerformanceObserver can deliver the initial approval render after typing
+        // starts. Attribute tasks by their start time, not callback delivery order.
+        const longTasks = window.__audit.longs.slice();
+        return { mode, beforeBytes: new TextEncoder().encode(before).length, ...hiddenDetails, expandedOriginalCharacters, expansionMilliseconds, initialMilliseconds, typingValues, longTasks, initialLongTasks: longTasks.filter(task => task.start < typingStart), typingLongTasks: longTasks.filter(task => task.start >= typingStart && task.start < expandStart), expansionLongTasks: longTasks.filter(task => task.start >= expandStart), expandedLayout: { viewport: innerHeight, approvalButtonTop: approvalButton.top, approvalButtonBottom: approvalButton.bottom, composerTop: composer.top, composerBottom: composer.bottom, documentScrollHeight: document.documentElement.scrollHeight } };
       }, mode);
       results.approvalCases.push({ ...Object.fromEntries(Object.entries(perf).filter(([k]) => k !== 'typingValues')), typingEventToFrameMilliseconds: stats(perf.typingValues) });
       await page.close();
