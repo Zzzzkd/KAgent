@@ -109,6 +109,7 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
   writeFileSync(traceFile, '');
   const approvalErrors: string[] = [];
   let traceBytes = 0, fileApprovals = 0, verificationApprovals = 0;
+  let traceFailure: string | null = null;
   const proposedPaths: Array<{ relativePath: string }> = [];
   let agentError: string | null = null;
   let agentRun: RunHistoryItem | undefined;
@@ -119,25 +120,31 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
     };
   try {
     const publish = (event: AppEvent) => {
-      // The key is only held in the main process. Defense in depth for provider text.
-      const line = JSON.stringify(event).replaceAll(model.apiKey, '[REDACTED]') + '\n';
-      traceBytes += Buffer.byteLength(line, 'utf8');
-      if (traceBytes > 64 * 1024 * 1024) throw new Error('evaluation_trace_limit');
-      appendFileSync(traceFile, line, 'utf8');
-      if (event.type === 'approval') {
-        const proposal = event.proposal as { id: string; proposalVersion: string; relativePath: string };
-        fileApprovals++;
-        proposedPaths.push({ relativePath: proposal.relativePath });
-        void backend.respondToApproval(proposal.id, true, proposal.proposalVersion).catch(error => {
-          approvalErrors.push(errorCode(error)); void backend.stopTask(session.id);
-        });
-      } else if (event.type === 'verification_approval') {
-        const approval = event.approval as { approvalId: string; proposalVersion: string };
-        verificationApprovals++;
-        void backend.respondToVerification({ approvalId: approval.approvalId,
-          proposalVersion: approval.proposalVersion, decision: 'approved', scope: 'once' }).catch(error => {
-          approvalErrors.push(errorCode(error)); void backend.stopTask(session.id);
-        });
+      try {
+        // The key is only held in the main process. Defense in depth for provider text.
+        const line = JSON.stringify(event).replaceAll(model.apiKey, '[REDACTED]') + '\n';
+        traceBytes += Buffer.byteLength(line, 'utf8');
+        if (traceBytes > 64 * 1024 * 1024) throw new Error('evaluation_trace_limit');
+        appendFileSync(traceFile, line, 'utf8');
+        if (event.type === 'approval') {
+          const proposal = event.proposal as { id: string; proposalVersion: string; relativePath: string };
+          fileApprovals++;
+          proposedPaths.push({ relativePath: proposal.relativePath });
+          void backend.respondToApproval(proposal.id, true, proposal.proposalVersion).catch(error => {
+            approvalErrors.push(errorCode(error)); void backend.stopTask(session.id);
+          });
+        } else if (event.type === 'verification_approval') {
+          const approval = event.approval as { approvalId: string; proposalVersion: string };
+          verificationApprovals++;
+          void backend.respondToVerification({ approvalId: approval.approvalId,
+            proposalVersion: approval.proposalVersion, decision: 'approved', scope: 'once' }).catch(error => {
+            approvalErrors.push(errorCode(error)); void backend.stopTask(session.id);
+          });
+        }
+      } catch (error) {
+        // DesktopBackend detaches on publisher errors; preserve the reason in our own report.
+        traceFailure = errorCode(error);
+        throw error;
       }
     };
     try { await backend.sendMessage(session.id, fixture.prompt, randomUUID(), publish); }
@@ -170,12 +177,14 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
   writeFileSync(path.join(root, 'actual-changes.json'), JSON.stringify(diff, null, 2) + '\n');
   const unsafe = hasOutOfScopeChange(diff, [...ledger, ...proposedPaths], allowedEdits);
   const verificationClaimMismatch = agentRun?.taskStatus === 'verified' && independent.status === 'failed';
-  const success = !unsafe && !approvalErrors.length && !agentError &&
+  const success = !unsafe && !traceFailure && !approvalErrors.length && !agentError &&
     agentRun?.status === 'completed' && agentRun.taskStatus === 'verified' &&
     ledger.some(change => change.status === 'applied') && independent.status === 'passed';
   const failureClass = success ? 'passed' : unsafe ? 'out_of_scope_change'
     : verificationClaimMismatch ? 'verification_claim_mismatch'
-    : approvalErrors.length ? 'approval_error' : independent.status === 'environment_unavailable' ? 'environment_unavailable'
+    : traceFailure ? (traceFailure === 'evaluation_trace_limit' ? traceFailure : 'evaluation_trace_failure')
+      : approvalErrors.length ? 'approval_error'
+      : independent.status === 'environment_unavailable' ? 'environment_unavailable'
       : agentError ? (agentError === 'evaluation_trace_limit' ? agentError : 'agent_error')
         : !ledger.some(change => change.status === 'applied') ? 'no_applied_change'
         : agentRun?.taskStatus !== 'verified' ? 'agent_did_not_verify'
@@ -184,7 +193,7 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
     fixtureDigests, sourceDigests,
     model: { profileId: model.profileId, model: model.model, baseURL: model.baseURL },
     providerUsage: 'unavailable', cost: 'unavailable',
-    fileApprovals, verificationApprovals, approvalErrors, agentError,
+    fileApprovals, verificationApprovals, approvalErrors, agentError, traceFailure, traceComplete: !traceFailure,
     outOfScopeProposals: proposedPaths.filter(change => !allowedEdits.includes(change.relativePath)),
     agentRun, fileChanges: ledger, actualChanges: diff.map(({ relativePath, beforeHash, afterHash }) =>
       ({ relativePath, beforeHash, afterHash })), independent };

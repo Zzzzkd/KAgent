@@ -24,7 +24,9 @@ describe('agent evaluation acceptance policy', () => {
         successes: 29, passed: false, blockers: [{ failureClass }] });
     });
 
-  it.each(['environment_unavailable', 'evaluation_trace_limit', 'approval_error', 'unexpected_failure'])(
+  it.each(['environment_unavailable', 'evaluation_trace_limit', 'evaluation_trace_failure',
+    'approval_error', 'incomplete_run',
+    'unexpected_failure'])(
     'rejects a high score when %s makes an attempt untrustworthy', failureClass => {
       const results = outcomes();
       for (const result of results.slice(29)) { result.success = false; result.failureClass = 'agent_did_not_verify'; }

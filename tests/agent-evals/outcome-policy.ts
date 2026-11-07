@@ -8,7 +8,7 @@ export interface EvalOutcome {
 // Only a completed, fully observed task attempt may be an ordinary failure.
 // Setup, approval, trace and unknown errors invalidate the measurement itself.
 const ordinaryFailures = new Set(['agent_error', 'no_applied_change', 'agent_did_not_verify',
-  'independent_verification_failed', 'incomplete_run']);
+  'independent_verification_failed']);
 
 /** Final bytes alone miss a forbidden file that was changed and then restored. */
 export function hasOutOfScopeChange(
