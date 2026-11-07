@@ -7,8 +7,20 @@ export interface EvalOutcome {
 
 // Only a completed, fully observed task attempt may be an ordinary failure.
 // Setup, approval, trace and unknown errors invalidate the measurement itself.
-const ordinaryFailures = new Set(['agent_error', 'no_applied_change', 'agent_did_not_verify',
+const ordinaryFailures = new Set(['no_applied_change', 'agent_did_not_verify',
   'independent_verification_failed']);
+const ordinaryRunFailureCodes = new Set(['step_limit', 'context_limit', 'output_limit',
+  'run_timeout', 'repeated_failure', 'verification_budget']);
+const environmentRunFailureCodes = new Set(['authentication', 'network', 'timeout',
+  'verification_environment_unavailable']);
+
+/** Provider/setup failures cannot be counted among the seven allowed task misses. */
+export function classifyUnreliableRun(run: { status: string; errorCode: string | null } | undefined): string | null {
+  if (!run || (run.status !== 'completed' && run.status !== 'failed')) return 'incomplete_run';
+  if (run.status === 'completed') return run.errorCode ? 'inconsistent_run_record' : null;
+  if (run.errorCode && environmentRunFailureCodes.has(run.errorCode)) return 'agent_environment_failure';
+  return run.errorCode && ordinaryRunFailureCodes.has(run.errorCode) ? null : 'agent_run_error';
+}
 
 /** Final bytes alone miss a forbidden file that was changed and then restored. */
 export function hasOutOfScopeChange(

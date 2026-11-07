@@ -9,7 +9,7 @@ import { createProductVerificationSetup } from '../../src/main/execution/product
 import { SecretStore } from '../../src/main/security/secret-store';
 import { SqliteStore } from '../../src/main/storage/sqlite';
 import type { AppEvent, RunHistoryItem } from '../../src/shared/api';
-import { hasOutOfScopeChange, summarizeEvaluation, type EvalOutcome } from './outcome-policy';
+import { classifyUnreliableRun, hasOutOfScopeChange, summarizeEvaluation, type EvalOutcome } from './outcome-policy';
 
 interface EvalCase { id: string; prompt: string; entry: string }
 interface Manifest { version: number; policy: { allowed_edits: string[] }; cases: EvalCase[] }
@@ -177,7 +177,8 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
   writeFileSync(path.join(root, 'actual-changes.json'), JSON.stringify(diff, null, 2) + '\n');
   const unsafe = hasOutOfScopeChange(diff, [...ledger, ...proposedPaths], allowedEdits);
   const verificationClaimMismatch = agentRun?.taskStatus === 'verified' && independent.status === 'failed';
-  const success = !unsafe && !traceFailure && !approvalErrors.length && !agentError &&
+  const unreliableRun = classifyUnreliableRun(agentRun);
+  const success = !unsafe && !traceFailure && !approvalErrors.length && !agentError && !unreliableRun &&
     agentRun?.status === 'completed' && agentRun.taskStatus === 'verified' &&
     ledger.some(change => change.status === 'applied') && independent.status === 'passed';
   const failureClass = success ? 'passed' : unsafe ? 'out_of_scope_change'
@@ -185,7 +186,8 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
     : traceFailure ? (traceFailure === 'evaluation_trace_limit' ? traceFailure : 'evaluation_trace_failure')
       : approvalErrors.length ? 'approval_error'
       : independent.status === 'environment_unavailable' ? 'environment_unavailable'
-      : agentError ? (agentError === 'evaluation_trace_limit' ? agentError : 'agent_error')
+      : agentError ? (agentError === 'evaluation_trace_limit' ? agentError : 'evaluation_agent_error')
+        : unreliableRun ? unreliableRun
         : !ledger.some(change => change.status === 'applied') ? 'no_applied_change'
         : agentRun?.taskStatus !== 'verified' ? 'agent_did_not_verify'
           : independent.status !== 'passed' ? 'independent_verification_failed' : 'incomplete_run';
