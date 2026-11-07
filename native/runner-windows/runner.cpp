@@ -1,6 +1,8 @@
 // Product helper protocol v2. This binary is called only by the trusted main process.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#pragma comment(lib, "OneCoreUAP.lib")
 #include <userenv.h>
 #include <sddl.h>
 #include <aclapi.h>
@@ -307,6 +309,7 @@ Result runChild(const Request& request, const std::wstring& source, const std::w
   HANDLE job = nullptr;
   PROCESS_INFORMATION process{};
   LPPROC_THREAD_ATTRIBUTE_LIST attributes = nullptr;
+  PSID registrySid = nullptr;
   SECURITY_ATTRIBUTES inherited{}; inherited.nLength = sizeof(inherited); inherited.bInheritHandle = TRUE;
   do {
     if (!CreatePipe(&readPipe, &writePipe, &inherited, 0) ||
@@ -320,12 +323,36 @@ Result runChild(const Request& request, const std::wstring& source, const std::w
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) break;
     SIZE_T length = 0;
-    InitializeProcThreadAttributeList(nullptr, 2, 0, &length);
+    InitializeProcThreadAttributeList(nullptr, 3, 0, &length);
     attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, length));
-    if (!attributes || !InitializeProcThreadAttributeList(attributes, 2, 0, &length)) break;
+    if (!attributes || !InitializeProcThreadAttributeList(attributes, 3, 0, &length)) break;
+    PSID* groupSids = nullptr; DWORD groupCount = 0;
+    PSID* capabilitySids = nullptr; DWORD capabilityCount = 0;
+    const BOOL derived = DeriveCapabilitySidsFromName(L"registryRead", &groupSids, &groupCount,
+      &capabilitySids, &capabilityCount);
+    if (groupSids) {
+      for (DWORD i = 0; i < groupCount; ++i) LocalFree(groupSids[i]);
+      LocalFree(groupSids);
+    }
+    if (derived && capabilityCount == 1 && capabilitySids) {
+      registrySid = capabilitySids[0];
+      capabilitySids[0] = nullptr;
+    }
+    if (capabilitySids) {
+      for (DWORD i = 0; i < capabilityCount; ++i) LocalFree(capabilitySids[i]);
+      LocalFree(capabilitySids);
+    }
+    if (!registrySid) break;
+    SID_AND_ATTRIBUTES registryCapability{ registrySid, SE_GROUP_ENABLED };
     SECURITY_CAPABILITIES capabilities{}; capabilities.AppContainerSid = appSid;
+    capabilities.Capabilities = &registryCapability; capabilities.CapabilityCount = 1;
     if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
         &capabilities, sizeof(capabilities), nullptr, nullptr)) break;
+    // LPAC opts out of the shared All Application Packages SID. An ordinary
+    // AppContainer can start host services whose ACL grants that group access.
+    DWORD allPackagesPolicy = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
+    if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+        &allPackagesPolicy, sizeof(allPackagesPolicy), nullptr, nullptr)) break;
     HANDLE handles[] = { writePipe, inputNul };
     if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         handles, sizeof(handles), nullptr, nullptr)) break;
@@ -394,6 +421,7 @@ Result runChild(const Request& request, const std::wstring& source, const std::w
   if (process.hProcess) CloseHandle(process.hProcess);
   if (job) CloseHandle(job);
   if (attributes) { DeleteProcThreadAttributeList(attributes); HeapFree(GetProcessHeap(), 0, attributes); }
+  if (registrySid) LocalFree(registrySid);
   if (inputNul != INVALID_HANDLE_VALUE) CloseHandle(inputNul);
   if (writePipe != INVALID_HANDLE_VALUE) CloseHandle(writePipe);
   if (readPipe != INVALID_HANDLE_VALUE) CloseHandle(readPipe);

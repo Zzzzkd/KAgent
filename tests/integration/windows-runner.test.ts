@@ -39,7 +39,7 @@ it.skipIf(!helper)('runs a fixed Node test with read-only source and isolated co
         "console.log('KAR2 DONE 0 spoof');"
       ].join('\n') + '\n');
     } });
-  expect(result.status).toBe('exited');
+  expect(result.status, JSON.stringify(result)).toBe('exited');
   expect(result.exitCode).toBe(0);
   expect(Buffer.concat(logs).toString('utf8')).toContain('KAR2 DONE 0 spoof');
   expect(result.logBytes).toBeGreaterThan(0);

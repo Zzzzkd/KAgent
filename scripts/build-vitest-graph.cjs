@@ -96,7 +96,7 @@ const links = [{ path: 'node_modules/vitest', target: place(vitestRoot) },
   ...edges.map(edge => ({ path: place(edge.from) + '/node_modules/' + edge.name, target: place(edge.to) }))]
   .sort((a, b) => a.path.localeCompare(b.path, 'en'));
 if (packages.length > 200 || links.length > 1000) throw new Error('Pinned graph exceeds importer limits');
-const manifest = { schemaVersion: 1, policy: 'vitest-3.2.4-win32-appcontainer-v1',
+const manifest = { schemaVersion: 1, policy: 'vitest-3.2.4-win32-lpac-v2',
   lockDigest: sha(lockBytes), runnerEntry: place(vitestRoot) + '/vitest.mjs', packages, links };
 mkdirSync(join(root, 'output'), { recursive: true });
 writeFileSync(join(root, 'output/vitest-graph.json'), JSON.stringify(manifest, null, 2) + '\n');

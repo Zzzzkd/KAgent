@@ -38,7 +38,7 @@ export function createProductVerificationSetup(input: {
     throw new Error('Trusted verification staging is unavailable');
   const service = new VerificationService({ store: input.store, artifacts, stagingParent,
     helperPath, expectedHelperDigest: manifest.helperSha256,
-    sandboxPolicyVersion: 'appcontainer-v1' });
+    sandboxPolicyVersion: 'lpac-registry-v1' });
   return async (sessionId, workspaceRoot) => {
     const relative = path.relative(workspaceRoot, stagingParent);
     // A project containing app-owned staging must not become its own source.

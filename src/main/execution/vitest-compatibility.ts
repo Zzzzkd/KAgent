@@ -3,11 +3,12 @@ import { chmod, lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DependencyImportError, type DependencyImport, type PinnedPnpmLink, type PinnedPnpmPackage } from './dependency-import';
 
-export const VITEST_WINDOWS_POLICY = 'vitest-3.2.4-win32-appcontainer-v1';
+export const VITEST_WINDOWS_POLICY = 'vitest-3.2.4-win32-lpac-v2';
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const rollupOriginal = "base: isMingw32() ? 'win32-x64-gnu' : 'win32-x64-msvc'";
 const vitePathFunction = /function windowsSafeRealPathSync\(path2\) \{[\s\S]*?\n\}/g;
 const viteNetworkProbe = /  exec\("net use", \(error, stdout\) => \{[\s\S]*?\n  \}\);/g;
+const viteResolveHostname = /async function resolveHostname\(optionsHost\) \{[\s\S]*?\n\}/g;
 
 function once(text: string, target: string): boolean { return text.split(target).length === 2; }
 function singleMatch(text: string, pattern: RegExp): boolean { return [...text.matchAll(pattern)].length === 1; }
@@ -49,10 +50,18 @@ export async function applyPinnedVitestWindowsCompatibility(input: {
         if (!once(source, rollupOriginal)) throw new DependencyImportError('environment_unavailable');
         after = source.replace(rollupOriginal, "base: 'win32-x64-msvc'");
       } else {
-        if (!singleMatch(source, vitePathFunction) || !singleMatch(source, viteNetworkProbe))
+        if (!singleMatch(source, vitePathFunction) || !singleMatch(source, viteNetworkProbe) ||
+            !singleMatch(source, viteResolveHostname))
           throw new DependencyImportError('environment_unavailable');
         after = source.replace(viteNetworkProbe, '  safeRealpathSync = windowsSafeRealPathSync;')
-          .replace(vitePathFunction, 'function windowsSafeRealPathSync(path2) { return path2; }');
+          .replace(vitePathFunction, 'function windowsSafeRealPathSync(path2) { return path2; }')
+          .replace(viteResolveHostname, `async function resolveHostname(optionsHost) {
+  const host = optionsHost === true ? void 0 :
+    optionsHost === void 0 || optionsHost === false || optionsHost === "localhost"
+      ? "127.0.0.1" : optionsHost;
+  const name = host === void 0 || wildcardHosts.has(host) ? "127.0.0.1" : host;
+  return { host, name };
+}`);
       }
       await chmod(file, 0o600);
       await writeFile(file, after, { flag: 'w' });
