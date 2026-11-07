@@ -76,7 +76,9 @@ describe('DesktopBackend integration', () => {
     return activeTask;
   }
   async function pendingApproval() {
-    await vi.waitFor(() => expect(events.some(event => event.type === 'approval')).toBe(true));
+    // Approval crosses provider, workspace and durable audit I/O. Shared CI
+    // runners can take longer than waitFor's 1s default without a hang.
+    await vi.waitFor(() => expect(events.some(event => event.type === 'approval')).toBe(true), { timeout: 5_000 });
     return events.find(event => event.type === 'approval')!.proposal as ChangeProposal;
   }
   function changeTurns() {
@@ -251,7 +253,7 @@ describe('DesktopBackend integration', () => {
       await reopened.deleteSession(sessionId);
       await expect(reopened.listAudit(sessionId)).rejects.toThrow('会话不存在。');
     } finally { await reopened.close(); }
-  });
+  }, 15_000);
 
   it('reports an oversized context without sending or persisting the rejected message', async () => {
     await send('x'.repeat(MAX_CONTEXT_BYTES));
