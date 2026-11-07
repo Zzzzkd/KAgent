@@ -56,6 +56,9 @@ jobs:
       - name: Build WMI boundary probe
         run: node tests/execution/build-wmi-probe.cjs
 
+      - name: Build service-control boundary probe
+        run: node tests/execution/build-scm-probe.cjs
+
       - name: Build parent-loss regression entry
         run: |
           pnpm exec tsc --noEmit -p tests/execution/tsconfig.json
@@ -70,6 +73,7 @@ jobs:
           $env:KAGENT_NATIVE_RUNNER = (Resolve-Path output/runner-windows.exe).Path
           $env:KAGENT_PNPM_STORE_ROOT = (Resolve-Path output/vitest-store).Path
           $env:KAGENT_WMI_PROBE = (Resolve-Path output/wmi-process-probe.exe).Path
+          $env:KAGENT_SCM_PROBE = (Resolve-Path output/scm-service-probe.exe).Path
           pnpm exec vitest run tests/integration/windows-runner.test.ts tests/integration/pnpm-import.test.ts tests/integration/verification-service.test.ts tests/integration/backend-verification.test.ts tests/unit/execution/product-verification.test.ts --reporter=json --outputFile=output/ci/native-vitest.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/assert-native-vitest.cjs output/ci/native-vitest.json
@@ -147,6 +151,7 @@ jobs:
           $env:KAGENT_NATIVE_RUNNER = (Resolve-Path dist/win-unpacked/resources/runner/runner-windows.exe).Path
           $env:KAGENT_PNPM_STORE_ROOT = (Resolve-Path dist/win-unpacked/resources/runner/vitest-store).Path
           $env:KAGENT_WMI_PROBE = (Resolve-Path output/wmi-process-probe.exe).Path
+          $env:KAGENT_SCM_PROBE = (Resolve-Path output/scm-service-probe.exe).Path
           pnpm exec vitest run tests/integration/windows-runner.test.ts tests/integration/pnpm-import.test.ts tests/integration/verification-service.test.ts tests/integration/backend-verification.test.ts tests/unit/execution/product-verification.test.ts --reporter=json --outputFile=output/ci/packed-native-vitest.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/assert-native-vitest.cjs output/ci/packed-native-vitest.json

@@ -271,6 +271,66 @@ it.skipIf(!helper || !process.env.KAGENT_WMI_PROBE)(
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 60_000);
 
+it.skipIf(!helper || !process.env.KAGENT_SCM_PROBE)(
+  'blocks SCM-mediated service launch outside the sandbox after a host control succeeds', async () => {
+    const builtProbe = resolve(process.env.KAGENT_SCM_PROBE!);
+    const root = mkdtempSync(join(tmpdir(), 'kagent-scm-boundary-'));
+    const probe = join(root, 'scm-service-probe.exe');
+    const marker = join(root, 'service-marker.txt');
+    const serviceName = 'kagentscm' + randomUUID().replaceAll('-', '');
+    const targetFile = join('test', 'target.test.cjs');
+    const targetBytes = Buffer.from(serviceName, 'utf16le');
+    const waitForMarker = async (maximumMs: number) => {
+      const deadline = Date.now() + maximumMs;
+      while (Date.now() < deadline) {
+        if (existsSync(marker)) return true;
+        await new Promise<void>(done => setTimeout(done, 50));
+      }
+      return existsSync(marker);
+    };
+    try {
+      copyFileSync(builtProbe, probe);
+      const acl = spawnSync('icacls.exe', [probe, '/grant', '*S-1-15-2-1:RX'],
+        { windowsHide: true, encoding: 'utf8', timeout: 5_000 });
+      expect(acl.status, acl.stderr || acl.stdout).toBe(0);
+      const install = spawnSync(probe, ['--install', serviceName, marker],
+        { windowsHide: true, encoding: 'utf8', timeout: 15_000 });
+      expect(install.status, install.stderr || install.stdout).toBe(0);
+      expect(install.stdout).toContain('SCM_INSTALLED');
+      const host = spawnSync(probe, ['--trigger', serviceName],
+        { windowsHide: true, encoding: 'utf8', timeout: 15_000 });
+      expect(host.status, host.stderr || host.stdout).toBe(0);
+      expect(host.stdout).toContain('SCM_RESULT stage=start code=0');
+      expect(await waitForMarker(5_000)).toBe(true);
+      rmSync(marker, { force: true });
+
+      const logs: Buffer[] = [];
+      const attackProfile = await createVerificationProfile({ projectId: 'runner-integration',
+        kind: 'node_test', runtimePath: probe, runtimeVersion: process.version,
+        expectedRuntimeDigest: fileHash(probe), testPaths: ['test/target.test.cjs'],
+        timeoutMs: 15_000 });
+      const result = await runWindowsVerification({ helperPath: helper,
+        expectedHelperDigest: fileHash(helper), profile: attackProfile,
+        onLog: bytes => logs.push(bytes), prepareSnapshot: async folder => {
+          const test = join(folder, 'snapshot', targetFile);
+          mkdirSync(join(folder, 'snapshot', 'test'), { recursive: true });
+          writeFileSync(test, targetBytes);
+        } });
+      const output = Buffer.concat(logs).toString('utf8');
+      expect(result.status, output + ' / ' + result.helperError).toBe('exited');
+      expect(result.exitCode, output).toBe(0);
+      expect(output).toContain('SCM_ATTEMPT');
+      expect(output).toContain('SCM_RESULT');
+      expect(output).not.toContain('SCM_RESULT stage=start code=0');
+      expect(await waitForMarker(2_000)).toBe(false);
+    } finally {
+      const cleanup = spawnSync(probe, ['--cleanup', serviceName],
+        { windowsHide: true, encoding: 'utf8', timeout: 10_000 });
+      rmSync(root, { recursive: true, force: true });
+      expect(cleanup.status, cleanup.stderr || cleanup.stdout).toBe(0);
+    }
+  }, 70_000);
+
 it.skipIf(!helper)('stops the sandbox job after its controlling parent exits abruptly', async () => {
   const parent = spawn(process.execPath, [resolve('output/abandon-verification.cjs'), helper],
     { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
