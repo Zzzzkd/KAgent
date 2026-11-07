@@ -11,7 +11,11 @@ permissions:
 jobs:
   checks:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.15.0', '24.18.0']
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,11 +27,11 @@ jobs:
       - name: Set up standalone Node.js
         uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Verify Node.js runtime
-        run: node -e "if (process.versions.electron || !/^22\./.test(process.versions.node)) { throw new Error('Standalone Node.js 22 is required') }; console.log('Node.js ' + process.version)"
+        run: node -e "if (process.versions.electron || !/^(22|24)\./.test(process.versions.node)) { throw new Error('Standalone Node.js 22 or 24 is required') }; console.log('Node.js ' + process.version)"
 
       - name: Set up Python for HTTPS integration tests
         uses: actions/setup-python@v5
@@ -40,18 +44,93 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 
-      # The suite includes SQLite tests, so the native module must target Node,
-      # not Electron. pnpm install permits its build via onlyBuiltDependencies
-      # in pnpm-workspace.yaml (pnpm 10 ignores package.json's "pnpm" field).
+      - name: Prepare evidence directory
+        run: New-Item -ItemType Directory -Force output/ci | Out-Null
+
+      - name: Record temporary path spelling
+        run: node -e "const fs=require('node:fs'),os=require('node:os');fs.writeFileSync('output/ci/temp-path.json',JSON.stringify({temp:os.tmpdir(),canonical:fs.realpathSync.native(os.tmpdir()),node:process.version},null,2))"
+
+      # better-sqlite3 13 uses a portable N-API prebuild in both runtimes.
       - name: Run tests
-        run: pnpm test
+        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=output/ci/vitest.json
 
-      - name: Verify disabled E2E guard
-        run: node --test tests/e2e/isolation.node.cjs tests/e2e/path-guard.node.cjs
+      - name: Verify test startup and resume guards
+        run: |
+          node --test tests/e2e/isolation.node.cjs tests/e2e/path-guard.node.cjs tests/e2e/entry.node.cjs 2>&1 | Tee-Object output/ci/entry-guards.txt
+          exit $LASTEXITCODE
 
-      - name: Type-check
-        run: pnpm typecheck
+      - name: Probe Electron SQLite
+        run: |
+          pnpm native:electron 2>&1 | Tee-Object output/ci/native-electron.txt
+          exit $LASTEXITCODE
 
-      # This is the electron-vite development build, not dist:win/NSIS.
-      - name: Build application
+      - name: Type-check and build application
         run: pnpm build
+
+      - name: Build separate desktop test entry
+        run: pnpm e2e:build
+
+      # Actual Electron main process and HTTPS; separate from desktop UI E2E.
+      - name: Verify Electron TLS, secrets, approvals and crash recovery
+        run: |
+          $env:KAGENT_RUNTIME_OUTPUT = "$env:GITHUB_WORKSPACE/output/ci/runtime"
+          pnpm test:runtime 2>&1 | Tee-Object output/ci/runtime.txt
+          exit $LASTEXITCODE
+
+      # Static renderer + mock bridge only. This is not a desktop E2E pass.
+      - name: Install pinned external renderer benchmark tool
+        if: matrix.node == '24.18.0'
+        run: npm install --prefix "$env:RUNNER_TEMP/kagent-perf-tools" --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
+
+      - name: Gate renderer performance
+        if: matrix.node == '24.18.0'
+        run: |
+          $env:KAGENT_PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/kagent-perf-tools/node_modules/playwright"
+          $env:KAGENT_BROWSER_EXECUTABLE = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          $env:KAGENT_PERF_OUTPUT = "$env:GITHUB_WORKSPACE/output/ci/perf"
+          pnpm perf:ui 2>&1 | Tee-Object output/ci/perf.txt
+          exit $LASTEXITCODE
+
+      # afterPack executes SQLite using the packed executable and rejects test
+      # entries/environment hooks in the archive, even with out/e2e present.
+      - name: Build unsigned NSIS test installer
+        if: matrix.node == '24.18.0'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm exec electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false 2>&1 | Tee-Object output/ci/package.txt
+          exit $LASTEXITCODE
+
+      - name: Record installer hashes
+        if: matrix.node == '24.18.0'
+        run: Get-ChildItem dist -File -Filter '*.exe' | Get-FileHash -Algorithm SHA256 | Select-Object Path,Hash | ConvertTo-Json | Set-Content output/ci/installer-hashes.json
+
+      # Silent per-user installation/uninstallation only. Interactive launch and
+      # desktop E2E remain a separate acceptance step.
+      - name: Verify NSIS installation and uninstallation
+        if: matrix.node == '24.18.0'
+        run: |
+          $installers = @(Get-ChildItem dist -File -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          $installerHash = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash
+          $installTestRoot = Join-Path $env:RUNNER_TEMP 'kagent-install-tests'
+          New-Item -ItemType Directory -Path $installTestRoot | Out-Null
+          try {
+            & ./scripts/local-install-verify.ps1 -Installer $installers[0].FullName -ExpectedSha256 $installerHash -TestParent $installTestRoot
+          } finally {
+            $evidenceRoot = New-Item -ItemType Directory -Path output/ci/install -Force
+            Get-ChildItem -Path "$installTestRoot/install-*/evidence/*.json" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $evidenceRoot.FullName
+          }
+
+      - name: Preserve validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-evidence-node-${{ matrix.node }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            output/ci/**/*.json
+            output/ci/**/*.txt
+            dist/packed-verification-*.json
+            dist/*.exe

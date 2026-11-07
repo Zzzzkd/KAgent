@@ -46,6 +46,18 @@ beforeEach(() => {
 async function start() { await import('../../src/main/index'); await Promise.resolve(); }
 
 describe('startup failure handling', () => {
+  it('imports the application factory without opening storage, windows, IPC or a lock', async () => {
+    const { startApplication } = await import('../../src/main/application');
+    expect(state.lock).not.toHaveBeenCalled();
+    expect(state.ready).not.toHaveBeenCalled();
+    expect(state.stores).toHaveLength(0);
+    expect(state.windows).toHaveLength(0);
+    expect(state.register).not.toHaveBeenCalled();
+    startApplication();
+    await Promise.resolve();
+    expect(state.lock).toHaveBeenCalledOnce();
+    expect(state.windows).toHaveLength(1);
+  });
   it('cancels tasks for subsequent main-frame navigations and renderer crashes only', async () => {
     await start();
     const window = state.windows[0];

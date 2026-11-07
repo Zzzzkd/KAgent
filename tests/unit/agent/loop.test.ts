@@ -17,6 +17,33 @@ function tool(execute = vi.fn().mockResolvedValue('actual')): AgentTool {
 const base = { messages: [{ role: 'user' as const, content: 'task' }] };
 
 describe('agent loop', () => {
+  it('retains approved write results and caller instructions while compacting later reads', async () => {
+    const read = tool(vi.fn().mockResolvedValue('读取正文'.repeat(2200))); read.definition.function.name = 'read_file';
+    const write = { ...tool(), definition: { type: 'function' as const, function: { name: 'propose_file_change' } }, requiresApproval: true };
+    const approved = { ok: true as const, value: { status: 'approved', path: 'note.txt' } };
+    const turns = Array.from({ length: 7 }, (_, index) => [call(`read-${index}`, 'read_file'), finish('tool_calls')]);
+    const p = provider([call('write', 'propose_file_change'), finish('tool_calls')], ...turns, [{ type: 'text', text: 'done' }, finish('stop')]);
+    const events: unknown[] = [];
+    const result = await runAgent({ ...base, provider: p, tools: [read, write], approveTool: vi.fn().mockResolvedValue(approved), onEvent: event => events.push(event) });
+    expect(result.status).toBe('completed');
+    expect(events).toContainEqual({ type: 'context_compacted', count: expect.any(Number) });
+    for (const request of p.requests.slice(1)) {
+      expect(request.messages[0]).toEqual(base.messages[0]);
+      expect(request.messages.find(message => message.role === 'tool' && message.tool_call_id === 'write')).toMatchObject({ content: JSON.stringify(approved) });
+      expect(exceedsContextBudget(request.messages, request.tools ?? [])).toBe(false);
+    }
+  });
+  it('does not execute another operation if cancelled while compacting earlier results', async () => {
+    const controller = new AbortController();
+    const execute = vi.fn().mockResolvedValue('中'.repeat(10_000));
+    const read = tool(execute); read.definition.function.name = 'read_file';
+    const p = provider(...Array.from({ length: 3 }, (_, index) => [call(`c${index}`, 'read_file'), finish('tool_calls')]));
+    const result = await runAgent({ ...base, provider: p, tools: [read], signal: controller.signal,
+      onEvent: event => { if (event.type === 'context_compacted') controller.abort(); } });
+    expect(result.status).toBe('cancelled');
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(p.requests).toHaveLength(2);
+  });
   it('enforces exact serialized byte and message boundaries, including tool definitions', () => {
     const messages = [{ role: 'user' as const, content: '' }];
     const size = Buffer.byteLength(JSON.stringify({ messages, tools: [] }));

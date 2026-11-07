@@ -9,7 +9,7 @@
 const NAMES = ['userData', 'sessionData', 'workspace'];
 const MARKER = '.kagent-e2e-nonce';
 
-function validateTestPaths({ root, nonce, sensitivePaths }, { fs, path, platform }) {
+function validateTestPaths({ root, nonce, sensitivePaths, resume = false }, { fs, path, platform }) {
   const fail = reason => { throw new Error(`E2E path isolation refused: ${reason}`); };
   // Reject drive-relative/root-relative paths and device namespaces.
   const absolute = value => typeof value === 'string' && path.isAbsolute(value) &&
@@ -58,7 +58,8 @@ function validateTestPaths({ root, nonce, sensitivePaths }, { fs, path, platform
   }
 
   const entries = fs.readdirSync(normalizedRoot);
-  const expected = [MARKER, ...NAMES];
+  if (typeof resume !== 'boolean') fail('invalid resume mode');
+  const expected = [MARKER, ...NAMES, ...(resume ? ['isolation.json'] : [])];
   if (entries.length !== expected.length || expected.some(name => !entries.includes(name))) fail('unexpected root contents');
   const marker = path.join(normalizedRoot, MARKER);
   const markerStat = fs.lstatSync(marker);
@@ -72,11 +73,28 @@ function validateTestPaths({ root, nonce, sensitivePaths }, { fs, path, platform
     directory(child);
     const childReal = real(child);
     if (key(path.dirname(childReal)) !== key(rootReal) || key(childReal) !== key(child)) fail('child resolves outside its assigned path');
-    if (fs.readdirSync(child).length !== 0) fail('child contains preexisting data');
+    if (!resume && fs.readdirSync(child).length !== 0) fail('child contains preexisting data');
     for (const previous of Object.values(result)) {
       if (!disjoint(childReal, previous)) fail('children overlap');
     }
     result[name] = childReal;
+  }
+  if (resume) {
+    const inspect = directory => {
+      for (const entry of fs.readdirSync(directory)) {
+        const child = path.join(directory, entry);
+        const stat = fs.lstatSync(child);
+        if (stat.isSymbolicLink() || key(real(child)) !== key(child)) fail('linked resumed data');
+        if (stat.isDirectory()) inspect(child);
+        else if (!stat.isFile() || stat.nlink !== 1) fail('non-regular resumed data');
+      }
+    };
+    for (const child of Object.values(result)) inspect(child);
+    const proofPath = path.join(normalizedRoot, 'isolation.json');
+    const proofStat = fs.lstatSync(proofPath);
+    if (proofStat.isSymbolicLink() || !proofStat.isFile() || proofStat.nlink !== 1 || key(real(proofPath)) !== key(proofPath)) fail('invalid previous isolation proof');
+    const proof = JSON.parse(fs.readFileSync(proofPath, 'utf8'));
+    if (proof.nonce !== nonce || proof.userData !== result.userData || proof.sessionData !== result.sessionData) fail('previous isolation proof mismatch');
   }
   return Object.freeze({ root: rootReal, ...result });
 }

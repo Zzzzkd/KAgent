@@ -25,7 +25,7 @@ const fixture = (count) => {
     listAudit: async () => { window.__audit.reads.audit++; return { toolCalls: [], approvals: [] }; },
     takeAuditInvalidations: async () => ({ sessionIds: [], all: false }),
     listModels: async () => ({ profiles: [{ id: 'mock-profile', name: 'Mock', baseURL: 'https://mock.example/v1', model: 'mock-model', hasApiKey: true, keyStatus: 'available' }], defaultProfileId: 'mock-profile', storageMode: 'memory-only', configStatus: 'valid' }),
-    sendMessage: async input => { window.__audit.request = input; histories[input.sessionId].push({ id: 'new-user', sessionId: input.sessionId, content: input.content, role: 'user', createdAt: '' }); window.__audit.emit({ type: 'message_saved', messageId: 'new-user' }); },
+    sendMessage: async input => { window.__audit.request = input; histories[input.sessionId].push({ id: 'new-user', sessionId: input.sessionId, content: input.content, role: 'user', createdAt: '' }); if (window.__audit.titleOnSend) sessions.find(s => s.id === input.sessionId).title = input.content; window.__audit.emit({ type: 'message_saved', messageId: 'new-user' }); },
     stopTask: async () => {}, onEvent: fn => { listeners.add(fn); return () => listeners.delete(fn); }
   };
 };
@@ -120,6 +120,17 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
       results.approvalCases.push({ ...Object.fromEntries(Object.entries(perf).filter(([k]) => k !== 'typingValues')), typingEventToFrameMilliseconds: stats(perf.typingValues) });
       await page.close();
     }
+    const titlePage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await titlePage.addInitScript(fixture, 0);
+    await titlePage.goto(pathToFileURL(path.join(out, 'index.html')).href);
+    await titlePage.waitForFunction(() => document.querySelector('.session-item.selected'));
+    await titlePage.evaluate(() => { window.__audit.titleOnSend = true; });
+    await titlePage.getByLabel('消息内容').fill('首条消息生成标题');
+    await titlePage.waitForFunction(() => !document.querySelector('.composer-readiness'));
+    await titlePage.getByLabel('发送消息', { exact: true }).click();
+    await titlePage.waitForFunction(() => document.querySelector('.session-item.selected')?.textContent.includes('首条消息生成标题'));
+    results.sessionTitle = { updatedAfterMessageSaved: true, text: await titlePage.locator('.session-item.selected').textContent() };
+    await titlePage.close();
   } finally { await browser.close(); }
   const crypto = require('node:crypto');
   const files = [];
@@ -128,6 +139,7 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
   files.push(path.join(root, 'package.json'), path.join(root, 'pnpm-lock.yaml'), __filename);
   results.sourceManifest = Object.fromEntries(files.sort().map(file => [path.relative(root, file).split(path.sep).join('/'), crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]));
   const checks = [];
+  checks.push({ name: 'session title refresh after message_saved', pass: results.sessionTitle.updatedAfterMessageSaved });
   for (const item of results.cases) {
     checks.push({ name: `user visible ${item.historyMessages}`, pass: item.afterSend.userVisible === true });
     checks.push({ name: `session routing ${item.historyMessages}`, pass: item.switchedText === 'ALPHAMIDDLEOMEGA' });

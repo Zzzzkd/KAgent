@@ -3,7 +3,7 @@ import type { AppEvent } from '../../shared/api'
 import { toneClass, toolTone } from './status-tone'
 
 type ToolStatus = 'running' | 'awaiting_approval' | 'completed' | 'completed_output_omitted' | 'failed' | 'unknown'
-export interface ToolActivity { id: string; name: string; status: ToolStatus; detail?: string }
+export interface ToolActivity { id: string; name: string; status: ToolStatus; detail?: string; contextLimited?: boolean }
 export type ToolActivities = Record<string, ToolActivity[]>
 
 const SUMMARY_LIMIT = 240
@@ -52,7 +52,10 @@ export function updateToolActivities(current: ToolActivities, event: AppEvent): 
   } else {
     const result = event.result && typeof event.result === 'object' ? event.result as { ok?: unknown; value?: unknown; error?: { code?: unknown; message?: unknown } } : undefined
     if (result?.ok === false && result.error?.code === 'output_too_large' && event.outputOmittedAfterSuccess === true) next = { id, name, status: 'completed_output_omitted' }
-    else if (result?.ok === true) next = { id, name, status: 'completed', detail: resultDetail(result.value) }
+    else if (result?.ok === true) {
+      const value = result.value && typeof result.value === 'object' ? result.value as Record<string, unknown> : undefined
+      next = { id, name, status: 'completed', detail: resultDetail(result.value), ...(value?.contextLimited === true || value?.reason === 'context_budget' ? { contextLimited: true } : {}) }
+    }
     else if (result?.ok === false) next = { id, name, status: 'failed', detail: visibleControls(`${String(result.error?.code ?? 'unknown')}: ${String(result.error?.message ?? '未提供错误详情')}`) }
     else next = { id, name, status: 'unknown', detail: '工具结果无效，无法确认执行状态' }
   }
@@ -62,7 +65,7 @@ export function updateToolActivities(current: ToolActivities, event: AppEvent): 
 export function ToolActivityList({ items }: { items: ToolActivity[] }): React.JSX.Element | null {
   if (!items.length) return null
   const labels: Record<ToolStatus, string> = { running: '运行中', awaiting_approval: '等待审批', completed: '完成', completed_output_omitted: '已执行，结果未发送模型（上下文超限）', failed: '失败', unknown: '结果未确认' }
-  return <section aria-label="工具调用过程"><p className="message-label">工具调用</p>{items.map((item, index) => <div key={index} className={`activity-result ${toneClass(toolTone(item.status))}`}>工具 <bdi>{visibleControls(item.name)}</bdi>：{labels[item.status]}{item.detail && <ActivityDetail detail={item.detail} />}</div>)}</section>
+  return <section aria-label="工具调用过程"><p className="message-label">工具调用</p>{items.map((item, index) => <div key={index} className={`activity-result ${toneClass(toolTone(item.status))}`}>工具 <bdi>{visibleControls(item.name)}</bdi>：{labels[item.status]}{item.contextLimited && '（按剩余容量分块）'}{item.detail && <ActivityDetail detail={item.detail} />}</div>)}</section>
 }
 
 function ActivityDetail({ detail }: { detail: string }): React.JSX.Element {

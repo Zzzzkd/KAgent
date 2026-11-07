@@ -3,6 +3,7 @@ import type { ZodTypeAny } from 'zod';
 import { ProviderError, type DeepSeekEvent, type DeepSeekRequest } from '../providers/deepseek';
 import { WorkspaceError } from '../workspace/workspace';
 import { FileVersionMismatchError } from '../tools/read-only';
+import { ReadContext, READ_ONLY_NAMES, fitReadOnlyValue } from './read-context';
 
 /** All tool handlers, including approval handlers, must honor signal before side effects. */
 export interface AgentTool {
@@ -12,6 +13,7 @@ export interface AgentTool {
   requiresApproval?: boolean;
 }
 export type AgentEvent =
+  | { type: 'context_compacted'; count: number }
   | { type: 'text'; text: string }
   | { type: 'tool_start'; id: string; name: string }
   | { type: 'awaiting_approval'; id: string; name: string }
@@ -114,15 +116,16 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   let steps = 0;
   const emit = (event: AgentEvent) => { check(signal); options.onEvent?.(event); check(signal); };
   const outcome = (status: AgentResult['status'], error?: AgentResult['error'], text?: string): AgentResult => ({ status, messages, steps, ...(error && { error }), ...(text !== undefined && { text }) });
+  const definitions = options.tools.map(t => t.definition);
+  const context = new ReadContext(messages, candidate => exceedsContextBudget(candidate, definitions), count => emit({ type: 'context_compacted', count }));
   try {
     while (true) {
       check(signal);
-      if (exceedsContextBudget(messages, options.tools.map(t => t.definition))) return outcome('failed', CONTEXT_LIMIT_ERROR);
+      if (!context.fit([])) return outcome('failed', CONTEXT_LIMIT_ERROR);
       const calls: Extract<DeepSeekEvent, { type: 'tool_call' }>[] = [];
-      const definitions = options.tools.map(t => t.definition);
-      const textFits = (content: string) => !exceedsContextBudget([
-        ...messages, { role: 'assistant', content }, { role: 'user', content: 'x'.repeat(NEXT_USER_TURN_RESERVE_CHARS) },
-      ], definitions);
+      const textFits = (content: string) => context.fit([
+        { role: 'assistant', content }, { role: 'user', content: 'x'.repeat(NEXT_USER_TURN_RESERVE_CHARS) },
+      ]);
       // Even an empty completion must leave space for a subsequent user turn.
       if (!textFits('')) return outcome('failed', CONTEXT_LIMIT_ERROR);
       let text = '';
@@ -201,7 +204,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
         { role: 'assistant', content: '' }, { role: 'user', content: 'x'.repeat(NEXT_USER_TURN_RESERVE_CHARS) },
       ];
       // Do not begin a batch unless even short error results can fit.
-      if (exceedsContextBudget([...messages, ...reserved(0)], definitions)) return outcome('failed', CONTEXT_LIMIT_ERROR);
+      if (!context.fit(reserved(0))) return outcome('failed', CONTEXT_LIMIT_ERROR);
       for (const [index, call] of calls.entries()) {
         check(signal);
         steps++;
@@ -243,19 +246,22 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
           if (!serialized || (result.ok && !Object.prototype.hasOwnProperty.call(JSON.parse(serialized), 'value'))) throw new Error();
         } catch { result = failure('invalid_tool_result', 'Tool result is not serializable.'); serialized = JSON.stringify(result); }
         let toolMessage: ChatCompletionMessageParam = { role: 'tool', tool_call_id: call.id, content: serialized };
-        const exceedsRemaining = () => exceedsContextBudget([...messages, toolMessage, ...reserved(index + 1)], definitions);
         // Only known read-only tools can have their successful result replaced.
-        if (result.ok && !tool?.requiresApproval && ['read_file', 'list_files', 'search_files'].includes(call.name) && exceedsRemaining()) {
-          result = tooLarge;
-          outputOmittedAfterSuccess = true;
-          serialized = shortResult;
+        if (result.ok && !tool?.requiresApproval && READ_ONLY_NAMES.has(call.name) && !context.fit([toolMessage, ...reserved(index + 1)])) {
+          const prefix = fitReadOnlyValue(call.name, result.value, value => !exceedsContextBudget([
+            ...messages, { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: true, value }) }, ...reserved(index + 1),
+          ], definitions));
+          if (prefix !== undefined) result = { ok: true, value: prefix };
+          else { result = tooLarge; outputOmittedAfterSuccess = true; }
+          serialized = JSON.stringify(result);
           toolMessage = { role: 'tool', tool_call_id: call.id, content: serialized };
         }
         messages.push(toolMessage);
+        if (result.ok && !tool?.requiresApproval) context.remember(messages.length - 1, call.name, result.value);
         emit({ type: 'tool_result', id: call.id, name: call.name, result, ...(outputOmittedAfterSuccess && { outputOmittedAfterSuccess: true as const }) });
         // Keep true results (especially approved writes), but stop before any later
         // side effect if the actual result and reserved messages no longer fit.
-        if (exceedsContextBudget([...messages, ...reserved(index + 1)], definitions)) return outcome('failed', CONTEXT_LIMIT_ERROR);
+        if (!context.fit(reserved(index + 1))) return outcome('failed', CONTEXT_LIMIT_ERROR);
       }
     }
   } catch (error) {

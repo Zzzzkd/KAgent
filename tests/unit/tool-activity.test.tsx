@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { ToolActivityList, summarizeDetail, updateToolActivities, type ToolActivities } from '../../src/renderer/src/tool-activity'
 
 describe('tool activity UI', () => {
+  it('labels a real budget-limited chunk as successful and preserves its exact result', () => {
+    const result = { content: '中文😀', offset: 0, nextOffset: 3, truncated: true, version: 'a'.repeat(64), contextLimited: true }
+    let state = updateToolActivities({}, { type: 'tool_start', sessionId: 'a', id: '1', name: 'read_file' })
+    state = updateToolActivities(state, { type: 'tool_result', sessionId: 'a', id: '1', result: { ok: true, value: result } })
+    expect(state.a[0]).toMatchObject({ status: 'completed', contextLimited: true })
+    expect(renderToStaticMarkup(<ToolActivityList items={state.a} />)).toContain('按剩余容量分块')
+    expect(state.a[0].detail).toContain('nextOffset')
+  })
   it('tracks independent sessions and displays the full approval and result lifecycle', () => {
     let state: ToolActivities = {}
     state = updateToolActivities(state, { type: 'tool_start', sessionId: 'a', id: '1', name: 'propose_file_change' })

@@ -13,6 +13,7 @@ import { DesktopBackend } from '../../src/main/app/backend';
 import { SqliteStore } from '../../src/main/storage/sqlite';
 import { SecretStore } from '../../src/main/security/secret-store';
 import * as readOnly from '../../src/main/tools/read-only';
+import { exceedsContextBudget } from '../../src/main/agent/loop';
 
 const call = (id: string, name: string, args: object): DeepSeekEvent => ({ type: 'tool_call', index: 0, id, name, arguments: JSON.stringify(args) });
 const finish = (reason: string): DeepSeekEvent => ({ type: 'finish', reason });
@@ -83,6 +84,59 @@ describe('DesktopBackend result limits', () => {
       expect(events.find(event => event.type === 'tool_result')).toMatchObject({ id: 'large', outputOmittedAfterSuccess: true });
       expect((await backend.listAudit(sessionId)).toolCalls).toMatchObject([{ name: 'list_files', status: 'succeeded' }]);
     } finally { spy.mockRestore(); }
+  });
+
+  it('completes a Chinese document task across many reads without losing tool pairing', async () => {
+    writeFileSync(join(workspace, 'plan.md'), '中文开发计划\n'.repeat(6000));
+    const turns = Array.from({ length: 10 }, (_, index) => [call(`read-${index}`, 'read_file', { path: 'plan.md', offset: index * 4096, limit: 4096 }), finish('tool_calls')]);
+    const requests = scripted(...turns, [{ type: 'text', text: '已完成所需章节核对。' }, finish('stop')]);
+    const events: AppEvent[] = [];
+    await backend.sendMessage(sessionId, '审查这份中文开发计划', '00000000-0000-4000-8000-000000000001', event => events.push(event));
+    expect(events.at(-1)).toMatchObject({ type: 'task_result', status: 'completed' });
+    expect(events.some(event => event.type === 'context_compacted')).toBe(true);
+    expect(events.filter(event => event.type === 'tool_result')).toHaveLength(10);
+    for (const event of events.filter(event => event.type === 'tool_result')) expect(event.result).toMatchObject({ ok: true });
+    for (const request of requests) {
+      expect(exceedsContextBudget(request.messages, request.tools ?? [])).toBe(false);
+      const pending = new Set<string>();
+      for (const message of request.messages) {
+        if (message.role === 'assistant') for (const call of message.tool_calls ?? []) pending.add(call.id);
+        if (message.role === 'tool') { expect(pending.delete(message.tool_call_id)).toBe(true); }
+      }
+      expect(pending.size).toBe(0);
+    }
+    expect((await backend.listAudit(sessionId)).toolCalls.every(item => item.status === 'succeeded')).toBe(true);
+    expect(toolResult(requests[1]).value.contextCompacted).toBeUndefined();
+    expect(requests.at(-1)!.messages.some(message => message.role === 'tool' && JSON.parse(message.content as string).value?.contextCompacted === true)).toBe(true);
+  });
+
+  it('continues budget-limited Unicode chunks from their actual offset and version to EOF', async () => {
+    const content = '中😀"\n'.repeat(3000);
+    writeFileSync(join(workspace, 'quote.md'), content);
+    const requests: DeepSeekRequest[] = [];
+    mock.stream.mockImplementation((request: DeepSeekRequest) => {
+      requests.push(request);
+      const previous = requests.length > 1 ? toolResult(request).value : undefined;
+      const events = !previous || previous.truncated
+        ? [call(`chunk-${requests.length}`, 'read_file', { path: 'quote.md', limit: 8192,
+          ...(previous && { offset: previous.nextOffset, expectedVersion: previous.version }) }), finish('tool_calls')]
+        : [finish('stop')];
+      return (async function* () { yield* events; })();
+    });
+    const events: AppEvent[] = [];
+    await backend.sendMessage(sessionId, 'x'.repeat(28_000), '00000000-0000-4000-8000-000000000001', event => events.push(event));
+    expect(events.at(-1)).toMatchObject({ type: 'task_result', status: 'completed' });
+    const result = toolResult(requests[1]);
+    expect(result).toMatchObject({ ok: true, value: { offset: 0, truncated: true, contextLimited: true, version: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+    expect(result.value.nextOffset).toBe(Array.from(result.value.content).length);
+    expect(result.value.nextOffset).toBeGreaterThan(0);
+    expect(result.value.nextOffset).toBeLessThan(8192);
+    const chunks = requests.slice(1).map(request => toolResult(request).value);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.map(chunk => chunk.content).join('')).toBe(content);
+    expect(chunks.at(-1)).toMatchObject({ truncated: false, nextOffset: null });
+    expect(chunks.every(chunk => chunk.version === result.value.version)).toBe(true);
+    expect(requests.every(request => !exceedsContextBudget(request.messages, request.tools ?? []))).toBe(true);
   });
 
   it.each([

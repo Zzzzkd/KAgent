@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
+import { sessionTitle } from './session-title';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -203,6 +204,10 @@ export class SqliteStore {
     if (!roles.has(input.role)) throw new TypeError('Invalid role');
     const message: Message = { id: randomUUID(), sessionId: input.sessionId, role: input.role, content: input.content, createdAt: new Date().toISOString() };
     this.db.transaction(() => {
+      if (input.role === 'user' && !this.db.prepare("SELECT 1 FROM messages WHERE session_id = ? AND role = 'user' LIMIT 1").get(input.sessionId)) {
+        const title = sessionTitle(input.content);
+        if (title) this.db.prepare("UPDATE sessions SET title = ? WHERE id = ? AND title IN ('新会话', '纯聊天会话')").run(title, input.sessionId);
+      }
       this.db.prepare('INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(message.id, message.sessionId, message.role, message.content, message.createdAt);
       this.db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(message.createdAt, message.sessionId);

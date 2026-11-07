@@ -15,6 +15,27 @@ function databasePath(): string {
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe('SQLite conversation storage', () => {
+  it('derives a persistent Unicode title from only the first user message', () => {
+    const path = databasePath();
+    const store = new SqliteStore(path);
+    const session = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+    store.addMessage({ sessionId: session.id, role: 'assistant', content: 'welcome' });
+    store.addMessage({ sessionId: session.id, role: 'user', content: '  中文\n\u202e' + '😀'.repeat(40) });
+    const title = '中文 ' + '😀'.repeat(29) + '…';
+    expect(store.getSession(session.id)?.title).toBe(title);
+    store.addMessage({ sessionId: session.id, role: 'user', content: 'later task' });
+    store.close();
+    const reopened = new SqliteStore(path);
+    try { expect(reopened.getSession(session.id)?.title).toBe(title); } finally { reopened.close(); }
+  });
+  it('retains the default title for an empty first user message', () => {
+    const store = new SqliteStore(':memory:');
+    try {
+      const session = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+      store.addMessage({ sessionId: session.id, role: 'user', content: ' \n\u200b ' });
+      expect(store.getSession(session.id)?.title).toBe('纯聊天会话');
+    } finally { store.close(); }
+  });
   it('persists a per-session model profile and detaches sessions when it is removed', () => {
     const path = databasePath();
     const profileId = randomUUID();

@@ -26,7 +26,11 @@ export interface ApplicationBackend {
 }
 
 export class ApplicationService implements AppService {
-  constructor(private readonly backend: ApplicationBackend, private readonly secrets: SecretStore, private readonly emit: (event: AppEvent) => void, private readonly registry?: ModelRegistry) {}
+  constructor(private readonly backend: ApplicationBackend, private readonly secrets: SecretStore, private readonly emit: (event: AppEvent) => void, private readonly registry?: ModelRegistry,
+    private readonly selectWorkspace: (window: BrowserWindow) => Promise<string | null> = async window => {
+      const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    }) {}
   private models(): ModelRegistry {
     if (!this.registry) throw new SafeAppError('模型配置服务不可用，请重启应用后重试。');
     return this.registry;
@@ -58,10 +62,10 @@ export class ApplicationService implements AppService {
     if (current.workspace) throw new SafeAppError('该会话已绑定工作区。');
     const audit = await this.backend.listAudit(sessionId);
     if (audit.toolCalls.length || audit.approvals.length) throw new SafeAppError('该会话已有工具或审批记录，请新建会话后再绑定工作区。');
-    const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
-    if (result.canceled || !result.filePaths[0]) return null;
+    const selected = await this.selectWorkspace(window);
+    if (!selected) return null;
     let root: string;
-    try { root = (await Workspace.bind(result.filePaths[0])).root; }
+    try { root = (await Workspace.bind(selected)).root; }
     catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
     return this.backend.bindSessionWorkspace(sessionId, root);
   }

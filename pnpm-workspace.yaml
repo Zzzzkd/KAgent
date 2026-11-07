@@ -1,5 +1,7 @@
 # pnpm 10 reads build-script allowlists from this file, not package.json's "pnpm" field.
 onlyBuiltDependencies:
-  - better-sqlite3
   - electron
   - esbuild
+# v13 ships N-API prebuilts; do not trigger pnpm's implicit binding.gyp rebuild.
+ignoredBuiltDependencies:
+  - better-sqlite3
