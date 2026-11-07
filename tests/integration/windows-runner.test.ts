@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { createVerificationProfile } from '../../src/main/execution/profiles';
 import { runWindowsVerification } from '../../src/main/execution/windows-adapter';
@@ -270,3 +270,50 @@ it.skipIf(!helper || !process.env.KAGENT_WMI_PROBE)(
       expect(await waitForMarker(1_000)).toBe(false);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 60_000);
+
+it.skipIf(!helper)('stops the sandbox job after its controlling parent exits abruptly', async () => {
+  const parent = spawn(process.execPath, [resolve('output/abandon-verification.cjs'), helper],
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let ready: { folder: string } | undefined;
+  let childPid = 0;
+  let output = '';
+  let errors = '';
+  parent.stderr.on('data', bytes => { errors += bytes.toString('utf8'); });
+  const running = new Promise<void>((finish, reject) => {
+    const timer = setTimeout(() => reject(new Error('Sandbox did not start: ' + output + errors)), 15_000);
+    parent.stdout.on('data', bytes => {
+      output += bytes.toString('utf8');
+      for (const line of output.split(/\r?\n/).slice(0, -1)) {
+        let event: { type?: string; folder?: string; pid?: number };
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.type === 'ready' && event.folder) ready = { folder: event.folder };
+        if (event.type === 'child' && event.pid) childPid = event.pid;
+      }
+      output = output.slice(output.lastIndexOf('\n') + 1);
+      if (ready && childPid) { clearTimeout(timer); finish(); }
+    });
+    parent.once('close', code => { clearTimeout(timer); reject(new Error('Parent exited early: ' + code + errors)); });
+  });
+  const alive = (pid: number) => {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
+  };
+  try {
+    await running;
+    const closed = new Promise<void>(done => parent.once('close', () => done()));
+    parent.kill('SIGKILL');
+    await closed;
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && (alive(childPid) || existsSync(ready!.folder)))
+      await new Promise<void>(done => setTimeout(done, 100));
+    expect(alive(childPid), 'verification process survived parent exit').toBe(false);
+    expect(existsSync(ready!.folder), 'AppContainer profile survived parent exit').toBe(false);
+  } finally {
+    if (parent.exitCode === null) parent.kill('SIGKILL');
+    const runId = ready?.folder.match(/kagentrun-([0-9a-f-]{36})[\\/]AC$/i)?.[1];
+    if (runId) spawnSync(helper, ['--cleanup', runId], { windowsHide: true,
+      timeout: 5_000, stdio: 'ignore',
+      env: { SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA } });
+  }
+}, 50_000);

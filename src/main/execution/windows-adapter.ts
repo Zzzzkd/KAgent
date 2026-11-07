@@ -58,7 +58,9 @@ export async function runWindowsVerification(options: WindowsRunnerOptions): Pro
   } catch { throw new WindowsRunnerError('invalid_helper'); }
   const runId = randomUUID();
   const request = encodeRunnerRequest(options.profile, runId);
-  const child = spawn(actual, [], { windowsHide: true,
+  // Keep the broker alive long enough to observe stdin EOF and tear down its Job
+  // when the Electron main process disappears without a normal shutdown.
+  const child = spawn(actual, [], { windowsHide: true, detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA }
   });

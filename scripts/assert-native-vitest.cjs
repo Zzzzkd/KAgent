@@ -24,5 +24,5 @@ for (const suffix of required) {
 assert.equal(report.numFailedTests, 0, 'Native tests failed');
 assert.equal(report.numPendingTests, 0, 'Native tests were skipped');
 assert.equal(report.numPassedTests, report.numTotalTests, 'Not every native test passed');
-assert.ok(report.numTotalTests >= 15, 'Native test suite unexpectedly shrank');
+assert.ok(report.numTotalTests >= 16, 'Native test suite unexpectedly shrank');
 process.stdout.write('Native gate: ' + report.numPassedTests + '/' + report.numTotalTests + ' passed, 0 skipped.\n');

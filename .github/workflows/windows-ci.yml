@@ -56,6 +56,13 @@ jobs:
       - name: Build WMI boundary probe
         run: node tests/execution/build-wmi-probe.cjs
 
+      - name: Build parent-loss regression entry
+        run: |
+          pnpm exec tsc --noEmit -p tests/execution/tsconfig.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/execution/build-abandon-verification.cjs
+          exit $LASTEXITCODE
+
       # These suites skip by default. Run them with real helper and pnpm store,
       # then reject any skipped assertion in the JSON report.
       - name: Gate native isolation and offline verification
