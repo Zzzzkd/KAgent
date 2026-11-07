@@ -1,0 +1,470 @@
+{
+  "version": "2.0.0",
+  "spec_name": "kagent-phase-3",
+  "total": 16,
+  "completed": 0,
+  "current_task": null,
+  "scope": "planning_only",
+  "required_total": 15,
+  "canonical_document": "../../../docs/第三阶段详细方案.md",
+  "tasks": [
+    {
+      "id": "P3-01",
+      "title": "核对第二阶段交接与页面状态样例",
+      "description": "核对第二阶段交接与页面状态样例。拟落点：docs；renderer 夹具。完成证据：真 / 假数据边界、状态清单和低保真。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-02",
+        "R3-10"
+      ],
+      "depends_on": [],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "docs",
+        "renderer 夹具"
+      ],
+      "acceptance_evidence": [
+        "真 / 假数据边界、状态清单和低保真"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md",
+      "external_dependencies": [
+        {
+          "spec_name": "kagent-phase-2",
+          "task_id": "P2-15",
+          "condition": "第二阶段交付门禁完成，运行协议与事实接口稳定；低保真样例准备可提前"
+        }
+      ]
+    },
+    {
+      "id": "P3-02",
+      "title": "项目 / 工作区 / 会话元数据迁移",
+      "description": "项目 / 工作区 / 会话元数据迁移。拟落点：storage；app/service。完成证据：旧数据不丢、不换根、不重复项目。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-01",
+        "R3-06"
+      ],
+      "depends_on": [
+        "P3-01"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "storage",
+        "app/service"
+      ],
+      "acceptance_evidence": [
+        "旧数据不丢、不换根、不重复项目"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-03",
+      "title": "分页、搜索、草稿与偏好",
+      "description": "分页、搜索、草稿与偏好。拟落点：storage；shared；drafts。完成证据：游标、重开、冲突保存和配额用例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-06"
+      ],
+      "depends_on": [
+        "P3-02"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "storage",
+        "shared",
+        "drafts"
+      ],
+      "acceptance_evidence": [
+        "游标、重开、冲突保存和配额用例"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-04",
+      "title": "AppShell 与功能模块拆分",
+      "description": "AppShell 与功能模块拆分。拟落点：renderer/app；features。完成证据：旧行为回归、无新增执行权。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-08",
+        "R3-10"
+      ],
+      "depends_on": [
+        "P3-01"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "renderer/app",
+        "features"
+      ],
+      "acceptance_evidence": [
+        "旧行为回归、无新增执行权"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-05",
+      "title": "项目导航和任务管理",
+      "description": "项目导航和任务管理。拟落点：projects；sidebar。完成证据：打开、置顶、归档、搜索状态测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-01",
+        "R3-06"
+      ],
+      "depends_on": [
+        "P3-02",
+        "P3-03",
+        "P3-04"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "projects",
+        "sidebar"
+      ],
+      "acceptance_evidence": [
+        "打开、置顶、归档、搜索状态测试"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-06",
+      "title": "统一运行时间线",
+      "description": "统一运行时间线。拟落点：runs；state/run-events。完成证据：乱序 / 重复 / 切任务 / 重载快照测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-02",
+        "R3-10"
+      ],
+      "depends_on": [
+        "P3-04"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "runs",
+        "state/run-events"
+      ],
+      "acceptance_evidence": [
+        "乱序 / 重复 / 切任务 / 重载快照测试"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-07",
+      "title": "变更审查面板与逆向 patch",
+      "description": "变更审查面板与逆向 patch。拟落点：review；file_changes。完成证据：diff 版本、外部修改与撤销冲突测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-03"
+      ],
+      "depends_on": [
+        "P3-04",
+        "P3-06",
+        "P3-09"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "review",
+        "file_changes"
+      ],
+      "acceptance_evidence": [
+        "diff 版本、外部修改与撤销冲突测试"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-08",
+      "title": "验证与日志面板",
+      "description": "验证与日志面板。拟落点：verification；artifacts。完成证据：日志分页、搜索、截断和 stale。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-10"
+      ],
+      "depends_on": [
+        "P3-04",
+        "P3-06"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "verification",
+        "artifacts"
+      ],
+      "acceptance_evidence": [
+        "日志分页、搜索、截断和 stale"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-09",
+      "title": "Git 只读服务",
+      "description": "Git 只读服务。拟落点：workspace/git-service。完成证据：不触发外部 diff / hooks，特殊路径解析。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-05"
+      ],
+      "depends_on": [
+        "P3-02"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "workspace/git-service"
+      ],
+      "acceptance_evidence": [
+        "不触发外部 diff / hooks，特殊路径解析"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-10",
+      "title": "中断核对与人工继续",
+      "description": "中断核对与人工继续。拟落点：recovery；run-coordinator。完成证据：新 run、旧审批失效、未知结果不重放。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-04"
+      ],
+      "depends_on": [
+        "P3-02",
+        "P3-06",
+        "P3-07",
+        "P3-08"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "recovery",
+        "run-coordinator"
+      ],
+      "acceptance_evidence": [
+        "新 run、旧审批失效、未知结果不重放"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-11",
+      "title": "输入、模型、环境设置整理",
+      "description": "输入、模型、环境设置整理。拟落点：conversation；settings。完成证据：草稿、配置变化、权限与服务域名可见。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-07"
+      ],
+      "depends_on": [
+        "P3-03",
+        "P3-04",
+        "P3-06"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "conversation",
+        "settings"
+      ],
+      "acceptance_evidence": [
+        "草稿、配置变化、权限与服务域名可见"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-12",
+      "title": "可选受管理 worktree",
+      "description": "可选受管理 worktree。拟落点：managed-workspace；review。完成证据：脏来源不静默丢失，应用回审批、归档保护。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-05"
+      ],
+      "depends_on": [
+        "P3-07",
+        "P3-09"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "managed-workspace",
+        "review"
+      ],
+      "acceptance_evidence": [
+        "脏来源不静默丢失，应用回审批、归档保护"
+      ],
+      "optional": true,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-13",
+      "title": "响应式与视觉 tokens",
+      "description": "响应式与视觉 tokens。拟落点：styles；布局组件。完成证据：宽 / 中 / 窄、200% 缩放、深浅色状态样例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-08"
+      ],
+      "depends_on": [
+        "P3-05",
+        "P3-07",
+        "P3-08",
+        "P3-11"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "styles",
+        "布局组件"
+      ],
+      "acceptance_evidence": [
+        "宽 / 中 / 窄、200% 缩放、深浅色状态样例"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-14",
+      "title": "键盘、焦点与文案完善",
+      "description": "键盘、焦点与文案完善。拟落点：dialogs；menus；a11y tests。完成证据：键盘全流程、IME、无焦点陷阱。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-07",
+        "R3-08"
+      ],
+      "depends_on": [
+        "P3-10",
+        "P3-13"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "dialogs",
+        "menus",
+        "a11y tests"
+      ],
+      "acceptance_evidence": [
+        "键盘全流程、IME、无焦点陷阱"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-15",
+      "title": "历史性能、缓存与数据留存",
+      "description": "历史性能、缓存与数据留存。拟落点：cache；storage；perf。完成证据：大历史、有界日志、清理后状态正确。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-06",
+        "R3-09"
+      ],
+      "depends_on": [
+        "P3-03",
+        "P3-06",
+        "P3-08",
+        "P3-10"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "cache",
+        "storage",
+        "perf"
+      ],
+      "acceptance_evidence": [
+        "大历史、有界日志、清理后状态正确"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md"
+    },
+    {
+      "id": "P3-16",
+      "title": "安装升级与阶段交付",
+      "description": "安装升级与阶段交付。拟落点：workflows；installer；docs。完成证据：自动化门禁、版本与未验项清单。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+      "requirement_ids": [
+        "R3-09",
+        "R3-10"
+      ],
+      "depends_on": [
+        "P3-14",
+        "P3-15"
+      ],
+      "status": "pending",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": null,
+      "completed_at": null,
+      "result": null,
+      "planned_locations": [
+        "workflows",
+        "installer",
+        "docs"
+      ],
+      "acceptance_evidence": [
+        "自动化门禁、版本与未验项清单"
+      ],
+      "optional": false,
+      "documentation_ref": "../../../docs/第三阶段详细方案.md",
+      "conditional_dependencies": [
+        {
+          "task_id": "P3-12",
+          "condition": "本批交付启用受管理 worktree 时"
+        }
+      ]
+    }
+  ],
+  "base_delivery_rule": "除 P3-12 外全部任务完成；若启用受管理 worktree，P3-12 也须通过。"
+}
