@@ -98,7 +98,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          pnpm exec electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false 2>&1 | Tee-Object output/ci/package.txt
+          # --publish=never: CI detection otherwise triggers implicit GitHub publishing, which fails without GH_TOKEN.
+          pnpm exec electron-builder --win nsis --x64 --publish=never --config.win.signAndEditExecutable=false 2>&1 | Tee-Object output/ci/package.txt
           exit $LASTEXITCODE
 
       - name: Record installer hashes

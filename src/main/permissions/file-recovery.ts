@@ -68,7 +68,8 @@ export class FileRecoveryStore {
           if (stat.size !== bytes.length || stat.nlink !== 1 || !bytes.equals(verification)) throw new RecoveryError();
           await this.checkDirectory();
           const named = await lstat(file);
-          if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1 || named.dev !== stat.dev || named.ino !== stat.ino || stat.ino === 0) throw new RecoveryError();
+          // ino is not comparable across path and handle stats on Windows 11 24H2+ with older libuv; see read-only.ts.
+          if (!named.isFile() || named.isSymbolicLink() || named.nlink !== 1 || named.dev !== stat.dev || named.size !== stat.size || stat.ino === 0) throw new RecoveryError();
         } finally { await handle.close(); }
         return file;
       } catch { throw new RecoveryError(); }

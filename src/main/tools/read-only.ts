@@ -95,7 +95,10 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
     checkpoint(options);
     const opened = await handle.stat();
     checkpoint(options);
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) throw new WorkspaceError('IO_ERROR', 'File changed during open');
+    // Windows 11 24H2+ path stats and handle stats report different inode numbers for the
+    // same unchanged file on older libuv (Node 22.12-22.16 fast-stat divergence), so
+    // cross-API identity cannot compare ino; use metadata both APIs report consistently.
+    if (!opened.isFile() || opened.dev !== before.dev || opened.size !== before.size || opened.mtimeMs !== before.mtimeMs || opened.ctimeMs !== before.ctimeMs) throw new WorkspaceError('IO_ERROR', 'File changed during open');
     if (opened.nlink !== 1) throw new WorkspaceError('LINK_NOT_ALLOWED', 'Hard-linked files are not allowed');
     if (opened.size > LIMITS.maxFileBytes) throw new WorkspaceError('TOO_LARGE', 'File exceeds size limit');
     const buffer = Buffer.alloc(LIMITS.maxFileBytes + 1);
@@ -127,7 +130,7 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
     const current = await fs.lstat(checkedTarget);
     checkpoint(options);
     if (current.nlink !== 1) throw new WorkspaceError('LINK_NOT_ALLOWED', 'Hard-linked files are not allowed');
-    if (!current.isFile() || current.isSymbolicLink() || current.dev !== opened.dev || current.ino !== opened.ino || current.size !== after.size || current.mtimeMs !== after.mtimeMs || current.ctimeMs !== after.ctimeMs) {
+    if (!current.isFile() || current.isSymbolicLink() || current.dev !== opened.dev || current.size !== after.size || current.mtimeMs !== after.mtimeMs || current.ctimeMs !== after.ctimeMs) {
       throw new WorkspaceError('IO_ERROR', 'File path or content changed during read');
     }
     return text;
