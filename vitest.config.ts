@@ -10,4 +10,6 @@ const tempEnvironment = process.platform === 'win32'
   ? { TEMP: realpathSync.native(tmpdir()), TMP: realpathSync.native(tmpdir()) }
   : {};
 
-export default defineConfig({ test: { env: tempEnvironment } });
+// Native isolation probes materialize Node test fixtures under output/; Vitest
+// must only discover this repository's own suites under tests/.
+export default defineConfig({ test: { env: tempEnvironment, include: ['tests/**/*.{test,spec}.{ts,tsx,js,cjs,mjs}'] } });

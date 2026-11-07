@@ -47,6 +47,7 @@ describe('DesktopBackend integration', () => {
   let events: AppEvent[];
   let activeTask: Promise<void> | undefined;
   let closed: boolean;
+  let requestNumber: number;
 
   beforeEach(async () => {
     mock.stream.mockReset();
@@ -62,6 +63,7 @@ describe('DesktopBackend integration', () => {
     events = [];
     activeTask = undefined;
     closed = false;
+    requestNumber = 0;
   });
   afterEach(async () => {
     if (activeTask) { await backend.stopTask(sessionId); await activeTask; }
@@ -69,7 +71,8 @@ describe('DesktopBackend integration', () => {
     rmSync(root, { recursive: true, force: true });
   });
   function send(content = 'inspect and update') {
-    activeTask = backend.sendMessage(sessionId, content, '00000000-0000-4000-8000-000000000001', event => events.push(event));
+    const requestId = '00000000-0000-4000-8000-' + (++requestNumber).toString(16).padStart(12, '0');
+    activeTask = backend.sendMessage(sessionId, content, requestId, event => events.push(event));
     return activeTask;
   }
   async function pendingApproval() {
@@ -101,6 +104,74 @@ describe('DesktopBackend integration', () => {
       expect(chatEvents.filter(e => e.type === 'task_result').map(e => e.status)).toEqual(['completed']);
       expect((await backend.listMessages(chat.id)).map(m => m.content)).toEqual(['hello', 'chat answer']);
     } finally { bind.mockRestore(); }
+  });
+
+  it('returns the same durable run for a repeated request without calling the model twice', async () => {
+    const requests = scripted([{ type: 'text', text: 'done' }, finish('stop')]);
+    const requestId = '00000000-0000-4000-8000-0000000000ff';
+    await backend.sendMessage(sessionId, 'one task', requestId, event => events.push(event));
+    const first = events.find(event => event.type === 'task_result')!;
+    const repeated: AppEvent[] = [];
+    await backend.sendMessage(sessionId, 'one task', requestId, event => repeated.push(event));
+    expect(requests).toHaveLength(1);
+    expect(repeated).toMatchObject([{ type: 'run_snapshot', runId: first.runId, status: 'completed' }]);
+    await expect(backend.sendMessage(sessionId, 'different text', requestId, () => {})).rejects.toThrow('Request identity reused');
+    expect((await backend.listMessages(sessionId)).map(message => message.content)).toEqual(['one task', 'done']);
+  });
+
+  it('applies an approved exact patch to a large file and binds approval to its version', async () => {
+    const file = join(workspace, 'large.txt');
+    const before = Buffer.from('\ufeff' + 'keep this line\r\n'.repeat(800) + 'target = old😀\r\n', 'utf8');
+    writeFileSync(file, before);
+    const expectedVersion = createHash('sha256').update(before).digest('hex');
+    scripted(
+      [call('patch', 'propose_file_patch', { path: 'large.txt', expectedVersion,
+        edits: [{ oldText: 'target = old😀', newText: 'target = new😀' }], description: 'Change target only' }), finish('tool_calls')],
+      [{ type: 'text', text: 'Updated.' }, finish('stop')]
+    );
+    const task = send('change target');
+    const proposal = await pendingApproval();
+    expect(proposal.proposalVersion).toMatch(/^[a-f0-9]{64}$/);
+    expect(readFileSync(file).equals(before)).toBe(true);
+    await expect(backend.respondToApproval(proposal.id, true, '0'.repeat(64))).rejects.toThrow('提案版本已变化');
+    expect(readFileSync(file).equals(before)).toBe(true);
+    await backend.respondToApproval(proposal.id, true, proposal.proposalVersion);
+    await task;
+    const after = readFileSync(file);
+    expect(after.toString('utf8')).toBe(before.toString('utf8').replace('target = old😀', 'target = new😀'));
+    expect(after.subarray(0, 3).equals(before.subarray(0, 3))).toBe(true);
+    expect(events.some(event => event.type === 'approval_result' && (event.proposal as ChangeProposal).status === 'approved')).toBe(true);
+    const reopened = new SqliteStore(database);
+    try {
+      const run = reopened.runs.recentForSession(sessionId)[0];
+      expect(reopened.fileChanges.forRun(run.id)).toMatchObject([{
+        id: proposal.id, proposalVersion: proposal.proposalVersion, relativePath: 'large.txt',
+        beforeHash: expectedVersion, afterHash: createHash('sha256').update(after).digest('hex'),
+        decision: 'approved', status: 'applied', evidence: {
+          kind: 'exact_replacements', edits: [{ oldText: 'target = old😀', newText: 'target = new😀' }]
+        }
+      }]);
+      expect(reopened.runTools.forRun(run.id)).toMatchObject([{
+        name: 'propose_file_patch', permission: 'file_write', status: 'succeeded', resultCode: 'approved'
+      }]);
+    } finally { reopened.close(); }
+  });
+
+  it('rejects an approved patch if the file changed after preflight', async () => {
+    const file = join(workspace, 'large.txt');
+    const before = Buffer.from('keep\r\n'.repeat(2000) + 'target = old\r\n');
+    writeFileSync(file, before);
+    scripted([call('patch', 'propose_file_patch', { path: 'large.txt',
+      expectedVersion: createHash('sha256').update(before).digest('hex'),
+      edits: [{ oldText: 'target = old', newText: 'target = new' }], description: 'Change target only' }), finish('tool_calls')],
+      [{ type: 'text', text: 'Could not apply.' }, finish('stop')]);
+    const task = send('change target');
+    const proposal = await pendingApproval();
+    writeFileSync(file, 'external edit\r\n');
+    await backend.respondToApproval(proposal.id, true, proposal.proposalVersion);
+    await task;
+    expect(readFileSync(file, 'utf8')).toBe('external edit\r\n');
+    expect(events.some(event => event.type === 'approval_result' && (event.proposal as ChangeProposal).status === 'conflict')).toBe(true);
   });
 
   it('does not execute a hallucinated tool call in a chat-only session', async () => {
@@ -192,14 +263,35 @@ describe('DesktopBackend integration', () => {
     expect(events.at(-1)).toMatchObject({ type: 'task_result', status: 'completed' });
   });
 
-  it('rejects oversized persisted history without removing existing turns', async () => {
+  it('omits oversized old assistant prose without removing persisted turns', async () => {
     const store = new SqliteStore(database);
     try { store.addMessage({ sessionId, role: 'assistant', content: 'x'.repeat(MAX_CONTEXT_BYTES) }); }
     finally { store.close(); }
+    const requests = scripted([{ type: 'text', text: 'ok' }, finish('stop')]);
     await send('next');
-    expect(mock.stream).not.toHaveBeenCalled();
-    expect(events.at(-1)).toMatchObject({ type: 'task_result', status: 'failed', error: { code: 'context_limit' } });
-    expect((await backend.listMessages(sessionId)).map(m => m.content)).toEqual(['x'.repeat(MAX_CONTEXT_BYTES)]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].messages.some(m => m.role === 'assistant' && m.content === 'x'.repeat(MAX_CONTEXT_BYTES))).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'task_result', status: 'completed' });
+    expect((await backend.listMessages(sessionId)).map(m => m.content)).toEqual(['x'.repeat(MAX_CONTEXT_BYTES), 'next', 'ok']);
+  });
+
+  it('persists an unverified result summary before publishing it', async () => {
+    scripted([{ type: 'text', text: 'No tests were run.' }, finish('stop')]);
+    await send('explain only');
+    const summary = events.find(event => event.type === 'run_summary');
+    expect(summary).toMatchObject({ taskStatus: 'unverified', changedFileCount: 0, verificationAttempts: 0 });
+    expect((await backend.listRunHistory(sessionId))[0]).toMatchObject({
+      status: 'completed', taskStatus: 'unverified', changedFileCount: 0,
+      verificationAttempts: 0, verifications: [],
+    });
+    await expect(backend.listRunHistory('00000000-0000-4000-8000-000000000000')).rejects.toThrow('会话不存在。');
+    const reader = new SqliteStore(database);
+    try {
+      const run = reader.runs.getByRequest(sessionId, '00000000-0000-4000-8000-000000000001')!;
+      const types = reader.runs.listEvents(run.id).map(event => event.type);
+      expect(types.indexOf('run_summary')).toBeGreaterThan(0);
+      expect(types.indexOf('run_summary')).toBeLessThan(types.indexOf('run_finished'));
+    } finally { reader.close(); }
   });
 
   it.each(['rejected', 'approved', 'conflict'] as const)('reads a file, then reports actual %s approval outcome', async outcome => {
@@ -319,7 +411,14 @@ describe('DesktopBackend integration', () => {
       expect(requests).toHaveLength(2);
       await backend.close(); closed = true;
       const reopened = new SqliteStore(database);
-      try { expect(reopened.listApprovals(sessionId)[0].status).toBe('unknown'); expect(reopened.listToolCalls(sessionId)[1].status).toBe('unknown'); }
+      try {
+        expect(reopened.listApprovals(sessionId)[0].status).toBe('unknown');
+        expect(reopened.listToolCalls(sessionId)[1].status).toBe('unknown');
+        const run = reopened.runs.recentForSession(sessionId)[0];
+        expect(reopened.runTools.forRun(run.id).at(-1)).toMatchObject({
+          name: 'propose_file_change', status: 'unknown', resultCode: 'outcome_unknown'
+        });
+      }
       finally { reopened.close(); }
     } finally { release(); approve.mockRestore(); }
   });

@@ -4,6 +4,8 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
 import { FileRecoveryStore, RecoveryError, RECOVERY_DIRECTORY } from './file-recovery';
+import { previewPatch, type PatchInput } from './patch-service';
+import { applicationWriteLease } from './write-lease';
 
 const MAX_BYTES = 1024 * 1024;
 /** Model full-file proposals are smaller than the low-level file validation ceiling. */
@@ -19,6 +21,7 @@ export interface ChangeRequest {
 }
 export interface ChangeProposal extends ChangeRequest {
   id: string;
+  proposalVersion: string;
   oldContent: string | null;
   originalHash: string | null;
   /** Exact full-file before/after representation; consumers must not interpret it as a unified patch. */
@@ -118,6 +121,16 @@ async function readRegular(file: string, root: string, relativePath: string, sig
     return result;
   } finally { await handle.close(); }
 }
+async function verifyWritten(handle: import('node:fs/promises').FileHandle, expected: Buffer): Promise<void> {
+  const actual = Buffer.alloc(expected.length + 1);
+  let read = 0;
+  while (read < actual.length) {
+    const { bytesRead } = await handle.read(actual, read, actual.length - read, read);
+    if (!bytesRead) break;
+    read += bytesRead;
+  }
+  if (read !== expected.length || !actual.subarray(0, read).equals(expected)) throw new Error('Written file differs from approved proposal');
+}
 function copy(proposal: ChangeProposal): ChangeProposal { return { ...proposal, diff: { ...proposal.diff } }; }
 
 /** Process-local proposals only. The caller must authenticate approval requests and persist audit records. */
@@ -150,11 +163,33 @@ export class ChangeApprovalManager {
     const oldContent = original === null ? null : text(original);
     const proposal: ChangeProposal = {
       ...normalized, id: randomUUID(), oldContent, originalHash: original === null ? null : digest(original),
+      proposalVersion: digest(Buffer.from(JSON.stringify({ path: normalized.relativePath,
+        operation: normalized.operation, beforeHash: original === null ? null : digest(original),
+        afterHash: digest(Buffer.from(normalized.newContent, 'utf8')), description: normalized.description }))),
       diff: { before: oldContent, after: normalized.newContent }, status: 'pending'
     };
     checkCancellation(signal);
     this.proposals.set(proposal.id, proposal);
     return copy(proposal);
+  }
+
+  /** Preflight exact fragments against the bytes the caller read; keep the full after image private. */
+  async proposePatch(request: Omit<PatchInput, 'path'> & { workspaceRoot: string; relativePath: string }, signal?: AbortSignal): Promise<ChangeProposal> {
+    const base: ChangeRequest = { workspaceRoot: request.workspaceRoot, relativePath: request.relativePath,
+      operation: 'modify', newContent: '', description: request.description };
+    checkCancellation(signal);
+    validateRequest(base);
+    const target = await inspectPath(path.resolve(request.workspaceRoot), request.relativePath);
+    const original = await readRegular(target, request.workspaceRoot, request.relativePath, signal);
+    const preview = previewPatch(original, { path: request.relativePath,
+      expectedVersion: request.expectedVersion, edits: request.edits, description: request.description });
+    const proposal = await this.propose({ ...base, newContent: preview.afterBytes.toString('utf8') }, signal);
+    if (proposal.originalHash !== preview.beforeHash) {
+      this.discard(proposal.id);
+      throw new Error('File changed during patch preflight');
+    }
+    this.proposals.get(proposal.id)!.proposalVersion = preview.proposalDigest;
+    return copy(this.proposals.get(proposal.id)!);
   }
 
   get(id: string): ChangeProposal | undefined {
@@ -179,7 +214,10 @@ export class ChangeApprovalManager {
     const proposal = this.pending(id);
     proposal.status = 'applying'; // claim before the first await, including concurrent reject/approve calls
     let mutationStarted = false;
+    let releaseLease: (() => void) | undefined;
     try {
+      checkCancellation(signal);
+      releaseLease = await applicationWriteLease.acquire(signal);
       checkCancellation(signal);
       const target = await inspectPath(proposal.workspaceRoot, proposal.relativePath);
       if (proposal.operation === 'create') {
@@ -187,12 +225,17 @@ export class ChangeApprovalManager {
         // Cancellation and filesystem mutation cannot be made atomic with Node's path-based APIs.
         checkCancellation(signal);
         let handle;
-        try { handle = await open(target, 'wx'); mutationStarted = true; }
+        try { handle = await open(target, 'wx+'); mutationStarted = true; }
         catch (error) {
           if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') throw new Conflict('Creation target already exists');
           throw error;
         }
-        try { await handle.writeFile(proposal.newContent, 'utf8'); await handle.sync(); } finally { await handle.close(); }
+        try {
+          const bytes = Buffer.from(proposal.newContent, 'utf8');
+          await handle.writeFile(bytes);
+          await handle.sync();
+          await verifyWritten(handle, bytes);
+        } finally { await handle.close(); }
       } else {
         let handle;
         try { handle = await open(target, constants.O_RDWR | (constants.O_NOFOLLOW || 0)); }
@@ -229,14 +272,16 @@ export class ChangeApprovalManager {
           }
           await handle.truncate(bytes.length);
           await handle.sync();
+          await verifyWritten(handle, bytes);
         } finally { await handle.close(); }
       }
       proposal.status = 'approved';
     } catch (error) {
-      proposal.status = error instanceof Cancelled ? 'cancelled' : error instanceof Conflict ? 'conflict' : 'failed';
+      const cancelledBeforeWrite = error instanceof Cancelled || (signal?.aborted && !mutationStarted);
+      proposal.status = cancelledBeforeWrite ? 'cancelled' : error instanceof Conflict ? 'conflict' : 'failed';
       proposal.error = mutationStarted
         ? '写入失败，文件可能已留下部分修改；请检查实际文件状态。'
-        : error instanceof Cancelled ? '审批已取消，未开始写入。'
+        : cancelledBeforeWrite ? '审批已取消，未开始写入。'
         : error instanceof Conflict ? '审批冲突，目标文件已变化或不再安全。'
         : error instanceof RecoveryError ? error.message
         : '审批失败，未开始写入。';
@@ -246,6 +291,7 @@ export class ChangeApprovalManager {
     if (proposal.recoveryPath && (proposal.status === 'approved' || !mutationStarted)) {
       try { await this.recovery!.remove(proposal.id); delete proposal.recoveryPath; } catch { /* Keep for explicit recovery/cleanup. */ }
     }
+    releaseLease?.();
     return this.finish(proposal);
   }
 

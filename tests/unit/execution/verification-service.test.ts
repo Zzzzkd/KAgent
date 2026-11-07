@@ -1,0 +1,151 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ArtifactStore } from '../../../src/main/execution/artifact-store';
+import { VerificationService, type VerificationApprovalRequest } from '../../../src/main/execution/verification-service';
+import type { WindowsRunnerOptions, WindowsRunResult } from '../../../src/main/execution/windows-adapter';
+import { SqliteStore } from '../../../src/main/storage/sqlite';
+
+const folders: string[] = [];
+const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+function fixture(runner: (options: WindowsRunnerOptions) => Promise<WindowsRunResult>, policy = 'appcontainer-v1') {
+  const root = mkdtempSync(join(tmpdir(), 'kagent-verification-')); folders.push(root);
+  const workspace = join(root, 'workspace'), staging = join(root, 'staging'), helperFolder = join(root, 'helper');
+  mkdirSync(workspace); mkdirSync(staging); mkdirSync(helperFolder);
+  mkdirSync(join(workspace, 'test'));
+  writeFileSync(join(workspace, 'test', 'value.test.cjs'), 'assert(true);\n');
+  const runtime = join(root, 'node.exe'); writeFileSync(runtime, 'trusted runtime');
+  const store = new SqliteStore(join(root, 'data.db'));
+  const session = store.createSession({ title: 'verify', workspacePath: workspace });
+  const run = store.runs.begin({ sessionId: session.id, requestId: randomUUID(), content: 'test', modelProfileSnapshot: '{}' }).run;
+  const artifacts = new ArtifactStore(join(root, 'artifacts'), store.verifications);
+  const service = new VerificationService({ store, artifacts, stagingParent: staging,
+    helperPath: join(root, 'runner.exe'), expectedHelperDigest: 'a'.repeat(64),
+    sandboxPolicyVersion: policy, runner });
+  const register = () => service.register({ projectId: 'project-one', kind: 'node_test',
+    runtimePath: runtime, runtimeVersion: 'v24.18.0', expectedRuntimeDigest: hash(readFileSync(runtime)),
+    testPaths: ['test/value.test.cjs'] }, workspace,
+    [{ relativePath: 'test/value.test.cjs', source: 'project' }]);
+  return { root, workspace, staging, helperFolder, runtime, store, run, artifacts, service, register };
+}
+afterEach(() => { for (const root of folders.splice(0)) rmSync(root, { recursive: true, force: true }); });
+const approve = async (request: VerificationApprovalRequest) => ({
+  approvalId: request.approvalId, proposalVersion: request.proposalVersion,
+  decision: 'approved' as const, scope: 'run' as const
+});
+const exited = (): WindowsRunResult => ({ runId: randomUUID(), status: 'exited', exitCode: 0,
+  elapsedMs: 25, truncated: false, logBytes: 3 });
+
+describe('verification orchestration', () => {
+  it('binds approval, snapshot fingerprint, result and private log to the run', async () => {
+    let calls = 0;
+    const f = fixture(async options => {
+      calls++;
+      const folder = join(f.root, 'helper-' + calls);
+      mkdirSync(folder);
+      await options.prepareSnapshot(folder);
+      expect(readFileSync(join(folder, 'snapshot', 'test', 'value.test.cjs'), 'utf8')).toBe('assert(true);\n');
+      options.onLog?.(Buffer.from('ok\n'));
+      return exited();
+    });
+    try {
+      const profile = await f.register();
+      const first = await f.service.execute({ runId: f.run.id, profileId: profile.id, requestApproval: approve });
+      expect(first.status).toBe('passed');
+      if (!('record' in first)) throw new Error('Missing record');
+      expect(first.record.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+      expect(f.artifacts.readChunk(first.record.logId!, f.run.id, 0, 10).bytes.toString()).toBe('ok\n');
+      const second = await f.service.execute({ runId: f.run.id, profileId: profile.id,
+        requestApproval: async () => { throw new Error('Unexpected repeat approval'); } });
+      expect(second.status).toBe('passed');
+      expect(calls).toBe(2);
+      expect(f.store.runs.listEvents(f.run.id).filter(event => event.type === 'verification_finished')).toHaveLength(2);
+      const reopened = new SqliteStore(join(f.root, 'data.db'));
+      try {
+        expect(reopened.verifications.get(first.record.id)?.fingerprint).toBe(first.record.fingerprint);
+        expect(reopened.verifications.sourceFiles(first.record.id)).toHaveLength(1);
+        expect(new ArtifactStore(join(f.root, 'artifacts'), reopened.verifications)
+          .readChunk(first.record.logId!, f.run.id, 0, 10).bytes.toString()).toBe('ok\n');
+      } finally { reopened.close(); }
+      expect(await f.service.currentStatus(f.run.id, first.record.id)).toBe('passed');
+      writeFileSync(join(f.workspace, 'test', 'value.test.cjs'), 'assert(false);\n');
+      expect(await f.service.currentStatus(f.run.id, first.record.id)).toBe('stale');
+    } finally { f.store.close(); }
+  });
+
+  it('does not launch after rejection or an invalid approval identity', async () => {
+    const f = fixture(async () => { throw new Error('Must not run'); });
+    try {
+      const profile = await f.register();
+      const rejected = await f.service.execute({ runId: f.run.id, profileId: profile.id,
+        requestApproval: async request => ({ approvalId: request.approvalId,
+          proposalVersion: request.proposalVersion, decision: 'rejected' }) });
+      expect(rejected.status).toBe('not_run');
+      expect(f.store.verifications.getApproval(rejected.approvalId)?.decision).toBe('rejected');
+      await expect(f.service.execute({ runId: f.run.id, profileId: profile.id,
+        requestApproval: async request => ({ approvalId: request.approvalId,
+          proposalVersion: 'wrong', decision: 'approved', scope: 'once' }) })).rejects.toThrow('Invalid verification approval response');
+    } finally { f.store.close(); }
+  });
+
+  it('marks results stale after source changes and refuses altered log bytes', async () => {
+    const f = fixture(async options => {
+      await options.prepareSnapshot(f.helperFolder);
+      options.onLog?.(Buffer.alloc(10 * 1024 * 1024 + 11, 65));
+      writeFileSync(join(f.workspace, 'test', 'value.test.cjs'), 'assert(false);\n');
+      return exited();
+    });
+    try {
+      const profile = await f.register();
+      const result = await f.service.execute({ runId: f.run.id, profileId: profile.id, requestApproval: approve });
+      expect(result.status).toBe('stale');
+      if (!('record' in result)) throw new Error('Missing record');
+      expect(result.record.exitCode).toBe(0);
+      expect(result.record.truncated).toBe(1);
+      const artifact = f.store.verifications.getArtifact(result.record.logId!, f.run.id)!;
+      expect(f.artifacts.readChunk(artifact.id, f.run.id, artifact.bytes - 2, 4).bytes.toString()).toBe('AA');
+      writeFileSync(join(f.root, 'artifacts', artifact.storageKey), Buffer.alloc(artifact.bytes, 66));
+      expect(() => f.artifacts.readChunk(artifact.id, f.run.id, 0, 10)).toThrow('artifact_unavailable');
+      expect(() => f.artifacts.readChunk(artifact.id, randomUUID(), 0, 10)).toThrow('artifact_unavailable');
+    } finally { f.store.close(); }
+  });
+
+  it('blocks new executions after unconfirmed cleanup', async () => {
+    const f = fixture(async options => {
+      await options.prepareSnapshot(f.helperFolder);
+      throw Object.assign(new Error('cleanup failed'), { code: 'cleanup_failed' });
+    });
+    try {
+      const profile = await f.register();
+      const result = await f.service.execute({ runId: f.run.id, profileId: profile.id, requestApproval: approve });
+      expect(result.status).toBe('unknown');
+      await expect(f.service.execute({ runId: f.run.id, profileId: profile.id, requestApproval: approve }))
+        .rejects.toThrow('Verification execution unavailable');
+    } finally { f.store.close(); }
+  });
+
+  it('requires new approval after a sandbox policy change and rejects changed runtime bytes', async () => {
+    const f = fixture(async options => { await options.prepareSnapshot(f.helperFolder); return exited(); });
+    try {
+      const profile = await f.register();
+      const original = await f.service.execute({ runId: f.run.id, profileId: profile.id, requestApproval: approve });
+      if (!('record' in original)) throw new Error('Missing record');
+      const changed = new VerificationService({ store: f.store, artifacts: f.artifacts, stagingParent: f.staging,
+        helperPath: join(f.root, 'runner.exe'), expectedHelperDigest: 'a'.repeat(64),
+        sandboxPolicyVersion: 'appcontainer-v2', runner: async options => { await options.prepareSnapshot(f.helperFolder); return exited(); } });
+      const other = await changed.register({ projectId: 'project-one', kind: 'node_test',
+        runtimePath: f.runtime, runtimeVersion: 'v24.18.0', expectedRuntimeDigest: hash(readFileSync(f.runtime)),
+        testPaths: ['test/value.test.cjs'] }, f.workspace, [{ relativePath: 'test/value.test.cjs', source: 'project' }]);
+      expect(await changed.currentStatus(f.run.id, original.record.id)).toBe('stale');
+      let approvals = 0;
+      await changed.execute({ runId: f.run.id, profileId: other.id,
+        requestApproval: async request => { approvals++; return approve(request); } });
+      expect(approvals).toBe(1);
+      writeFileSync(f.runtime, 'tampered runtime');
+      await expect(changed.execute({ runId: f.run.id, profileId: other.id, requestApproval: approve }))
+        .rejects.toThrow('environment_unavailable');
+    } finally { f.store.close(); }
+  });
+});

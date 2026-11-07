@@ -38,6 +38,23 @@ module.exports = async (context) => {
   console.log(result.stdout.trim());
   const evidence = JSON.parse(result.stdout.trim());
   const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+  const runner = join(resources, 'runner', 'runner-windows.exe');
+  const runnerManifestFile = join(resources, 'runner', 'runner-manifest.json');
+  if (!existsSync(runner) || !existsSync(runnerManifestFile)) throw new Error('Packaged isolation runner is missing');
+  const runnerManifest = JSON.parse(readFileSync(runnerManifestFile, 'utf8'));
+  if (runnerManifest.schemaVersion !== 1 || runnerManifest.protocol !== 'KAR2' ||
+      runnerManifest.arch !== arch || runnerManifest.helperSha256 !== hash(runner)) {
+    throw new Error('Packaged isolation runner digest or protocol mismatch');
+  }
+  const runnerProbe = spawnSync(runner, ['--self-test'], {
+    encoding: 'utf8', windowsHide: true, timeout: 5000,
+    env: { SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA }
+  });
+  if (runnerProbe.error || runnerProbe.status !== 0 || runnerProbe.stdout !== 'KAR2 runner-windows x64') {
+    throw new Error('Packaged isolation runner did not execute');
+  }
+  evidence.runnerSha256 = runnerManifest.helperSha256;
+  evidence.runnerProtocol = runnerManifest.protocol;
   writeFileSync(join(context.appOutDir, '..', `packed-verification-${arch}.json`), JSON.stringify({
     ...evidence, timestamp: new Date().toISOString(), arch,
     asarSha256: hash(join(resources, 'app.asar')), nativeSha256: hash(binding),

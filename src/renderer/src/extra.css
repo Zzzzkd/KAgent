@@ -51,6 +51,52 @@
 /* ---- Activity / execution results ---------------------------------------
    Neutral by default: an unknown or failed outcome must never inherit a green
    success stripe. tone-* is the single status -> colour mapping (status-tone.ts). */
+.run-status {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-subtle);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-2);
+}
+.run-status.tone-pending { border-left-color: var(--accent); background: var(--accent-soft); }
+.run-status.tone-warning, .run-status.tone-unknown { border-left-color: var(--warn-border); background: var(--warn-bg); }
+.run-status.tone-failure { border-left-color: var(--danger-border); background: var(--danger-bg); }
+.run-outcome {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--bg-subtle);
+  overflow-wrap: anywhere;
+}
+.run-outcome > p { margin: 0 0 var(--space-2); }
+.verification-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  margin-top: var(--space-3);
+  background: var(--bg-surface);
+  line-height: 1.65;
+}
+.verification-card.tone-warning { border-left-color: var(--warn-border); }
+.verification-card.tone-failure { border-left-color: var(--danger-border); }
+.verification-card code { overflow-wrap: anywhere; }
+.verification-log {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  background: var(--bg-surface);
+  font: var(--fs-1)/1.6 var(--font-mono);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+}
 .activity-result {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

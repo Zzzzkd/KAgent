@@ -4,13 +4,19 @@ import { ProviderError, type DeepSeekEvent, type DeepSeekRequest } from '../prov
 import { WorkspaceError } from '../workspace/workspace';
 import { FileVersionMismatchError } from '../tools/read-only';
 import { ReadContext, READ_ONLY_NAMES, fitReadOnlyValue } from './read-context';
+import type { ToolPermission } from '../../shared/agent-protocol';
+import { boundedCapabilities, CONSERVATIVE_PROVIDER_CAPABILITIES, type ProviderCapabilities } from '../providers/capabilities';
 
 /** All tool handlers, including approval handlers, must honor signal before side effects. */
 export interface AgentTool {
   definition: ChatCompletionTool;
   schema: ZodTypeAny;
   execute: (args: any, signal: AbortSignal) => Promise<unknown>;
+  permission?: ToolPermission;
   requiresApproval?: boolean;
+}
+function needsApproval(tool: AgentTool | undefined): boolean {
+  return !!tool && (tool.permission ? tool.permission !== 'read' : tool.requiresApproval === true);
 }
 export type AgentEvent =
   | { type: 'context_compacted'; count: number }
@@ -28,6 +34,9 @@ export interface AgentOptions {
   onEvent?: (event: AgentEvent) => void;
   /** Must obtain explicit approval and return the actual execution result, or a rejection/error result. On cancellation it must settle only after any in-flight side effects have stopped. */
   approveTool?: (tool: AgentTool, args: any, signal: AbortSignal) => Promise<ToolResult>;
+  capabilities?: ProviderCapabilities;
+  /** Stop after a completed tool result without leaving an unpaired tool call. */
+  stopAfterToolResult?: (event: Extract<AgentEvent, { type: 'tool_result' }>) => AgentResult['error'] | undefined;
 }
 export interface AgentResult {
   status: 'completed' | 'cancelled' | 'failed' | 'step_limit';
@@ -47,8 +56,9 @@ export const MAX_RESPONSE_TEXT_CHARS = 1024 * 1024;
 export const NEXT_USER_TURN_RESERVE_CHARS = 4096;
 const OUTPUT_LIMIT_ERROR = { code: 'output_limit', message: '模型输出超过安全限制，已停止生成。' } as const;
 export const CONTEXT_LIMIT_ERROR = { code: 'context_limit', message: '上下文超过安全限制，无法继续发送。请新建会话或缩小任务范围；已执行的操作请以审批结果和实际文件为准。' } as const;
-export function exceedsContextBudget(messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[]): boolean {
-  return messages.length > MAX_CONTEXT_MESSAGES || Buffer.byteLength(JSON.stringify({ messages, tools }), 'utf8') > MAX_CONTEXT_BYTES;
+export function exceedsContextBudget(messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[],
+  maxBytes = MAX_CONTEXT_BYTES, maxMessages = MAX_CONTEXT_MESSAGES): boolean {
+  return messages.length > maxMessages || Buffer.byteLength(JSON.stringify({ messages, tools }), 'utf8') > maxBytes;
 }
 
 class Cancelled extends Error {}
@@ -100,10 +110,14 @@ function abortable<T>(work: PromiseLike<T>, signal: AbortSignal): Promise<T> {
 /** Runs one conversation. Model text is untrusted; tool_result events are the authoritative execution record. */
 export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   const messages = [...options.messages];
+  const capabilities = boundedCapabilities(options.capabilities ?? CONSERVATIVE_PROVIDER_CAPABILITIES);
+  const availableTools = capabilities.toolCalls === 'unavailable' ? [] : options.tools;
+  const nextUserReserve = Math.min(NEXT_USER_TURN_RESERVE_CHARS,
+    Math.max(512, Math.floor(capabilities.contextBytes / 5)));
   const limit = options.maxToolSteps ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('maxToolSteps must be a nonnegative safe integer');
   const tools = new Map<string, AgentTool>();
-  for (const tool of options.tools) {
+  for (const tool of availableTools) {
     const name = tool.definition.function.name;
     if (!name || tools.has(name)) throw new Error('Tool names must be nonempty and unique');
     tools.set(name, tool);
@@ -116,15 +130,17 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   let steps = 0;
   const emit = (event: AgentEvent) => { check(signal); options.onEvent?.(event); check(signal); };
   const outcome = (status: AgentResult['status'], error?: AgentResult['error'], text?: string): AgentResult => ({ status, messages, steps, ...(error && { error }), ...(text !== undefined && { text }) });
-  const definitions = options.tools.map(t => t.definition);
-  const context = new ReadContext(messages, candidate => exceedsContextBudget(candidate, definitions), count => emit({ type: 'context_compacted', count }));
+  const definitions = availableTools.map(t => t.definition);
+  const exceeds = (candidate: ChatCompletionMessageParam[]) => exceedsContextBudget(candidate, definitions,
+    capabilities.contextBytes, capabilities.contextMessages);
+  const context = new ReadContext(messages, exceeds, count => emit({ type: 'context_compacted', count }));
   try {
     while (true) {
       check(signal);
       if (!context.fit([])) return outcome('failed', CONTEXT_LIMIT_ERROR);
       const calls: Extract<DeepSeekEvent, { type: 'tool_call' }>[] = [];
       const textFits = (content: string) => context.fit([
-        { role: 'assistant', content }, { role: 'user', content: 'x'.repeat(NEXT_USER_TURN_RESERVE_CHARS) },
+        { role: 'assistant', content }, { role: 'user', content: 'x'.repeat(nextUserReserve) },
       ]);
       // Even an empty completion must leave space for a subsequent user turn.
       if (!textFits('')) return outcome('failed', CONTEXT_LIMIT_ERROR);
@@ -132,7 +148,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       let finish: string | null | undefined;
       let iterator: AsyncIterator<DeepSeekEvent>;
       try {
-        iterator = options.provider.stream({ messages: [...messages], tools: options.tools.map(t => t.definition), signal })[Symbol.asyncIterator]();
+        iterator = options.provider.stream({ messages: [...messages], tools: definitions, signal })[Symbol.asyncIterator]();
       } catch (error) {
         if (signal.aborted || error instanceof Cancelled || (error instanceof ProviderError && error.code === 'cancelled')) return outcome('cancelled');
         return outcome('failed', error instanceof ProviderError ? providerFailure(error) : { code: 'agent_failed', message: 'Agent could not complete the request.' });
@@ -153,7 +169,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
           const event = item.value;
           if (finish !== undefined) throw new Error('Events after finish');
           if (event.type === 'text') {
-            if (event.text.length > MAX_RESPONSE_TEXT_CHARS - text.length) return outcome('failed', OUTPUT_LIMIT_ERROR);
+            if (event.text.length > capabilities.maxOutputChars - text.length) return outcome('failed', OUTPUT_LIMIT_ERROR);
             const nextText = text + event.text;
             if (!textFits(nextText)) return outcome('failed', CONTEXT_LIMIT_ERROR);
             text = nextText;
@@ -201,7 +217,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       const shortResult = JSON.stringify(tooLarge);
       const reserved = (start: number): ChatCompletionMessageParam[] => [
         ...calls.slice(start).map(c => ({ role: 'tool' as const, tool_call_id: c.id, content: shortResult })),
-        { role: 'assistant', content: '' }, { role: 'user', content: 'x'.repeat(NEXT_USER_TURN_RESERVE_CHARS) },
+        { role: 'assistant', content: '' }, { role: 'user', content: 'x'.repeat(nextUserReserve) },
       ];
       // Do not begin a batch unless even short error results can fit.
       if (!context.fit(reserved(0))) return outcome('failed', CONTEXT_LIMIT_ERROR);
@@ -217,7 +233,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
           const validatedTool = tool!;
           try {
             check(signal);
-            if (validatedTool.requiresApproval) {
+            if (needsApproval(validatedTool)) {
               if (!options.approveTool) result = failure('approval_required', 'Approval is unavailable.');
               else {
                 emit({ type: 'awaiting_approval', id: call.id, name: call.name });
@@ -235,7 +251,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
             }
           } catch (error) {
             if (signal.aborted || error instanceof Cancelled) throw new Cancelled();
-            result = validatedTool.requiresApproval ? failure('tool_failed', 'Tool execution or approval failed.') : toolFailure(error);
+            result = needsApproval(validatedTool) ? failure('tool_failed', 'Tool execution or approval failed.') : toolFailure(error);
           }
         }
         check(signal);
@@ -247,21 +263,26 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
         } catch { result = failure('invalid_tool_result', 'Tool result is not serializable.'); serialized = JSON.stringify(result); }
         let toolMessage: ChatCompletionMessageParam = { role: 'tool', tool_call_id: call.id, content: serialized };
         // Only known read-only tools can have their successful result replaced.
-        if (result.ok && !tool?.requiresApproval && READ_ONLY_NAMES.has(call.name) && !context.fit([toolMessage, ...reserved(index + 1)])) {
+        if (result.ok && !needsApproval(tool) && READ_ONLY_NAMES.has(call.name) && !context.fit([toolMessage, ...reserved(index + 1)])) {
           const prefix = fitReadOnlyValue(call.name, result.value, value => !exceedsContextBudget([
             ...messages, { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ ok: true, value }) }, ...reserved(index + 1),
-          ], definitions));
+          ], definitions, capabilities.contextBytes, capabilities.contextMessages));
           if (prefix !== undefined) result = { ok: true, value: prefix };
           else { result = tooLarge; outputOmittedAfterSuccess = true; }
           serialized = JSON.stringify(result);
           toolMessage = { role: 'tool', tool_call_id: call.id, content: serialized };
         }
         messages.push(toolMessage);
-        if (result.ok && !tool?.requiresApproval) context.remember(messages.length - 1, call.name, result.value);
-        emit({ type: 'tool_result', id: call.id, name: call.name, result, ...(outputOmittedAfterSuccess && { outputOmittedAfterSuccess: true as const }) });
+        if (result.ok && !needsApproval(tool)) context.remember(messages.length - 1, call.name, result.value);
+        const resultEvent: Extract<AgentEvent, { type: 'tool_result' }> =
+          { type: 'tool_result', id: call.id, name: call.name, result,
+            ...(outputOmittedAfterSuccess && { outputOmittedAfterSuccess: true as const }) };
+        emit(resultEvent);
         // Keep true results (especially approved writes), but stop before any later
         // side effect if the actual result and reserved messages no longer fit.
         if (!context.fit(reserved(index + 1))) return outcome('failed', CONTEXT_LIMIT_ERROR);
+        const stopError = options.stopAfterToolResult?.(resultEvent);
+        if (stopError) return outcome('failed', stopError);
       }
     }
   } catch (error) {

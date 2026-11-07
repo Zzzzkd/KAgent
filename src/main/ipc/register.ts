@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, Message, ModelConfig, ModelProfileInput, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
@@ -8,8 +8,11 @@ export interface AppService {
   createSession(): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
+  listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
+  readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage>;
   deleteSession(sessionId: string): Promise<void>;
   setSessionWorkspace(sessionId: string, window: BrowserWindow): Promise<Session | null>;
+  getSessionBranch(sessionId: string): Promise<BranchInfo | null>;
   getSettings(): Promise<Settings>;
   saveSettings(input: SettingsInput): Promise<Settings>;
   testConnection(): Promise<void>;
@@ -21,7 +24,8 @@ export interface AppService {
   setSessionModel(input: SessionModelInput): Promise<Session>;
   sendMessage(input: SendMessageInput): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
-  respondToApproval(input: { approvalId: string; approved: boolean }): Promise<void>;
+  respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void>;
+  respondToVerification(input: VerificationApprovalDecision): Promise<void>;
 }
 
 const id = z.string().uuid();
@@ -35,7 +39,11 @@ const modelProfile = z.object({
 }).strict();
 const sessionModel = z.object({ sessionId: id, profileId: id }).strict();
 const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id }).strict();
-const approval = z.object({ approvalId: id, approved: z.boolean() }).strict();
+const approval = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/), decision: z.enum(['approved', 'rejected']) }).strict();
+const verificationLog = z.object({ sessionId: id, runId: id, verificationId: id, offset: z.number().int().min(0).max(10 * 1024 * 1024) }).strict();
+const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
+  decision: z.enum(['approved', 'rejected']), scope: z.enum(['once', 'run']).optional() }).strict().refine(value =>
+    value.decision === 'approved' ? value.scope !== undefined : value.scope === undefined);
 
 /** Authenticate the current top-level document, not merely its webContents ID. */
 export function registerIpc(window: BrowserWindow, trustedUrl: string, service: AppService, takeAuditInvalidations: () => { sessionIds: string[]; all: boolean } = () => ({ sessionIds: [], all: false })): () => void {
@@ -51,9 +59,12 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:createSession': arg => { z.undefined().parse(arg); return service.createSession(); },
     'kagent:listMessages': arg => service.listMessages(id.parse(arg)),
     'kagent:listAudit': arg => service.listAudit(id.parse(arg)),
+    'kagent:listRunHistory': arg => service.listRunHistory(id.parse(arg)),
+    'kagent:readVerificationLog': arg => service.readVerificationLog(verificationLog.parse(arg)),
     'kagent:takeAuditInvalidations': arg => { z.undefined().parse(arg); return takeAuditInvalidations(); },
     'kagent:deleteSession': arg => service.deleteSession(id.parse(arg)),
     'kagent:setSessionWorkspace': arg => service.setSessionWorkspace(id.parse(arg), window),
+    'kagent:getSessionBranch': arg => service.getSessionBranch(id.parse(arg)),
     'kagent:getSettings': () => service.getSettings(),
     'kagent:saveSettings': arg => service.saveSettings(settings.parse(arg)),
     'kagent:testConnection': () => service.testConnection(),
@@ -66,6 +77,7 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
     'kagent:respondToApproval': arg => service.respondToApproval(approval.parse(arg)),
+    'kagent:respondToVerification': arg => service.respondToVerification(verificationDecision.parse(arg)),
   };
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, async (event, arg) => {

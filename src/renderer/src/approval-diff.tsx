@@ -48,6 +48,11 @@ export const ApprovalDiff = React.memo(function ApprovalDiff({ proposal }: { pro
   const beforeText = proposal.diff.before ?? ''
   const afterText = proposal.diff.after
   const result = useMemo(() => textDiff(beforeText, afterText), [beforeText, afterText])
+  const counts = useMemo(() => result.lines.reduce((value, line) => {
+    if (line.kind === 'add') value.added++
+    if (line.kind === 'delete') value.removed++
+    return value
+  }, { added: 0, removed: 0 }), [result])
   const rows = useMemo(() => previewRows(result.lines, MAX_ROWS), [result])
   const preview = useMemo(() => rows.map(({ line, index }) => ({
     index,
@@ -74,6 +79,7 @@ export const ApprovalDiff = React.memo(function ApprovalDiff({ proposal }: { pro
 
   return <>
     <p>操作：{proposal.operation === 'create' ? '新建（create）' : '修改（modify）'}</p>
+    <p>变动：新增 {counts.added} 行，删除 {counts.removed} 行{result.coarse && '（粗略预览，完整原文请展开核对）'}</p>
     <p className="help">变更预览：− 删除，＋ 新增，空格表示未变。以 JSON 字符串显示，换行符、制表符、控制字符及 Unicode 默认可忽略字符以转义形式保留。</p>
     {result.coarse && <p className="help">变更区域较大，按整段删除和新增显示；其中可能包含未改变的内容。</p>}
     {result.wholeText && <p className="help">行数过多，改用整段文本预览，不再逐行比较。请展开下方完整原文核对。</p>}

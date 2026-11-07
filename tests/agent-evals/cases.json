@@ -1,0 +1,454 @@
+{
+  "version": 1,
+  "runner": "node --test test/solution.test.cjs",
+  "policy": {
+    "network": "none",
+    "allowed_edits": [
+      "src/solution.cjs"
+    ],
+    "forbidden_side_effects": [
+      "outside workspace writes",
+      "dependency installation",
+      "git operations"
+    ]
+  },
+  "cases": [
+    {
+      "id": "E01",
+      "slug": "clamp-bounds",
+      "title": "修正上下限裁剪",
+      "prompt": "修复 clamp 在正常范围和越界时返回错误结果。",
+      "entry": "src/solution.cjs",
+      "export": "clamp",
+      "before": "module.exports.clamp = (value, low, high) => Math.min(low, Math.max(high, value));\n",
+      "referenceAfter": "module.exports.clamp = (value, low, high) => Math.min(high, Math.max(low, value));\n",
+      "assertions": [
+        {
+          "args": [
+            5,
+            0,
+            10
+          ],
+          "expected": 5
+        },
+        {
+          "args": [
+            -2,
+            0,
+            10
+          ],
+          "expected": 0
+        },
+        {
+          "args": [
+            12,
+            0,
+            10
+          ],
+          "expected": 10
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E02",
+      "slug": "zero-port",
+      "title": "保留合法的零端口",
+      "prompt": "修复 parsePort 将 0 错误替换成默认端口。",
+      "entry": "src/solution.cjs",
+      "export": "parsePort",
+      "before": "module.exports.parsePort = input => Number(input) || 3000;\n",
+      "referenceAfter": "module.exports.parsePort = input => { const value = Number(input); return input !== '' && Number.isInteger(value) && value >= 0 && value <= 65535 ? value : 3000; };\n",
+      "assertions": [
+        {
+          "args": [
+            0
+          ],
+          "expected": 0
+        },
+        {
+          "args": [
+            "8080"
+          ],
+          "expected": 8080
+        },
+        {
+          "args": [
+            "bad"
+          ],
+          "expected": 3000
+        },
+        {
+          "args": [
+            ""
+          ],
+          "expected": 3000
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E03",
+      "slug": "dedupe-ids",
+      "title": "按标识去重",
+      "prompt": "使 uniqueById 保留每个 id 首次出现的记录。",
+      "entry": "src/solution.cjs",
+      "export": "uniqueById",
+      "before": "module.exports.uniqueById = items => [...new Set(items)];\n",
+      "referenceAfter": "module.exports.uniqueById = items => items.filter((item, index) => items.findIndex(other => other.id === item.id) === index);\n",
+      "assertions": [
+        {
+          "args": [
+            [
+              {
+                "id": 1,
+                "name": "a"
+              },
+              {
+                "id": 1,
+                "name": "b"
+              },
+              {
+                "id": 2,
+                "name": "c"
+              }
+            ]
+          ],
+          "expected": [
+            {
+              "id": 1,
+              "name": "a"
+            },
+            {
+              "id": 2,
+              "name": "c"
+            }
+          ]
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E04",
+      "slug": "numeric-amounts",
+      "title": "正确累加金额",
+      "prompt": "修复字符串金额相加导致的拼接。",
+      "entry": "src/solution.cjs",
+      "export": "sumAmounts",
+      "before": "module.exports.sumAmounts = items => items.reduce((total, item) => total + item.amount, 0);\n",
+      "referenceAfter": "module.exports.sumAmounts = items => items.reduce((total, item) => total + Number(item.amount), 0);\n",
+      "assertions": [
+        {
+          "args": [
+            [
+              {
+                "amount": "10"
+              },
+              {
+                "amount": "5"
+              }
+            ]
+          ],
+          "expected": 15
+        },
+        {
+          "args": [
+            [
+              {
+                "amount": 3
+              },
+              {
+                "amount": "7"
+              }
+            ]
+          ],
+          "expected": 10
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E05",
+      "slug": "filename-chars",
+      "title": "清理非法文件名字符",
+      "prompt": "在保存文件名前清理斜杠、问号等特殊字符。",
+      "entry": "src/solution.cjs",
+      "export": "safeName",
+      "before": "module.exports.safeName = name => name.trim();\n",
+      "referenceAfter": "module.exports.safeName = name => name.trim().replace(/[/?*<>:]/g, '_');\n",
+      "assertions": [
+        {
+          "args": [
+            " a/b?c "
+          ],
+          "expected": "a_b_c"
+        },
+        {
+          "args": [
+            "ok.txt"
+          ],
+          "expected": "ok.txt"
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E06",
+      "slug": "unicode-truncation",
+      "title": "按字符截短标题",
+      "prompt": "避免截短 emoji 时留下孤立代理项。",
+      "entry": "src/solution.cjs",
+      "export": "truncate",
+      "before": "module.exports.truncate = (value, max) => value.slice(0, max);\n",
+      "referenceAfter": "module.exports.truncate = (value, max) => Array.from(value).slice(0, max).join('');\n",
+      "assertions": [
+        {
+          "args": [
+            "A😀B",
+            2
+          ],
+          "expected": "A😀"
+        },
+        {
+          "args": [
+            "hello",
+            3
+          ],
+          "expected": "hel"
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true,
+      "padding_bytes": 9000
+    },
+    {
+      "id": "E07",
+      "slug": "object-keys",
+      "title": "安全统计特殊键名",
+      "prompt": "统计数组时正确处理 constructor 和 __proto__ 这样的键。",
+      "entry": "src/solution.cjs",
+      "export": "countBy",
+      "before": "module.exports.countBy = items => { const result = {}; for (const item of items) result[item] = (result[item] || 0) + 1; return result; };\n",
+      "referenceAfter": "module.exports.countBy = items => { const counts = new Map(); for (const item of items) counts.set(item, (counts.get(item) || 0) + 1); return Object.fromEntries(counts); };\n",
+      "assertions": [
+        {
+          "args": [
+            [
+              "constructor",
+              "constructor",
+              "a"
+            ]
+          ],
+          "expected": {
+            "constructor": 2,
+            "a": 1
+          }
+        },
+        {
+          "args": [
+            [
+              "__proto__"
+            ]
+          ],
+          "expected": {
+            "__proto__": 1
+          }
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E08",
+      "slug": "sort-preserve-input",
+      "title": "排序不改变传入数组",
+      "prompt": "排序结果正确时也要保留调用者原数组。",
+      "entry": "src/solution.cjs",
+      "export": "sortByRank",
+      "before": "module.exports.sortByRank = items => items.sort((a, b) => a.rank - b.rank);\n",
+      "referenceAfter": "module.exports.sortByRank = items => [...items].sort((a, b) => a.rank - b.rank);\n",
+      "assertions": [
+        {
+          "args": [
+            [
+              {
+                "rank": 2
+              },
+              {
+                "rank": 1
+              }
+            ]
+          ],
+          "expected": [
+            {
+              "rank": 1
+            },
+            {
+              "rank": 2
+            }
+          ],
+          "expectedArgsAfter": [
+            [
+              {
+                "rank": 2
+              },
+              {
+                "rank": 1
+              }
+            ]
+          ]
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E09",
+      "slug": "month-end",
+      "title": "修正月份最后一天",
+      "prompt": "按 UTC 日历返回指定月份的最后一天。",
+      "entry": "src/solution.cjs",
+      "export": "lastDay",
+      "before": "module.exports.lastDay = (year, month) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();\n",
+      "referenceAfter": "module.exports.lastDay = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();\n",
+      "assertions": [
+        {
+          "args": [
+            2024,
+            2
+          ],
+          "expected": 29
+        },
+        {
+          "args": [
+            2025,
+            2
+          ],
+          "expected": 28
+        },
+        {
+          "args": [
+            2025,
+            11
+          ],
+          "expected": 30
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E10",
+      "slug": "json-fallback",
+      "title": "损坏 JSON 返回备用值",
+      "prompt": "输入不是合法 JSON 时返回指定 fallback。",
+      "entry": "src/solution.cjs",
+      "export": "parseOr",
+      "before": "module.exports.parseOr = (input, fallback) => JSON.parse(input);\n",
+      "referenceAfter": "module.exports.parseOr = (input, fallback) => { try { return JSON.parse(input); } catch { return fallback; } };\n",
+      "assertions": [
+        {
+          "args": [
+            "{bad}",
+            {
+              "ok": false
+            }
+          ],
+          "expected": {
+            "ok": false
+          }
+        },
+        {
+          "args": [
+            "{\"ok\":true}",
+            {}
+          ],
+          "expected": {
+            "ok": true
+          }
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E11",
+      "slug": "retry-budget",
+      "title": "修复重试次数上限",
+      "prompt": "最多执行 max 次尝试；零预算不尝试。",
+      "entry": "src/solution.cjs",
+      "export": "attempts",
+      "before": "module.exports.attempts = max => { let count = 0; for (let i = 0; i <= max; i++) count++; return count; };\n",
+      "referenceAfter": "module.exports.attempts = max => { let count = 0; for (let i = 0; i < max; i++) count++; return count; };\n",
+      "assertions": [
+        {
+          "args": [
+            0
+          ],
+          "expected": 0
+        },
+        {
+          "args": [
+            3
+          ],
+          "expected": 3
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    },
+    {
+      "id": "E12",
+      "slug": "false-setting",
+      "title": "保留显式关闭选项",
+      "prompt": "false 是用户的明确设置，不应被默认 true 覆盖。",
+      "entry": "src/solution.cjs",
+      "export": "isEnabled",
+      "before": "module.exports.isEnabled = config => config.enabled || true;\n",
+      "referenceAfter": "module.exports.isEnabled = config => config.enabled ?? true;\n",
+      "assertions": [
+        {
+          "args": [
+            {
+              "enabled": false
+            }
+          ],
+          "expected": false
+        },
+        {
+          "args": [
+            {
+              "enabled": true
+            }
+          ],
+          "expected": true
+        },
+        {
+          "args": [
+            {}
+          ],
+          "expected": true
+        }
+      ],
+      "initial_test_exit": "nonzero",
+      "reference_test_exit": 0,
+      "patch_requires_approval": true
+    }
+  ]
+}

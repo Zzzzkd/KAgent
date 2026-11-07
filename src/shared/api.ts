@@ -4,9 +4,28 @@ export type SessionMode = 'workspace' | 'chat';
 export interface Session { id: string; title: string; workspace: string; mode: SessionMode; createdAt: string; updatedAt: string; modelProfileId?: string | null }
 export interface Message { id: string; sessionId: string; role: 'user' | 'assistant' | 'tool' | 'system'; content: string; createdAt: string }
 // unknown indicates an interrupted record whose actual outcome (including side effects) is unknown.
-export interface AuditToolCall { id: string; sessionId: string; name: 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'unknown'; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
+export interface AuditToolCall { id: string; sessionId: string; name: 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown'; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
 export interface AuditApproval { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown'; createdAt: string }
 export interface AuditSummary { toolCalls: AuditToolCall[]; approvals: AuditApproval[] }
+export interface VerificationView {
+  id: string; status: string; exitCode: number | null; durationMs: number | null;
+  fingerprint: string; commandSummary: string | null; runtimeVersion: string | null;
+  logAvailable: boolean; truncated: boolean; createdAt: string;
+}
+export interface RunHistoryItem {
+  id: string; requestId: string; status: string; startedAt: string; endedAt: string | null;
+  errorCode: string | null; taskStatus: string | null; changedFileCount: number | null;
+  verificationAttempts: number | null; verifications: VerificationView[];
+}
+export interface VerificationLogPage { text: string; nextOffset: number; totalBytes: number }
+export interface VerificationApprovalView {
+  approvalId: string; proposalVersion: string; projectId: string; profileId: string;
+  commandSummary: string; runtimeVersion: string; timeoutMs: number;
+  network: 'disabled'; outputPolicy: 'private-log-10mib-7d';
+}
+export interface VerificationApprovalDecision {
+  approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected'; scope?: 'once' | 'run';
+}
 /** hasApiKey means a key exists, not necessarily that it can currently be used. */
 export interface Settings { baseURL: string; model: string; hasApiKey: boolean; apiKeyStatus?: 'available' | 'missing' | 'unreadable' | 'dormant'; settingsStatus?: 'valid' | 'fresh' | 'missing-with-key' | 'corrupt'; storageMode: 'encrypted' | 'memory-only' }
 export interface SettingsInput { baseURL: string; model: string; apiKey?: string }
@@ -36,6 +55,8 @@ export interface ModelProfileInput {
   apiKey?: string;
 }
 export interface SessionModelInput { sessionId: string; profileId: string }
+/** Display-only git state of the session's workspace; name is a branch name, or a short sha when detached. */
+export interface BranchInfo { name: string; detached: boolean }
 
 export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown } | { type: 'audit_invalidated'; sessionId: string; requestId?: never };
 export interface SendMessageInput { sessionId: string; content: string; requestId: string }
@@ -45,11 +66,15 @@ export interface KAgentApi {
   createSession(): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
+  listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
+  readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage>;
   /** Subscribe to events first. Results can repeat and must be refreshed idempotently. */
   takeAuditInvalidations(): Promise<{ sessionIds: string[]; all: boolean }>;
   deleteSession(sessionId: string): Promise<void>;
   /** Main process opens the directory dialog; renderer never supplies a path. Null means cancelled. */
   setSessionWorkspace(sessionId: string): Promise<Session | null>;
+  /** Read-only display info. Null means no session, chat-only, or the workspace is not a git checkout. */
+  getSessionBranch(sessionId: string): Promise<BranchInfo | null>;
   getSettings(): Promise<Settings>;
   saveSettings(input: SettingsInput): Promise<Settings>;
   testConnection(): Promise<void>;
@@ -61,6 +86,7 @@ export interface KAgentApi {
   setSessionModel(input: SessionModelInput): Promise<Session>;
   sendMessage(input: SendMessageInput): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
-  respondToApproval(input: { approvalId: string; approved: boolean }): Promise<void>;
+  respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void>;
+  respondToVerification(input: VerificationApprovalDecision): Promise<void>;
   onEvent(callback: (event: AppEvent) => void): () => void;
 }

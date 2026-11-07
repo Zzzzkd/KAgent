@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AuditSummary, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, Session } from '../../shared/api'
+import type { AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
 import { ApprovalDiff, ApprovalIdentity, type ApprovalContent } from './approval-diff'
 import { ToolActivityList, updateToolActivities, type ToolActivities } from './tool-activity'
 import { ExecutionResultList, updateExecutionResults, type ExecutionResults } from './execution-result'
+import { RunOutcomeCard, RunStatusBar, VerificationApprovalCard, advanceRunView, type RunView } from './run-view'
 import { auditStatus } from './audit-status'
 import { createAuditSyncController, handleAuditInvalidation } from './audit-refresh'
 import { getDraft, updateDrafts } from './drafts'
@@ -26,7 +27,7 @@ import './tokens.css'
 import './style.css'
 import './extra.css'
 
-type Approval = ApprovalContent & { id: string; sessionId: string }
+type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 type Bridge = Partial<KAgentApi>
 declare global { interface Window { kagent?: Bridge } }
 const api = window.kagent
@@ -46,10 +47,10 @@ const messageLabel = (message: LiveView): string => {
 }
 
 /* Inline SVG icons: no icon package, no font request (renderer CSP is 'self'). */
-type IconName = 'folder' | 'monitor' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
+type IconName = 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
 const iconShapes: Record<IconName, React.ReactNode> = {
   folder: <path d="M2 4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2v6.1a1.5 1.5 0 0 1-1.5 1.5H3.5A1.5 1.5 0 0 1 2 12.3z" />,
-  monitor: <><rect x="2" y="2.8" width="12" height="8.4" rx="1.2" /><path d="M6 13.6h4M8 11.2v2.4" /></>,
+  branch: <><circle cx="4.5" cy="3.6" r="1.7" /><circle cx="4.5" cy="12.4" r="1.7" /><circle cx="11.5" cy="3.6" r="1.7" /><path d="M4.5 5.3v5.4M11.5 5.3v1.2a3.2 3.2 0 0 1-3.2 3.2H6.2" /></>,
   message: <path d="M13.4 9.6a1.5 1.5 0 0 1-1.5 1.5H6.5L3 13.6V4.5A1.5 1.5 0 0 1 4.5 3h7.4a1.5 1.5 0 0 1 1.5 1.5z" />,
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   shield: <><path d="M8 1.9 13.1 3.7v4c0 3.1-2 5.4-5.1 6.4-3.1-1-5.1-3.3-5.1-6.4v-4z" /><path d="m6 8 1.5 1.5L10.2 6.8" /></>,
@@ -70,7 +71,11 @@ function App(): React.JSX.Element {
   // Optimistic user message + in-flight assistant text, kept out of persisted history.
   const [liveBySession, setLiveBySession] = useState<LiveTurns>({})
   const [approvals, setApprovals] = useState<Record<string, Approval>>({})
+  const [verificationApprovals, setVerificationApprovals] = useState<Record<string, VerificationApprovalView>>({})
   const [executionResults, setExecutionResults] = useState<ExecutionResults>({})
+  const [runViews, setRunViews] = useState<Record<string, RunView>>({})
+  const [runHistory, setRunHistory] = useState<Record<string, RunHistoryItem[]>>({})
+  const [runHistoryErrors, setRunHistoryErrors] = useState<Record<string, string>>({})
   const [toolActivities, setToolActivities] = useState<ToolActivities>({})
   const [contextAdjusted, setContextAdjusted] = useState<Record<string, boolean>>({})
   const [auditBySession, setAuditBySession] = useState<Record<string, AuditSummary>>({})
@@ -128,6 +133,8 @@ function App(): React.JSX.Element {
   const messages = selectedId ? messagesBySession[selectedId] ?? [] : []
   const visible = visibleMessages(messages, liveBySession, selectedId ?? '')
   const approval = selectedId ? approvals[selectedId] : undefined
+  const verificationApproval = selectedId ? verificationApprovals[selectedId] : undefined
+  const runView = selectedId ? runViews[selectedId] : undefined
   const messageLoader = useRef(createMessageLoader<Message[]>(
     (id) => api!.listMessages!(id),
     (id, items) => {
@@ -142,6 +149,18 @@ function App(): React.JSX.Element {
     (id) => api!.listAudit!(id),
     (id, items) => { setAuditBySession((current) => ({ ...current, [id]: items })); setAuditErrors((current) => ({ ...current, [id]: null })); setAuditPhases((current) => withPhase(current, id, 'ready')) },
     (e, id) => { setAuditErrors((current) => ({ ...current, [id]: failure('加载历史摘要失败。请重试。', e) })); setAuditPhases((current) => withPhase(current, id, 'error')) }
+  )).current
+  const runHistoryLoader = useRef(createMessageLoader<RunHistoryItem[]>(
+    (id) => api!.listRunHistory!(id),
+    (id, items) => { setRunHistory(current => ({ ...current, [id]: items })); setRunHistoryErrors(current => ({ ...current, [id]: '' })) },
+    (_error, id) => { setRunHistoryErrors(current => ({ ...current, [id]: '读取运行记录失败，请重试。' })) }
+  )).current
+  // Display-only state: load errors resolve to "no chip" rather than an error surface.
+  const [branchBySession, setBranchBySession] = useState<Record<string, BranchInfo | null>>({})
+  const branchLoader = useRef(createMessageLoader<BranchInfo | null>(
+    (id) => api?.getSessionBranch ? api.getSessionBranch(id) : Promise.resolve(null),
+    (id, info) => { setBranchBySession((current) => ({ ...current, [id]: info })) },
+    () => {}
   )).current
   const clearApproval = (sessionId: string, proposalId?: string): void => setApprovals((current) => {
     if (!current[sessionId] || (proposalId && current[sessionId].id !== proposalId)) return current
@@ -158,6 +177,7 @@ function App(): React.JSX.Element {
   const canBindWorkspace = Boolean(session && !session.workspace && api?.setSessionWorkspace)
     && !isPending(pending, actionKey.sessionBind(session?.id ?? '')) && !running[session?.id ?? '']
   const workspaceName = session?.workspace ? basenameOf(session.workspace) : '未绑定工作区'
+  const branchInfo = session?.workspace ? branchBySession[session.id] : undefined
   const readiness = modelReadiness(modelProfiles, activeProfileId, modelsPhase === 'ready')
   const messagePhase = phaseOf(messagePhases, selectedId ?? '')
   const auditPhase = phaseOf(auditPhases, selectedId ?? '')
@@ -206,6 +226,9 @@ function App(): React.JSX.Element {
     setAuditPhases((current) => withPhase(current, id, 'loading'))
     void auditLoader.load(id)
   }
+  function loadRunHistory(id: string): void {
+    if (api?.listRunHistory) void runHistoryLoader.load(id)
+  }
 
   useEffect(() => {
     if (!api?.listModels) { setModelsPhase('error'); setModelsError('模型配置接口未接入，无法加载配置。'); return }
@@ -227,6 +250,12 @@ function App(): React.JSX.Element {
       if (handleAuditInvalidation(event, (id) => { if (api?.listAudit) loadAudit(id) })) return
       // Never let an older task mutate the current request's UI.
       if (!matchesActiveRequest(activeRequests.current, event)) return
+      if (event.sessionId && typeof event.requestId === 'string') {
+        setRunViews(current => {
+          const next = advanceRunView(current[event.sessionId], event)
+          return next && next !== current[event.sessionId] ? { ...current, [event.sessionId]: next } : current
+        })
+      }
       if (event.type === 'context_compacted' && event.sessionId) {
         setContextAdjusted(current => ({ ...current, [event.sessionId!]: true }))
         announce('已整理较早的读取内容，完整工具结果仍保留在本地。')
@@ -251,6 +280,11 @@ function App(): React.JSX.Element {
         const id = event.sessionId; const proposal = event.proposal as Omit<Approval, 'sessionId'>
         setApprovals((current) => ({ ...current, [id]: { ...proposal, sessionId: id } }))
       }
+      if (event.type === 'verification_approval' && event.sessionId && event.approval && typeof event.approval === 'object') {
+        const next = event.approval as VerificationApprovalView
+        if (typeof next.approvalId === 'string' && typeof next.proposalVersion === 'string')
+          setVerificationApprovals(current => ({ ...current, [event.sessionId]: next }))
+      }
       if (event.type === 'approval_result' && event.sessionId && event.proposal && typeof event.proposal === 'object') {
         const proposal = event.proposal as { id?: unknown; status?: unknown; error?: unknown; relativePath?: unknown }
         if (typeof proposal.id === 'string') {
@@ -265,6 +299,7 @@ function App(): React.JSX.Element {
         dispatchDraft({ type: 'saved', sessionId: event.sessionId, requestId: event.requestId })
         if (typeof event.messageId === 'string') setLiveBySession(current => confirmUser(current, event.sessionId, event.requestId as string, event.messageId as string))
         void refreshSessions()
+        if (api?.getSessionBranch) void branchLoader.load(event.sessionId)
       }
       if (event.type === 'task_result' && event.sessionId && typeof event.requestId === 'string') {
         setPending(current => markPending(current, actionKey.taskStop(event.sessionId), false))
@@ -276,6 +311,7 @@ function App(): React.JSX.Element {
         setExecutionResults((current) => updateExecutionResults(current, event))
         setRunning((items) => ({ ...items, [event.sessionId!]: false }))
         if (event.status !== 'completed') clearApproval(event.sessionId)
+        setVerificationApprovals(current => { const next = { ...current }; delete next[event.sessionId]; return next })
         if (event.error || (event.status !== 'completed' && event.status !== 'cancelled')) {
           const owner = event.sessionId as string
           setErrors((current) => setSessionError(current, owner, issue(
@@ -286,6 +322,7 @@ function App(): React.JSX.Element {
           )))
         }
         if (api?.listMessages) loadMessages(event.sessionId)
+        loadRunHistory(event.sessionId)
       }
     }) } catch (e) { setAuditSyncError(failure('订阅事件失败。历史摘要可能过期。', e)) }
     if (unsubscribe && api?.takeAuditInvalidations && api.listAudit && api.listSessions) {
@@ -315,6 +352,15 @@ function App(): React.JSX.Element {
   useEffect(() => {
     if (selectedId && api?.listAudit) loadAudit(selectedId)
   }, [selectedId, running[selectedId ?? '']])
+  useEffect(() => {
+    if (selectedId) loadRunHistory(selectedId)
+  }, [selectedId])
+  // The branch chip refreshes on session switch, after binding (workspace dep), and at
+  // each saved message below; deliberately no polling, matching the rest of the app.
+  useEffect(() => {
+    if (!selectedId || !session?.workspace || !api?.getSessionBranch) return
+    void branchLoader.load(selectedId)
+  }, [selectedId, session?.workspace, branchLoader])
   useEffect(() => { setModelMenuOpen(false); setReadinessNudge(false) }, [selectedId])
   useEffect(() => { if (readiness.kind === 'ready') setReadinessNudge(false) }, [readiness.kind])
   useEffect(() => () => { if (followRaf.current !== null) cancelAnimationFrame(followRaf.current) }, [])
@@ -434,12 +480,12 @@ function App(): React.JSX.Element {
       setSessions((items) => items.filter((entry) => entry.id !== item.id))
       setLiveBySession((current) => dropTurn(current, item.id))
       const omit = <T,>(values: Record<string, T>): Record<string, T> => { const next = { ...values }; delete next[item.id]; return next }
-      messageLoader.forget(item.id); auditLoader.forget(item.id)
+      messageLoader.forget(item.id); auditLoader.forget(item.id); branchLoader.forget(item.id)
       delete activeRequests.current[item.id]
       setMessagesBySession(omit); setAuditBySession(omit); setAuditErrors(omit)
       setMessagePhases(omit); setAuditPhases(omit); setRunning(omit)
       setApprovals(omit); setToolActivities(omit); setExecutionResults(omit)
-      setContextAdjusted(omit)
+      setContextAdjusted(omit); setBranchBySession(omit)
       dispatchDraft({ type: 'drop', sessionId: item.id })
       setErrors((current) => dropSessionErrors(current, item.id))
       if (selectedId === item.id) setSelectedId(undefined)
@@ -586,6 +632,7 @@ function App(): React.JSX.Element {
     const original = draft; const clearedRevision = sessionDraft.revision + 1; const requestId = crypto.randomUUID()
     messageLoader.invalidate(session.id)
     activeRequests.current[session.id] = requestId
+    setRunViews(current => ({ ...current, [session.id]: { requestId, phase: 'reading' } }))
     setContextAdjusted(current => ({ ...current, [session.id]: false }))
     setErrors((current) => setSessionError(current, session.id, null)); setRunning((items) => ({ ...items, [session.id]: true }));
     // Show the user's own message immediately, before the network or approval wait.
@@ -604,6 +651,7 @@ function App(): React.JSX.Element {
     setPending((current) => markPending(current, key, true))
     setErrors((current) => setSessionError(current, session.id, null))
     announce('已请求停止，正在等待任务结束；已开始的写入需要落定。')
+    setRunViews(current => current[session.id] ? { ...current, [session.id]: { ...current[session.id], phase: 'stopping' } } : current)
     try { await api.stopTask(session.id) }
     catch (e) { setPending((current) => markPending(current, key, false)); setErrors((current) => setSessionError(current, session.id, failure('停止任务失败。请重试；任务可能仍在运行，请核对消息与文件。', e))) }
   }
@@ -612,15 +660,28 @@ function App(): React.JSX.Element {
     const { id, sessionId } = approval
     const key = actionKey.approvalDecide(sessionId)
     setPending((current) => markPending(current, key, true))
+    if (approved) setRunViews(current => current[sessionId] ? { ...current, [sessionId]: { ...current[sessionId], phase: 'applying' } } : current)
     setErrors((current) => setApprovalError(current, sessionId, null))
-    try { await api.respondToApproval({ approvalId: id, approved }); clearApproval(sessionId, id); announce(approved ? '已提交批准，等待工具执行。' : '已拒绝，文件未修改。') }
-    catch (e) { setErrors((current) => setApprovalError(current, sessionId, failure('审批结果未确认。请先核对执行结果与实际文件，再决定是否重试。', e))) }
+    try { await api.respondToApproval({ approvalId: id, proposalVersion: approval.proposalVersion,
+      decision: approved ? 'approved' : 'rejected' }); clearApproval(sessionId, id); announce(approved ? '已提交批准，等待工具执行。' : '已拒绝，文件未修改。') }
+    catch (e) { setRunViews(current => current[sessionId] ? { ...current, [sessionId]: { ...current[sessionId], phase: 'unknown' } } : current); setErrors((current) => setApprovalError(current, sessionId, failure('审批结果未确认。请先核对执行结果与实际文件，再决定是否重试。', e))) }
     finally { setPending((current) => markPending(current, key, false)) }
   }
+  async function decideVerification(input: VerificationApprovalDecision): Promise<void> {
+    if (!selectedId || !verificationApproval || !api?.respondToVerification) return
+    const owner = selectedId
+    await api.respondToVerification(input)
+    setVerificationApprovals(current => {
+      if (current[owner]?.approvalId !== input.approvalId) return current
+      const next = { ...current }; delete next[owner]; return next
+    })
+    announce(input.decision === 'approved' ? '已提交验证授权，等待执行结果。' : '已拒绝本次验证。')
+  }
   return <><div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={announcement.seq}>{announcement.text}</span></div><div className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">K</span><div><strong>KAgent</strong><small>你的本地工作伙伴</small></div></div><button className="new-session" onClick={() => void newSession()} disabled={!api?.createSession || isPending(pending, actionKey.sessionCreate)} aria-busy={isPending(pending, actionKey.sessionCreate)}><span>＋</span> {pendingLabel(pending, actionKey.sessionCreate, '新建会话', '创建中…')}</button><div className="sidebar-heading">会话 <span>{sessions.length}</span></div><nav className="session-list" aria-label="会话列表">{sessions.length ? sessions.map((item) => <div className={`session-item ${selectedId === item.id ? 'selected' : ''}`} key={item.id}><button className="session-select" onClick={() => setSelectedId(item.id)} title={item.title || '未命名会话'}><span className="session-icon">▤</span><span className="truncate">{item.title || '未命名会话'}</span></button><button className="delete-session" aria-label={`删除 ${item.title}`} disabled={!api?.deleteSession || isPending(pending, actionKey.sessionDelete(item.id))} onClick={() => void removeSession(item)}>×</button></div>) : <p className="empty-list">{phaseHint(sessionsPhase, true, { loading: '正在加载会话…', empty: '暂无会话', error: '会话加载失败' })}</p>}{sessionsPhase === 'error' && <button type="button" className="empty-retry" onClick={() => void refreshSessions()}>重试加载会话</button>}</nav><div className="sidebar-bottom"><button className="settings-link" onClick={() => void openSettings()}><span>⚙</span> 模型设置 <span className="arrow">›</span></button></div></aside>
-  <main className="main-panel"><header className="topbar"><div><div className="top-label">当前会话</div><h1 title={session?.title || '开始使用 KAgent'}>{session?.title || '开始使用 KAgent'}</h1></div><div className="header-actions"><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div></header>{!connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}{shown.global && <ErrorNote issue={shown.global} onDismiss={() => setErrors((current) => setGlobalError(current, null))} />}
-  <div className="conversation" ref={conversationRef} onScroll={onConversationScroll}>{!session ? <div className="welcome"><div className="welcome-icon">✳</div><p className="eyebrow">KAGENT WORKSPACE</p><h2>有什么可以帮你？</h2><p>新建会话即可开始对话；需要读写本地文件时，再为当前会话选择工作区。未绑定工作区的会话没有任何文件工具，也不会读取本地文件。</p><p>使用时，你的消息及任务所需的工作区文件内容可能发送至所配置的模型服务；聊天记录保存在本地。请仅选择你愿意共享的工作区和内容。</p><div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div></div> : <div className="message-column">{!api?.listMessages && <p className="help">消息历史接口尚未接入。</p>}<ExecutionResultList items={executionResults[session.id] ?? []} />{visible.length ? <>{visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}><div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div><div className="message-body"><div className="message-label">{messageLabel(message)}</div><div className="message-content">{message.role === 'assistant' ? <Markdown text={message.content} onCopyLink={handleLinkCopied} /> : message.content}</div></div></article>)}<details className="tech message-tech"><summary>技术详情 · 模型文本</summary><p className="help">助手文本由模型生成，未经执行验证；工具调用与审批结果来自执行事件。本页的工具记录与执行结果只保留本次打开期间，重启后以审计记录为准。</p></details></> : messagePhase === 'loading' ? <p className="help">正在加载消息…</p> : messagePhase === 'error' ? <div className="alert" role="alert"><div className="alert-body"><p>消息加载失败。请点击「重试」；若持续失败，请重新打开该会话。</p></div><button type="button" className="alert-action" onClick={() => loadMessages(session.id)} aria-label="重试加载消息">重试</button></div> : <div className="empty-conversation"><div className="welcome-icon small">✳</div><h2>准备好开始了吗？</h2><p>描述你的目标，KAgent 将在此显示会话内容。</p></div>}<>{contextAdjusted[session.id] && <p className="help context-notice" role="status">已整理本次任务较早的读取内容；完整工具结果仍可在本地展开。</p>}<ToolActivityList items={toolActivities[session.id] ?? []} /></><section aria-label="历史审计摘要">{auditSyncError && <div className="audit-sync"><ErrorNote issue={auditSyncError} />{api?.onEvent && api.takeAuditInvalidations && api.listAudit && api.listSessions && <button type="button" className="empty-retry" onClick={() => setAuditSyncRetry((value) => value + 1)}>重试同步</button>}</div>}{auditError && <ErrorNote issue={auditError} />}<details className="tech audit-tech"><summary>技术详情 · 审计记录{(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0) > 0 ? `（${(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0)} 项）` : ''}</summary><p className="help">只记录工具与审批状态，不含文件路径、参数或内容。记录 ID 供排查使用。</p>{!api?.listAudit && <p className="help">历史摘要接口尚未接入。</p>}{!audit?.toolCalls.length && !audit?.approvals.length && <p className="help">{auditPhase === 'loading' ? '正在加载审计记录…' : auditPhase === 'error' ? '审计记录加载失败' : '暂无审计记录。'}</p>}{audit?.toolCalls.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`tool-${item.id}`}>工具 {item.name} · {auditStatus(item.status)} · {item.createdAt} · 记录 {item.id}</div>)}{audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}</details></section>{running[session.id] && <div className="working"><span className="running-dot" /> 任务进行中</div>}</div>}</div>
+  <main className="main-panel"><header className="topbar"><div><div className="top-label">当前会话</div><h1 title={session?.title || '开始使用 KAgent'}>{session?.title || '开始使用 KAgent'}</h1></div><div className="header-actions"><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div></header><RunStatusBar view={runView} />{!connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}{shown.global && <ErrorNote issue={shown.global} onDismiss={() => setErrors((current) => setGlobalError(current, null))} />}
+  <div className="conversation" ref={conversationRef} onScroll={onConversationScroll}>{!session ? <div className="welcome"><div className="welcome-icon">✳</div><p className="eyebrow">KAGENT WORKSPACE</p><h2>有什么可以帮你？</h2><p>新建会话即可开始对话；需要读写本地文件时，再为当前会话选择工作区。未绑定工作区的会话没有任何文件工具，也不会读取本地文件。</p><p>使用时，你的消息及任务所需的工作区文件内容可能发送至所配置的模型服务；聊天记录保存在本地。请仅选择你愿意共享的工作区和内容。</p><div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div></div> : <div className="message-column">{!api?.listMessages && <p className="help">消息历史接口尚未接入。</p>}<RunOutcomeCard sessionId={session.id} run={running[session.id] ? undefined : runHistory[session.id]?.[0]} readLog={api?.readVerificationLog} />{runHistoryErrors[session.id] && <div className="alert" role="alert">{runHistoryErrors[session.id]}<button type="button" onClick={() => loadRunHistory(session.id)}>重试</button></div>}<ExecutionResultList items={executionResults[session.id] ?? []} />{visible.length ? <>{visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}><div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div><div className="message-body"><div className="message-label">{messageLabel(message)}</div><div className="message-content">{message.role === 'assistant' ? <Markdown text={message.content} onCopyLink={handleLinkCopied} /> : message.content}</div></div></article>)}<details className="tech message-tech"><summary>技术详情 · 模型文本</summary><p className="help">助手文本由模型生成，未经执行验证；工具调用与审批结果来自执行事件。本页的工具记录与执行结果只保留本次打开期间，重启后以审计记录为准。</p></details></> : messagePhase === 'loading' ? <p className="help">正在加载消息…</p> : messagePhase === 'error' ? <div className="alert" role="alert"><div className="alert-body"><p>消息加载失败。请点击「重试」；若持续失败，请重新打开该会话。</p></div><button type="button" className="alert-action" onClick={() => loadMessages(session.id)} aria-label="重试加载消息">重试</button></div> : <div className="empty-conversation"><div className="welcome-icon small">✳</div><h2>准备好开始了吗？</h2><p>描述你的目标，KAgent 将在此显示会话内容。</p></div>}<>{contextAdjusted[session.id] && <p className="help context-notice" role="status">已整理本次任务较早的读取内容；完整工具结果仍可在本地展开。</p>}<ToolActivityList items={toolActivities[session.id] ?? []} /></><section aria-label="历史审计摘要">{auditSyncError && <div className="audit-sync"><ErrorNote issue={auditSyncError} />{api?.onEvent && api.takeAuditInvalidations && api.listAudit && api.listSessions && <button type="button" className="empty-retry" onClick={() => setAuditSyncRetry((value) => value + 1)}>重试同步</button>}</div>}{auditError && <ErrorNote issue={auditError} />}<details className="tech audit-tech"><summary>技术详情 · 审计记录{(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0) > 0 ? `（${(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0)} 项）` : ''}</summary><p className="help">只记录工具与审批状态，不含文件路径、参数或内容。记录 ID 供排查使用。</p>{!api?.listAudit && <p className="help">历史摘要接口尚未接入。</p>}{!audit?.toolCalls.length && !audit?.approvals.length && <p className="help">{auditPhase === 'loading' ? '正在加载审计记录…' : auditPhase === 'error' ? '审计记录加载失败' : '暂无审计记录。'}</p>}{audit?.toolCalls.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`tool-${item.id}`}>工具 {item.name} · {auditStatus(item.status)} · {item.createdAt} · 记录 {item.id}</div>)}{audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}</details></section>{running[session.id] && <div className="working"><span className="running-dot" /> 任务进行中</div>}</div>}</div>
   {approval && approval.sessionId === selectedId && <section className="approval" aria-label="文件修改审批"><div className="approval-body" role="region" aria-label="审批核对内容" tabIndex={0}><div className="approval-header"><div><span className="approval-tag">需要审批</span><strong>检查文件变更</strong><ApprovalIdentity proposal={approval} /></div><span>变更尚未批准</span></div><ApprovalDiff key={approval.id} proposal={approval} /></div>{shown.approval && <div className="approval-feedback"><ErrorNote issue={shown.approval} className="approval-error" /></div>}<div className="approval-actions">{decidingApproval && <span className="approval-pending" role="status">正在提交审批…</span>}<button className="secondary" disabled={!api?.respondToApproval || decidingApproval} aria-busy={decidingApproval} onClick={() => void decide(false)}>拒绝</button><button className="primary" disabled={!api?.respondToApproval || decidingApproval} aria-busy={decidingApproval} onClick={() => void decide(true)}>批准变更</button></div></section>}
+  {verificationApproval && <VerificationApprovalCard key={verificationApproval.approvalId} approval={verificationApproval} onDecision={api?.respondToVerification ? decideVerification : undefined} />}
   <div className="composer-wrap">
     {!follow.following && <button type="button" className="jump-latest" onClick={goToLatest}>{follow.hasNew ? '↓ 有新内容 · 回到最新' : '↓ 回到最新'}</button>}
     {shown.session && <ErrorNote issue={shown.session} className="composer-alert" onDismiss={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))} />}
@@ -631,11 +692,10 @@ function App(): React.JSX.Element {
         {session?.workspace
           ? <span className="context-chip" title={session.workspace}><Icon name="folder" /><span className="truncate">{workspaceName}</span></span>
           : <button type="button" className="context-chip context-chip-action" onClick={() => void bindWorkspace()} disabled={!canBindWorkspace} aria-busy={isPending(pending, actionKey.sessionBind(session?.id ?? ''))} title="绑定后文件内容可能发送至当前模型服务；修改需逐次审批"><Icon name="folder" /><span>{isPending(pending, actionKey.sessionBind(session?.id ?? '')) ? '绑定中…' : '未绑定工作区'}</span></button>}
-        <span className="context-chip" title="聊天记录保存在本机；消息和所需文件内容可能发送至当前模型服务"><Icon name="monitor" /><span>记录在本机</span></span>
+        {branchInfo && <span className="context-chip" title={branchInfo.detached ? `分离 HEAD · ${branchInfo.name}` : `当前分支：${branchInfo.name}`}><Icon name="branch" /><span className="truncate">{branchInfo.name}</span></span>}
         <span className="context-chip" title="当前会话"><Icon name="message" /><span className="truncate">{session?.title || '开始新会话'}</span></span>
       </div>
       <textarea value={draft} onChange={(event) => { if (session) dispatchDraft({ type: 'edit', sessionId: session.id, text: event.target.value }) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(event) } }} disabled={!session || !api?.sendMessage} placeholder={session ? '描述你的任务…' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
-      <p className="context-disclosure">消息{session?.workspace ? '与读取的文件' : ''}可能发送至 {activeProfile ? hostOf(activeProfile.baseURL) : '所选模型服务'}；请勿发送密钥或敏感资料。</p>
       <div className="composer-footer">
         <div className="composer-tools">
           <button type="button" className="composer-add" onClick={() => void bindWorkspace()} disabled={!canBindWorkspace} aria-label="添加工作区" title={session?.workspace ? `已绑定：${session.workspace}` : '添加工作区（一次性绑定）'}><Icon name="plus" size={16} /></button>

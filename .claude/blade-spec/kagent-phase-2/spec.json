@@ -1,0 +1,38 @@
+{
+  "version": "1.0.0",
+  "name": "kagent-phase-2",
+  "description": "KAgent 第二阶段架构、产品设计与实施方案草案",
+  "requirement": "你是一个资深的架构师和设计师，那你先按二三阶段、仔细审查分析，分别给我出两个详细的方案",
+  "user_constraints": [
+    "先做功能，完整页面优化放到第三阶段",
+    "真实桌面验收暂缓",
+    "原始方案阶段只形成方案；后续已授权实施第二阶段，真实桌面按钮级验收仍暂缓"
+  ],
+  "auto_mode": false,
+  "scope": "implementation",
+  "phase": "executing",
+  "document_status": "implementation_authorized",
+  "canonical_document": "../../../docs/第二阶段详细方案.md",
+  "created_at": "2026-11-07T23:29:44+08:00",
+  "updated_at": "2026-11-08T02:15:06.251+08:00",
+  "current_task": "P2-14",
+  "phases": {
+    "requirements": {
+      "status": "approved",
+      "approved_at": "2026-11-07T23:54:59+08:00"
+    },
+    "design": {
+      "status": "approved",
+      "approved_at": "2026-11-07T23:54:59+08:00"
+    },
+    "tasks": {
+      "status": "approved",
+      "approved_at": "2026-11-07T23:54:59+08:00"
+    },
+    "execution": {
+      "status": "in_progress",
+      "started_at": "2026-11-07T23:54:59+08:00",
+      "completed_at": null
+    }
+  }
+}

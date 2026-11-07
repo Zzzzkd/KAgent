@@ -7,6 +7,7 @@ import { DesktopBackend } from './app/backend';
 import { ApplicationService } from './app/service';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets } from './app/model-config';
 import { publishEvent, registerIpc } from './ipc/register';
+import { createProductVerificationSetup } from './execution/product-verification';
 
 export interface ApplicationOptions {
   selectWorkspace?: (window: BrowserWindow) => Promise<string | null>;
@@ -69,6 +70,9 @@ function createWindow(): void {
       deliveryWarningShown = false;
       return { sessionIds: [...pendingAudit], all: allAuditInvalid };
     };
+    const verificationSetup = createProductVerificationSetup({ enabled: process.env.KAGENT_ENABLE_VERIFICATION === '1',
+      store, userData, appPath: app.getAppPath(), resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged, runtimePath: process.env.KAGENT_NODE_RUNTIME_PATH });
     backend = new DesktopBackend(store, secrets, legacySettingsPath, ({ sessionId, writeFailed, auditFailed }) => {
       if (!allAuditInvalid) {
         pendingAudit.add(sessionId);
@@ -86,7 +90,7 @@ function createWindow(): void {
         : auditFailed ? '任务审计记录未能完整保存；请检查实际文件状态，不要仅依赖审计记录。' : '';
       const deliveryDetail = deliveryFailed ? '界面审计状态可能未更新，请刷新界面以重新加载审计记录；必要时核对实际文件状态。' : '';
       if (detail || deliveryDetail) dialog.showErrorBox('任务状态提醒', [detail, deliveryDetail].filter(Boolean).join('\n'));
-    }, sessionId => registry.resolveForSession(sessionId));
+    }, sessionId => registry.resolveForSession(sessionId), verificationSetup);
     // The first main-frame navigation is the initial load; subsequent document
     // navigations and renderer crashes invalidate any pending renderer approvals.
     let initialNavigation = true;

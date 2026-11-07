@@ -1,6 +1,8 @@
 import type { AppEvent } from '../../shared/api'
 
-const TASK_EVENTS = new Set(['text', 'tool_start', 'awaiting_approval', 'tool_result', 'approval', 'approval_result', 'message_saved', 'task_result', 'context_compacted'])
+const TASK_EVENTS = new Set(['text', 'tool_start', 'awaiting_approval', 'tool_result', 'approval', 'approval_result',
+  'verification_approval', 'verification_approval_result', 'run_summary', 'run_snapshot',
+  'message_saved', 'task_result', 'context_compacted'])
 export type ActiveRequests = Record<string, string | undefined>
 
 export function matchesActiveRequest(active: ActiveRequests, event: AppEvent): boolean {

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { sessionTitle } from './session-title';
+import { RunStore } from './run-store';
+import { VerificationStore } from './verification-store';
+import { FileChangeStore } from './file-change-store';
+import { RunToolStore } from './run-tool-store';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -22,15 +27,18 @@ export interface Message {
 export interface CreateSessionInput { title: string; workspacePath: string; modelProfileId?: string | null }
 export interface AddMessageInput { sessionId: string; role: MessageRole; content: string }
 
-export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'unknown';
+export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown';
 // unknown means no reliable final result is available; side effects may have occurred.
 export type AuditToolStatus = 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown';
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
 
-const SCHEMA_VERSION = 4;
-const auditNames = new Set(['list_files', 'read_file', 'search_files', 'propose_file_change', 'unknown']);
+const SCHEMA_VERSION = 10;
+// A placeholder title means the session never produced a real name yet; addMessage and
+// bindWorkspace rename it, and migration v5 repairs bound sessions that kept one.
+const PLACEHOLDER_TITLES = new Set(['新会话', '纯聊天会话']);
+const auditNames = new Set(['list_files', 'read_file', 'search_files', 'propose_file_change', 'propose_file_patch', 'run_verification', 'unknown']);
 const toolStatuses = new Set(['started', 'succeeded', 'failed', 'cancelled']);
 const approvalStatuses = new Set(['pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,16 +60,41 @@ function validateInput(input: unknown, keys: string[], allowEmpty: string[] = []
 /** Stores conversation data only, never credentials. Callers must keep secrets out of free-text fields. */
 export class SqliteStore {
   private readonly db: Database.Database;
+  readonly runs: RunStore;
+  readonly verifications: VerificationStore;
+  readonly fileChanges: FileChangeStore;
+  readonly runTools: RunToolStore;
 
   constructor(path: string) {
     this.db = new Database(path);
     try {
       this.db.pragma('foreign_keys = ON');
+      this.backupBeforeMigration(path);
       this.migrate();
+      this.runs = new RunStore(this.db);
+      this.verifications = new VerificationStore(this.db);
+      this.fileChanges = new FileChangeStore(this.db);
+      this.runTools = new RunToolStore(this.db);
+      this.fileChanges.clearExpired();
     } catch (error) {
       this.db.close();
       throw error;
     }
+  }
+
+  /** Keep a checked copy of an existing on-disk database before schema upgrades. */
+  private backupBeforeMigration(path: string): void {
+    if (path === ':memory:' || !existsSync(path)) return;
+    const version = this.db.pragma('user_version', { simple: true }) as number;
+    if (version >= SCHEMA_VERSION) return;
+    const hasTables = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").get();
+    if (!hasTables) return;
+    const backup = path + '.pre-v' + SCHEMA_VERSION + '-' + randomUUID() + '.bak';
+    this.db.prepare('VACUUM INTO ?').run(backup);
+    const check = new Database(backup, { readonly: true });
+    try {
+      if (check.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('Migration backup failed integrity check');
+    } finally { check.close(); }
   }
 
   private migrate(): void {
@@ -137,6 +170,43 @@ export class SqliteStore {
         }
         this.db.exec('PRAGMA user_version = 4;');
       }
+      if (version < 5) {
+        // Idempotent data normalization: older builds let a bound session keep the
+        // chat-only placeholder title forever. Replay-safe via the placeholder guard.
+        this.normalizePlaceholderTitles();
+        this.db.exec('PRAGMA user_version = 5;');
+      }
+      if (version < 6) RunStore.migrate(this.db);
+      if (version < 7) VerificationStore.migrate(this.db);
+      if (version < 8) {
+        // Preserve legacy audit rows and approval foreign keys while widening the
+        // tool-name constraint for phase-two tools. Do not rewrite old unknown rows.
+        this.db.exec(`
+          CREATE TABLE tool_calls_v8 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK (name IN ('list_files', 'read_file', 'search_files', 'propose_file_change', 'propose_file_patch', 'run_verification', 'unknown')),
+            status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed', 'cancelled', 'unknown')), created_at TEXT NOT NULL
+          );
+          INSERT INTO tool_calls_v8 SELECT * FROM tool_calls ORDER BY rowid;
+          CREATE TABLE approvals_v8 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            tool_call_id TEXT NOT NULL REFERENCES tool_calls_v8(id) ON DELETE CASCADE,
+            operation TEXT NOT NULL CHECK (operation IN ('create', 'modify')),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown')),
+            created_at TEXT NOT NULL
+          );
+          INSERT INTO approvals_v8 SELECT * FROM approvals ORDER BY rowid;
+          DROP TABLE approvals;
+          DROP TABLE tool_calls;
+          ALTER TABLE tool_calls_v8 RENAME TO tool_calls;
+          ALTER TABLE approvals_v8 RENAME TO approvals;
+          CREATE INDEX tool_calls_session_id ON tool_calls(session_id);
+          CREATE INDEX approvals_session_id ON approvals(session_id);
+          PRAGMA user_version = 8;
+        `);
+      }
+      if (version < 9) FileChangeStore.migrate(this.db);
+      if (version < 10) RunToolStore.migrate(this.db);
     })();
   }
 
@@ -147,7 +217,26 @@ export class SqliteStore {
     this.db.transaction(() => {
       this.db.prepare("UPDATE tool_calls SET status = 'unknown' WHERE status = 'started'").run();
       this.db.prepare("UPDATE approvals SET status = 'unknown' WHERE status = 'pending'").run();
+      this.runs.recoverInterrupted();
+      this.verifications.recoverInterrupted();
+      this.fileChanges.recoverInterrupted();
+      this.runTools.recoverInterrupted();
     })();
+  }
+
+  /** A bound session with a placeholder title takes its first user message as the name,
+   * or "新会话" when it has no messages yet. Non-placeholder titles are never touched. */
+  private normalizeBoundTitle(id: string): void {
+    const session = this.db.prepare('SELECT title FROM sessions WHERE id = ?').get(id) as { title: string } | undefined;
+    if (!session || !PLACEHOLDER_TITLES.has(session.title)) return;
+    const first = this.db.prepare("SELECT content FROM messages WHERE session_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1").get(id) as { content: string } | undefined;
+    const title = (first ? sessionTitle(first.content) : undefined) ?? '新会话';
+    if (title !== session.title) this.db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(title, id);
+  }
+
+  private normalizePlaceholderTitles(): void {
+    const rows = this.db.prepare("SELECT id FROM sessions WHERE workspace_path != '' AND title IN ('新会话', '纯聊天会话')").all() as { id: string }[];
+    for (const row of rows) this.normalizeBoundTitle(row.id);
   }
 
   createSession(input: CreateSessionInput): Session {
@@ -188,11 +277,17 @@ export class SqliteStore {
    * Atomic so a concurrent task or tool call cannot win between the check and the write. */
   bindWorkspace(id: string, root: string): boolean {
     if (!uuid.test(id) || typeof root !== 'string' || !root.trim()) throw new TypeError('Invalid workspace bind');
-    return this.db.prepare(`UPDATE sessions SET workspace_path = ?, updated_at = ?
-      WHERE id = ? AND workspace_path = ''
-        AND NOT EXISTS (SELECT 1 FROM tool_calls WHERE session_id = ?)
-        AND NOT EXISTS (SELECT 1 FROM approvals WHERE session_id = ?)`)
-      .run(root, new Date().toISOString(), id, id, id).changes > 0;
+    return this.db.transaction(() => {
+      const bound = this.db.prepare(`UPDATE sessions SET workspace_path = ?, updated_at = ?
+        WHERE id = ? AND workspace_path = ''
+          AND NOT EXISTS (SELECT 1 FROM tool_calls WHERE session_id = ?)
+          AND NOT EXISTS (SELECT 1 FROM approvals WHERE session_id = ?)`)
+        .run(root, new Date().toISOString(), id, id, id).changes > 0;
+      // A bound session is no longer chat-only: its placeholder title must go,
+      // even when the first user message predates the bind.
+      if (bound) this.normalizeBoundTitle(id);
+      return bound;
+    })();
   }
 
   deleteSession(id: string): boolean {

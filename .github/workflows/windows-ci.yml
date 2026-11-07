@@ -50,6 +50,20 @@ jobs:
       - name: Record temporary path spelling
         run: node -e "const fs=require('node:fs'),os=require('node:os');fs.writeFileSync('output/ci/temp-path.json',JSON.stringify({temp:os.tmpdir(),canonical:fs.realpathSync.native(os.tmpdir()),node:process.version},null,2))"
 
+      - name: Build isolated Windows runner
+        run: pnpm runner:build
+
+      # These suites skip by default. Run them with real helper and pnpm store,
+      # then reject any skipped assertion in the JSON report.
+      - name: Gate native isolation and offline verification
+        run: |
+          $env:KAGENT_NATIVE_RUNNER = (Resolve-Path output/runner-windows.exe).Path
+          $env:KAGENT_PNPM_STORE_ROOT = (Resolve-Path output/vitest-store).Path
+          pnpm exec vitest run tests/integration/windows-runner.test.ts tests/integration/pnpm-import.test.ts tests/integration/verification-service.test.ts tests/integration/backend-verification.test.ts tests/unit/execution/product-verification.test.ts --reporter=json --outputFile=output/ci/native-vitest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/assert-native-vitest.cjs output/ci/native-vitest.json
+          exit $LASTEXITCODE
+
       # Observational evidence for the Windows stat divergence workaround (see read-only.ts);
       # both matrix jobs run it so path/handle stat behavior is on record per Node version.
       - name: Probe path and handle stat identity
@@ -58,6 +72,13 @@ jobs:
       # better-sqlite3 13 uses a portable N-API prebuild in both runtimes.
       - name: Run tests
         run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=output/ci/vitest.json
+
+      - name: Validate fixed agent evaluation harness
+        run: |
+          pnpm eval:typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm eval:fixtures
+          exit $LASTEXITCODE
 
       - name: Verify test startup and resume guards
         run: |
@@ -105,6 +126,16 @@ jobs:
         run: |
           # --publish=never: CI detection otherwise triggers implicit GitHub publishing, which fails without GH_TOKEN.
           pnpm exec electron-builder --win nsis --x64 --publish=never --config.win.signAndEditExecutable=false 2>&1 | Tee-Object output/ci/package.txt
+          exit $LASTEXITCODE
+
+      - name: Gate packaged helper against native integration suites
+        if: matrix.node == '24.18.0'
+        run: |
+          $env:KAGENT_NATIVE_RUNNER = (Resolve-Path dist/win-unpacked/resources/runner/runner-windows.exe).Path
+          $env:KAGENT_PNPM_STORE_ROOT = (Resolve-Path dist/win-unpacked/resources/runner/vitest-store).Path
+          pnpm exec vitest run tests/integration/windows-runner.test.ts tests/integration/pnpm-import.test.ts tests/integration/verification-service.test.ts tests/integration/backend-verification.test.ts tests/unit/execution/product-verification.test.ts --reporter=json --outputFile=output/ci/packed-native-vitest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/assert-native-vitest.cjs output/ci/packed-native-vitest.json
           exit $LASTEXITCODE
 
       - name: Record installer hashes

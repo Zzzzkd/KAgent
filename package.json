@@ -5,20 +5,27 @@
   "main": "./out/main/index.js",
   "private": true,
   "packageManager": "pnpm@10.34.5",
-  "engines": { "node": ">=22.15.0 <23 || >=24.0.0 <25", "pnpm": "10.34.5" },
+  "engines": {
+    "node": ">=22.15.0 <23 || >=24.0.0 <25",
+    "pnpm": "10.34.5"
+  },
   "scripts": {
     "preinstall": "node -e \"if (process.versions.electron || !/^(22|24)\\./.test(process.versions.node)) { console.error('Use standalone Node.js 22 or 24 (see .nvmrc), not an Electron wrapper.'); process.exit(1) }\"",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "eval:fixtures": "node tests/agent-evals/validate.cjs",
+    "eval:typecheck": "tsc --noEmit -p tests/agent-evals/tsconfig.json",
+    "eval:agent": "node tests/agent-evals/execute-run.cjs",
     "perf:ui": "node scripts/perf/ui-benchmark.cjs",
     "e2e:build": "node tests/e2e/build.cjs",
     "e2e:desktop": "node tests/e2e/desktop.cjs",
     "test:runtime": "tsc --noEmit -p tests/runtime/tsconfig.json && node tests/runtime/run.cjs",
     "native:node": "node scripts/verify-node-native.cjs",
     "native:electron": "node scripts/force-native-rebuild.cjs",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "runner:build": "node scripts/build-runner.cjs && node scripts/build-vitest-graph.cjs",
+    "dist:win": "npm run runner:build && npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",
@@ -27,8 +34,8 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "openai": "4.104.0",
     "@types/better-sqlite3": "7.6.13",
+    "@types/jsdom": "21.1.7",
     "@types/node": "22.15.30",
     "@types/react": "18.3.23",
     "@types/react-dom": "18.3.7",
@@ -36,6 +43,8 @@
     "electron": "45.2.3",
     "electron-builder": "26.18.0",
     "electron-vite": "3.1.0",
+    "jsdom": "26.1.0",
+    "openai": "4.104.0",
     "typescript": "5.8.3",
     "vite": "6.3.5",
     "vitest": "3.2.4"
@@ -43,13 +52,45 @@
   "build": {
     "appId": "com.kagent.desktop",
     "productName": "KAgent",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "npmRebuild": false,
     "beforePack": "./scripts/force-native-rebuild.cjs",
     "afterPack": "./scripts/verify-packed-native.cjs",
-    "files": ["out/main/**/*", "out/preload/**/*", "out/renderer/**/*", "package.json"],
-    "asarUnpack": ["node_modules/better-sqlite3/prebuilds/**/*"],
-    "win": { "target": "nsis" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "files": [
+      "out/main/**/*",
+      "out/preload/**/*",
+      "out/renderer/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/better-sqlite3/prebuilds/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "output/runner-windows.exe",
+        "to": "runner/runner-windows.exe"
+      },
+      {
+        "from": "output/runner-manifest.json",
+        "to": "runner/runner-manifest.json"
+      },
+      {
+        "from": "output/vitest-graph.json",
+        "to": "runner/vitest-graph.json"
+      },
+      {
+        "from": "output/vitest-store",
+        "to": "runner/vitest-store"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   }
 }

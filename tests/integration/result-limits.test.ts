@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ describe('DesktopBackend result limits', () => {
   let root: string;
   let workspace: string;
   let backend: DesktopBackend;
+  let store: SqliteStore;
   let sessionId: string;
   beforeEach(async () => {
     mock.stream.mockReset();
@@ -45,13 +47,31 @@ describe('DesktopBackend result limits', () => {
     mkdirSync(workspace);
     const secrets = new SecretStore({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('unavailable'); }, decryptString: () => { throw new Error('unavailable'); } }, join(root, 'key'));
     secrets.set('test-key');
-    backend = new DesktopBackend(new SqliteStore(join(root, 'db')), secrets, join(root, 'settings.json'));
+    store = new SqliteStore(join(root, 'db'));
+    backend = new DesktopBackend(store, secrets, join(root, 'settings.json'));
     backend.setSettings({ baseURL: 'https://example.invalid', model: 'test-model' });
     sessionId = (await backend.createSession(workspace)).id;
   });
   afterEach(async () => {
     if (backend) await backend.close();
     if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('selects long persisted history without dropping any user instruction', async () => {
+    const constraints = ['必须保留未提交修改', '不要调用外部命令', '仅检查当前项目'];
+    for (let i = 0; i < 150; i++) {
+      if (i < constraints.length) store.addMessage({ sessionId, role: 'user', content: constraints[i] });
+      store.addMessage({ sessionId, role: 'assistant', content: 'old reply ' + i + 'x'.repeat(450) });
+    }
+    const requests = scripted([{ type: 'text', text: '完成。' }, finish('stop')]);
+    await backend.sendMessage(sessionId, '现在继续检查', randomUUID(), () => {});
+    const sent = requests[0].messages;
+    expect(sent.length).toBeLessThanOrEqual(100);
+    for (const constraint of constraints) expect(sent).toContainEqual({ role: 'user', content: constraint });
+    expect(sent.at(-1)).toEqual({ role: 'user', content: '现在继续检查' });
+    expect(sent.some(message => message.role === 'assistant' && message.content === 'old reply 0' + 'x'.repeat(450))).toBe(false);
+    expect(sent.some(message => message.role === 'assistant' && message.content === 'old reply 149' + 'x'.repeat(450))).toBe(true);
+    expect(exceedsContextBudget(sent, requests[0].tools ?? [])).toBe(false);
   });
 
   it.each([

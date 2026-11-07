@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   lock: vi.fn(() => true), ready: vi.fn(() => Promise.resolve()), backendClose: vi.fn(() => Promise.resolve()), publish: vi.fn(),
 }));
 vi.mock('electron', () => ({
-  app: { requestSingleInstanceLock: state.lock, whenReady: state.ready, on: (name: string, fn: () => void) => { state.handlers[name] = fn; }, getPath: () => 'test-data', quit: state.quit, exit: state.exit },
+  app: { requestSingleInstanceLock: state.lock, whenReady: state.ready, on: (name: string, fn: () => void) => { state.handlers[name] = fn; }, getPath: () => 'test-data', getAppPath: () => 'test-app', isPackaged: false, quit: state.quit, exit: state.exit },
   safeStorage: {}, dialog: { showErrorBox: state.errorBox, showMessageBox: state.messageBox },
   BrowserWindow: class {
     static getAllWindows() { return state.windows.filter(w => !w.destroyed); }

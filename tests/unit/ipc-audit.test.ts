@@ -98,4 +98,26 @@ describe('audit IPC', () => {
       expect(setSessionWorkspace).toHaveBeenCalledTimes(1);
     } finally { dispose(); }
   });
+  it('accepts only version-bound verification decisions and bounded log reads', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const respondToVerification = vi.fn().mockResolvedValue(undefined);
+    const readVerificationLog = vi.fn().mockResolvedValue({ text: 'ok', nextOffset: 2, totalBytes: 2 });
+    const dispose = registerIpc(window, frame.url, { respondToVerification, readVerificationLog } as unknown as AppService);
+    try {
+      const event = { sender: contents, senderFrame: frame };
+      const id = '00000000-0000-4000-8000-000000000001';
+      const decision = { approvalId: id, proposalVersion: 'a'.repeat(64), decision: 'approved', scope: 'once' };
+      await ipc.handlers.get('kagent:respondToVerification')!(event, decision);
+      expect(respondToVerification).toHaveBeenCalledWith(decision);
+      for (const bad of [{ ...decision, scope: undefined }, { ...decision, command: 'cmd.exe' },
+        { ...decision, proposalVersion: 'old' }, { ...decision, decision: 'rejected', scope: 'run' }])
+        await expect(ipc.handlers.get('kagent:respondToVerification')!(event, bad)).rejects.toThrow('操作失败');
+      const query = { sessionId: id, runId: id, verificationId: id, offset: 0 };
+      await ipc.handlers.get('kagent:readVerificationLog')!(event, query);
+      expect(readVerificationLog).toHaveBeenCalledWith(query);
+      await expect(ipc.handlers.get('kagent:readVerificationLog')!(event, { ...query, offset: 10 * 1024 * 1024 + 1 })).rejects.toThrow('操作失败');
+    } finally { dispose(); }
+  });
 });

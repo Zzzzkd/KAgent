@@ -95,6 +95,69 @@ describe('SQLite conversation storage', () => {
     } finally { store.close(); }
   });
 
+  it('renames placeholder titles when a workspace is bound', () => {
+    const store = new SqliteStore(':memory:');
+    try {
+      // A chatted chat-only session takes its first user message as the name at bind time.
+      const chatted = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+      store.addMessage({ sessionId: chatted.id, role: 'user', content: '修复登录页的崩溃' });
+      store.addMessage({ sessionId: chatted.id, role: 'assistant', content: 'done' });
+      expect(store.bindWorkspace(chatted.id, 'C:\\work')).toBe(true);
+      expect(store.getSession(chatted.id)?.title).toBe('修复登录页的崩溃');
+      // Without messages, the chat-only placeholder normalizes to the workspace placeholder.
+      const fresh = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+      expect(store.bindWorkspace(fresh.id, 'C:\\work')).toBe(true);
+      expect(store.getSession(fresh.id)?.title).toBe('新会话');
+      // The first user message still names a freshly bound session.
+      store.addMessage({ sessionId: fresh.id, role: 'user', content: '整理测试清单' });
+      expect(store.getSession(fresh.id)?.title).toBe('整理测试清单');
+      // A real title survives the bind unchanged.
+      const named = store.createSession({ title: 'already named', workspacePath: '' });
+      store.addMessage({ sessionId: named.id, role: 'user', content: 'hello' });
+      expect(store.bindWorkspace(named.id, 'C:\\work')).toBe(true);
+      expect(store.getSession(named.id)?.title).toBe('already named');
+      // A refused bind leaves title and workspace untouched.
+      const refused = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+      store.startToolCall({ sessionId: refused.id, name: 'read_file' });
+      expect(store.bindWorkspace(refused.id, 'C:\\work')).toBe(false);
+      expect(store.getSession(refused.id)).toMatchObject({ title: '纯聊天会话', workspacePath: '' });
+    } finally { store.close(); }
+  });
+
+  it('migrates v5 placeholder titles of already bound sessions', () => {
+    const file = databasePath();
+    const initial = new SqliteStore(file);
+    const stale = initial.createSession({ title: '纯聊天会话', workspacePath: '' });
+    const fresh = initial.createSession({ title: '纯聊天会话', workspacePath: '' });
+    const chat = initial.createSession({ title: '纯聊天会话', workspacePath: '' });
+    const named = initial.createSession({ title: '真实标题', workspacePath: '' });
+    initial.close();
+    // Rebuild what older builds left behind: bound rows keeping placeholder titles.
+    const legacy = new Database(file);
+    try {
+      legacy.prepare("UPDATE sessions SET workspace_path = 'C:\\work' WHERE id IN (?, ?, ?)").run(stale.id, fresh.id, named.id);
+      legacy.prepare("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)")
+        .run(randomUUID(), stale.id, '旧数据迁移', '2026-01-01T00:00:00.000Z');
+      legacy.exec('PRAGMA user_version = 4');
+    } finally { legacy.close(); }
+    const reopened = new SqliteStore(file);
+    try {
+      expect(reopened.getSession(stale.id)?.title).toBe('旧数据迁移');
+      expect(reopened.getSession(fresh.id)?.title).toBe('新会话');
+      // Unbound chat-only sessions and real titles are untouched.
+      expect(reopened.getSession(chat.id)?.title).toBe('纯聊天会话');
+      expect(reopened.getSession(named.id)?.title).toBe('真实标题');
+    } finally { reopened.close(); }
+    // Replaying the migration must not change anything.
+    const again = new SqliteStore(file);
+    try {
+      expect(again.getSession(stale.id)?.title).toBe('旧数据迁移');
+      expect(again.getSession(chat.id)?.title).toBe('纯聊天会话');
+    } finally { again.close(); }
+    const check = new Database(file, { readonly: true });
+    try { expect(check.pragma('user_version', { simple: true })).toBe(10); } finally { check.close(); }
+  });
+
   it('persists sessions, workspace and ordered messages across reopen', () => {
     const file = databasePath();
     const first = new SqliteStore(file);
@@ -152,7 +215,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(4);
+    expect(check.pragma('user_version', { simple: true })).toBe(10);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -218,13 +281,20 @@ describe('SQLite conversation storage', () => {
       expect(reopened.listApprovals(session.id)[0]).toMatchObject({ id: approvalId, toolCallId: pending.id, status: 'unknown' });
       expect(() => reopened.finishToolCall({ id: pending.id, status: 'cancelled' })).toThrow();
       expect(() => reopened.finishApproval({ id: approvalId, status: 'rejected' })).toThrow();
+      const patchCall = reopened.startToolCall({ sessionId: session.id, name: 'propose_file_patch' });
+      const verificationCall = reopened.startToolCall({ sessionId: session.id, name: 'run_verification' });
+      reopened.finishToolCall({ id: patchCall.id, status: 'succeeded' });
+      reopened.finishToolCall({ id: verificationCall.id, status: 'failed' });
+      expect(reopened.listToolCalls(session.id).slice(-2).map(c => [c.name, c.status])).toEqual([
+        ['propose_file_patch', 'succeeded'], ['run_verification', 'failed']
+      ]);
       expect(reopened.deleteSession(session.id)).toBe(true);
       expect(reopened.listToolCalls(session.id)).toEqual([]);
       expect(reopened.listApprovals(session.id)).toEqual([]);
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-      expect(check.pragma('user_version', { simple: true })).toBe(4);
+      expect(check.pragma('user_version', { simple: true })).toBe(10);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });

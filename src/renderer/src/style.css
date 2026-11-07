@@ -578,7 +578,6 @@ button.context-chip:disabled { cursor: not-allowed; }
 
 .composer textarea::placeholder { color: var(--text-placeholder); }
 
-.context-disclosure { margin: 0; padding: 0 12px 6px; color: var(--text-3); font-size: var(--fs-1); line-height: 1.5; overflow-wrap: anywhere; }
 .composer-footer {
   display: flex;
   align-items: center;

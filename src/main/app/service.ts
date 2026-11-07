@@ -2,9 +2,10 @@ import { dialog, type BrowserWindow } from 'electron';
 import { DeepSeekProvider, ProviderError } from '../providers/deepseek';
 import { SecretDecryptionError, SecretStorageUnavailableError, SecretStore } from '../security/secret-store';
 import { Workspace } from '../workspace/workspace';
+import { readGitBranch } from '../workspace/git-branch';
 import { SafeAppError, type AppService } from '../ipc/register';
 import { connectionHint } from './connection-hint';
-import type { AppEvent, AuditSummary, Message, ModelConfig, ModelProfileInput, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
@@ -19,10 +20,13 @@ export interface ApplicationBackend {
   bindSessionWorkspace(sessionId: string, root: string): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
+  listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
+  readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage>;
   deleteSession(sessionId: string): Promise<void>;
   sendMessage(sessionId: string, content: string, requestId: string, emit: (event: AppEvent) => void): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
-  respondToApproval(approvalId: string, approved: boolean): Promise<void>;
+  respondToApproval(approvalId: string, approved: boolean, proposalVersion?: string): Promise<void>;
+  respondToVerification(input: VerificationApprovalDecision): Promise<void>;
 }
 
 export class ApplicationService implements AppService {
@@ -69,9 +73,20 @@ export class ApplicationService implements AppService {
     catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
     return this.backend.bindSessionWorkspace(sessionId, root);
   }
+  /** Chip display info, never an error surface: absence (no session, chat-only, no checkout) resolves to null. */
+  async getSessionBranch(sessionId: string): Promise<BranchInfo | null> {
+    const session = (await this.backend.listSessions()).find(item => item.id === sessionId);
+    if (!session || !session.workspace) return null;
+    try { return await readGitBranch((await Workspace.bind(session.workspace)).root); }
+    catch { return null; }
+  }
   async listSessions(): Promise<Session[]> { return this.backend.listSessions(); }
   async listMessages(sessionId: string): Promise<Message[]> { return this.backend.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> { return this.backend.listAudit(sessionId); }
+  async listRunHistory(sessionId: string): Promise<RunHistoryItem[]> { return this.backend.listRunHistory(sessionId); }
+  async readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage> {
+    return this.backend.readVerificationLog(input);
+  }
   async deleteSession(sessionId: string): Promise<void> { return this.backend.deleteSession(sessionId); }
   /** New sessions start unbound: no root, no file tools, no approval path.
    * A workspace may be attached once via setSessionWorkspace. */
@@ -141,5 +156,10 @@ export class ApplicationService implements AppService {
   }
   async sendMessage(input: SendMessageInput): Promise<void> { return this.backend.sendMessage(input.sessionId, input.content, input.requestId, this.emit); }
   async stopTask(sessionId: string): Promise<void> { return this.backend.stopTask(sessionId); }
-  async respondToApproval(input: { approvalId: string; approved: boolean }): Promise<void> { return this.backend.respondToApproval(input.approvalId, input.approved); }
+  async respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void> {
+    return this.backend.respondToApproval(input.approvalId, input.decision === 'approved', input.proposalVersion);
+  }
+  async respondToVerification(input: VerificationApprovalDecision): Promise<void> {
+    return this.backend.respondToVerification(input);
+  }
 }

@@ -101,8 +101,8 @@ describe('corrupt or missing settings', () => {
     const path = join(dir, 'settings.json');
     if (state === 'corrupt') writeFileSync(path, '{bad');
     const get = vi.fn(() => 'old-key');
-    const backend = new DesktopBackend({ getSession: () => ({ id: 's' }) } as unknown as SqliteStore, { get } as unknown as SecretStore, path);
-    await expect(backend.sendMessage('s', 'hello', vi.fn())).rejects.toThrow('模型配置缺失或损坏');
+    const backend = new DesktopBackend({ getSession: () => ({ id: 's' }), runs: { getByRequest: () => undefined } } as unknown as SqliteStore, { get } as unknown as SecretStore, path);
+    await expect(backend.sendMessage('s', 'hello', '00000000-0000-4000-8000-000000000001', vi.fn())).rejects.toThrow('模型配置缺失或损坏');
     expect(get).not.toHaveBeenCalled();
   });
 });

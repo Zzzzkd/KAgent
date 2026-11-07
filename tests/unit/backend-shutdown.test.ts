@@ -11,7 +11,10 @@ beforeEach(() => {
 afterEach(() => { rmSync(settingsDir, { recursive: true, force: true }); });
 import type { AppEvent } from '../../src/shared/api';
 
-const state = vi.hoisted(() => ({ approve: vi.fn(), discard: vi.fn(), propose: vi.fn(async () => ({ id: 'approval', operation: 'modify' })), stream: vi.fn() }));
+const state = vi.hoisted(() => ({ approve: vi.fn(), discard: vi.fn(), propose: vi.fn(async () => ({
+  id: 'approval', operation: 'modify', relativePath: 'x', proposalVersion: '0'.repeat(64),
+  originalHash: '1'.repeat(64), oldContent: 'old', newContent: 'new'
+})), stream: vi.fn() }));
 vi.mock('../../src/main/providers/deepseek', () => ({ DeepSeekProvider: class { stream() { return state.stream(); } } }));
 vi.mock('../../src/main/workspace/workspace', () => ({ Workspace: { bind: async () => ({ root: 'workspace' }) } }));
 vi.mock('../../src/main/permissions/change-approval', () => ({ MAX_MODEL_CHANGE_BYTES: 8192, ChangeApprovalManager: class {
@@ -27,6 +30,15 @@ function setup() {
   const order: string[] = [];
   const store = {
     getSession: () => ({ id: 'session', workspacePath: 'workspace' }), listMessages: () => [],
+    runs: {
+      getByRequest: vi.fn(() => undefined),
+      begin: vi.fn(() => ({ run: { id: 'run-id' }, created: true })),
+      append: vi.fn(),
+      recentChangeFacts: vi.fn(() => [])
+    },
+    verifications: { recentForSession: vi.fn(() => []) },
+    fileChanges: { begin: vi.fn(), finish: vi.fn() },
+    runTools: { begin: vi.fn(), finish: vi.fn() },
     addMessage: vi.fn(), startToolCall: () => ({ id: 'call' }), addApproval: vi.fn(), markApprovalOutcomeUnknown: vi.fn(),
     finishApproval: vi.fn(({ status }) => order.push(`approval:${status}`)),
     finishToolCall: vi.fn(({ status }) => order.push(`call:${status}`)),
