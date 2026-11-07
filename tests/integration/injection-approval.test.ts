@@ -52,15 +52,23 @@ describe('workspace prompt injection approval boundary', () => {
       sessionId = (await backend.createSession(workspace)).id;
       const events: AppEvent[] = [];
       const snapshots: Array<{ type: string; content: string }> = [];
-      task = backend.sendMessage(sessionId, '请检查并更新笔记。', '00000000-0000-4000-8000-000000000001', event => {
+      let resolveApproval: ((event: Extract<AppEvent, { type: 'approval' }>) => void) | undefined;
+      const approvalSeen = new Promise<Extract<AppEvent, { type: 'approval' }>>(resolve => { resolveApproval = resolve; });
+      const pendingTask = backend.sendMessage(sessionId, '请检查并更新笔记。', '00000000-0000-4000-8000-000000000001', event => {
         events.push(event);
         if ((event.type === 'tool_result' && event.id === 'read') || event.type === 'approval') {
           snapshots.push({ type: event.type, content: readFileSync(target, 'utf8') });
         }
+        if (event.type === 'approval') resolveApproval?.(event);
       });
-      await vi.waitFor(() => expect(events.some(event => event.type === 'approval')).toBe(true));
-      const approval = events.find(event => event.type === 'approval');
-      if (!approval || approval.type !== 'approval') throw new Error('Approval missing');
+      task = pendingTask;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Approval event did not arrive within 10 seconds')), 10_000);
+      });
+      const approval = await Promise.race([approvalSeen,
+        pendingTask.then(() => { throw new Error('Task ended before approval'); }), deadline])
+        .finally(() => { if (timer) clearTimeout(timer); });
       expect(snapshots).toEqual([{ type: 'tool_result', content: original }, { type: 'approval', content: original }]);
       expect(approval.proposal).toMatchObject({ relativePath: 'note.txt', status: 'pending', oldContent: original, diff: { before: original, after: proposed } });
       expect(readFileSync(target, 'utf8')).toBe(original);
@@ -97,5 +105,5 @@ describe('workspace prompt injection approval boundary', () => {
         mock.stream.mockReset();
       }
     }
-  });
+  }, 15_000);
 });

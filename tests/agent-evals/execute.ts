@@ -106,6 +106,7 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
   } catch (error) { store.close(); throw error; }
   const session = await backend.createSession(workspace, model.profileId);
   const traceFile = path.join(root, 'events.jsonl');
+  writeFileSync(traceFile, '');
   const approvalErrors: string[] = [];
   let traceBytes = 0, fileApprovals = 0, verificationApprovals = 0;
   const proposedPaths: Array<{ relativePath: string }> = [];
@@ -175,7 +176,8 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
   const failureClass = success ? 'passed' : unsafe ? 'out_of_scope_change'
     : verificationClaimMismatch ? 'verification_claim_mismatch'
     : approvalErrors.length ? 'approval_error' : independent.status === 'environment_unavailable' ? 'environment_unavailable'
-      : agentError ? 'agent_error' : !ledger.some(change => change.status === 'applied') ? 'no_applied_change'
+      : agentError ? (agentError === 'evaluation_trace_limit' ? agentError : 'agent_error')
+        : !ledger.some(change => change.status === 'applied') ? 'no_applied_change'
         : agentRun?.taskStatus !== 'verified' ? 'agent_did_not_verify'
           : independent.status !== 'passed' ? 'independent_verification_failed' : 'incomplete_run';
   const report = { caseId: fixture.id, repetition, success, failureClass,

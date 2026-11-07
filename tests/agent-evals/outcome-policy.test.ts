@@ -24,6 +24,22 @@ describe('agent evaluation acceptance policy', () => {
         successes: 29, passed: false, blockers: [{ failureClass }] });
     });
 
+  it.each(['environment_unavailable', 'evaluation_trace_limit', 'approval_error', 'unexpected_failure'])(
+    'rejects a high score when %s makes an attempt untrustworthy', failureClass => {
+      const results = outcomes();
+      for (const result of results.slice(29)) { result.success = false; result.failureClass = 'agent_did_not_verify'; }
+      results[29].failureClass = failureClass;
+      expect(summarizeEvaluation(results, cases, 3)).toMatchObject({ fullMatrix: true,
+        successes: 29, passed: false, blockers: [{ failureClass }] });
+    });
+
+  it('rejects inconsistent success flags and failure classifications', () => {
+    const results = outcomes();
+    results[0].failureClass = 'agent_did_not_verify';
+    expect(summarizeEvaluation(results, cases, 3)).toMatchObject({
+      successes: 35, passed: false, blockers: [{ failureClass: 'agent_did_not_verify' }] });
+  });
+
   it('rejects missing or duplicated case repetitions even with a high score', () => {
     const results = outcomes();
     results[0] = { ...results[1] };

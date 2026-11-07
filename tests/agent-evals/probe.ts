@@ -19,7 +19,11 @@ async function main(): Promise<void> {
     toolCalls, elapsedMs: Date.now() - started }) + '\n');
 }
 void main().then(() => app.exit(0), error => {
-  const code = error instanceof ProviderError ? error.code : error instanceof Error ? error.message : 'unknown';
+  const message = error instanceof Error ? error.message : '';
+  const code = message.includes('无法解密该模型配置的密钥') ? 'model_key_unreadable'
+    : message.includes('该模型配置尚未设置密钥') ? 'model_key_missing'
+      : message.includes('尚未配置模型') ? 'model_configuration_missing'
+        : error instanceof ProviderError ? error.code : error instanceof Error ? error.name : 'unknown';
   process.stdout.write(JSON.stringify({ status: 'unavailable', errorCode: code }) + '\n');
   app.exit(1);
 });
