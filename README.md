@@ -56,6 +56,6 @@ Git Bash 下对应 `ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_m
 
 当前仍是待验收原型。专用目录安装、打包版启动和卸载已在本机通过；快捷脚本 `D:\Users\wukong\Desktop\KAgent-dev - 副本.cmd` 也已实际启动日常 KAgent 进程。真实桌面按钮操作、干净账户 / ACL、系统故障、Narrator 验收及本轮修复的远程 Windows CI 仍未完成，不据此宣布可发布。桌面控制工具初始化失败（`failed to write kernel assets: 系统找不到指定的路径。 (os error 3)`），尚未发送界面输入。
 
-开发已恢复：修复批次已提交并推送至 `codex/fix-batch-2026-11-07`。远程 Windows CI 第一轮暴露两个本机未复现的环境问题——electron-builder 在 CI 环境触发隐式发布（已加 `--publish=never`），以及旧 libuv（Node 22.12–22.16）在 Windows Server 2025 上路径 stat 与句柄 stat 的 inode 分叉导致 4 处跨 API 文件一致性比较误报（已改为元数据一致性比较）——本机 Node 22.15.0 / 24.18.0 双版本各 515 用例回归通过，第二轮远程 CI 待确认，详见[开发计划 10.10](开发计划.md#1010-远程-ci-第一轮环境差分暴露与兼容性修复2026-11-07)。
+开发已恢复：修复批次推送至 `codex/fix-batch-2026-11-07`，**远程 Windows CI 已全绿**（Run `42348851939`，双矩阵 14 步骤通过）。过程修复了三个本机无法复现的环境问题：8.3 短路径、electron-builder 在 CI 的隐式发布（`--publish=never`）、以及 Windows Server 2025 上旧 libuv 路径 stat 返回 `dev=0` 导致文件一致性校验误报（探针证据与修复见[开发计划 10.10](开发计划.md#1010-远程-ci-第一轮环境差分暴露与兼容性修复2026-11-07)）。真实桌面按钮操作、干净账户 / ACL、系统断电与 Narrator 验收仍未完成。
 
 提交前已按 Windows CI 工作流顺序在本地逐条预演，14 个 run 步骤全部通过，证据在 `output/ci-rehearsal-2026-11-07/`；8.3 短路径做了失败 / 通过对照，确认该修复不是空转。预演中发现 `scripts/local-install-verify.ps1` 只等卸载器父进程退出后 15 秒，与 NSIS 卸载器子进程异步完成存在竞态，实测 7 次中 5 次误判失败，CI 上会间歇红；已改为等待安装目录与卸载注册项同时消失并允许重试，成功判据未放宽，修复后连续 6 次通过。详见[开发计划 10.9](开发计划.md#109-本地-ci-parity-预演与安装门禁修复2026-11-07)与[测试指南第 12 节](docs/测试指南.md#12-提交前-ci-parity-预演2026-11-07)。本机预演不替代远程 CI，也不替代真实桌面验收。
