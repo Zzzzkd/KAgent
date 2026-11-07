@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { createVerificationProfile } from '../../src/main/execution/profiles';
 import { runWindowsVerification } from '../../src/main/execution/windows-adapter';
@@ -216,3 +217,56 @@ it.skipIf(!helper)('recovers the private profile after the helper process is kil
     } })).rejects.toMatchObject({ code: 'environment_unavailable' });
   expect(existsSync(folder)).toBe(false);
 }, 30_000);
+
+it.skipIf(!helper || !process.env.KAGENT_WMI_PROBE)(
+  'blocks WMI-mediated process creation outside the sandbox after a host control succeeds', async () => {
+    const builtProbe = resolve(process.env.KAGENT_WMI_PROBE!);
+    const root = mkdtempSync(join(tmpdir(), 'kagent-wmi-boundary-'));
+    const probe = join(root, 'wmi-process-probe.exe');
+    const marker = join(root, 'escape-marker.txt');
+    const targetFile = join('test', 'target.test.cjs');
+    const targetBytes = Buffer.from(marker, 'utf16le');
+    const waitForMarker = async (maximumMs: number) => {
+      const deadline = Date.now() + maximumMs;
+      while (Date.now() < deadline) {
+        if (existsSync(marker)) return true;
+        await new Promise<void>(done => setTimeout(done, 50));
+      }
+      return existsSync(marker);
+    };
+    try {
+      copyFileSync(builtProbe, probe);
+      const acl = spawnSync('icacls.exe', [probe, '/grant', '*S-1-15-2-1:RX'],
+        { windowsHide: true, encoding: 'utf8', timeout: 5_000 });
+      expect(acl.status, acl.stderr || acl.stdout).toBe(0);
+      const baseline = join(root, 'baseline');
+      mkdirSync(join(baseline, 'test'), { recursive: true });
+      writeFileSync(join(baseline, targetFile), targetBytes);
+      const host = spawnSync(probe, ['--baseline'], { cwd: baseline, windowsHide: true,
+        encoding: 'utf8', timeout: 15_000 });
+      expect(host.status, host.stderr || host.stdout).toBe(0);
+      expect(host.stdout).toContain('WMI_RESULT hr=00000000 code=0');
+      expect(await waitForMarker(5_000)).toBe(true);
+      rmSync(marker, { force: true });
+
+      const logs: Buffer[] = [];
+      const attackProfile = await createVerificationProfile({ projectId: 'runner-integration',
+        kind: 'node_test', runtimePath: probe, runtimeVersion: process.version,
+        expectedRuntimeDigest: fileHash(probe), testPaths: [targetFile.replaceAll('\\', '/')],
+        timeoutMs: 15_000 });
+      const result = await runWindowsVerification({ helperPath: helper,
+        expectedHelperDigest: fileHash(helper), profile: attackProfile,
+        onLog: bytes => logs.push(bytes), prepareSnapshot: async folder => {
+          const test = join(folder, 'snapshot', targetFile);
+          mkdirSync(join(folder, 'snapshot', 'test'), { recursive: true });
+          writeFileSync(test, targetBytes);
+        } });
+      const output = Buffer.concat(logs).toString('utf8');
+      expect(result.status, output + ' / ' + result.helperError).toBe('exited');
+      expect(result.exitCode, output).toBe(0);
+      expect(output).toContain('WMI_ATTEMPT');
+      expect(output).toContain('WMI_RESULT');
+      expect(output).not.toContain('WMI_RESULT hr=00000000 code=0');
+      expect(await waitForMarker(1_000)).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 60_000);
