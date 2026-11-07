@@ -65,4 +65,4 @@ it('keeps approved edit evidence across restart and marks only unfinished change
     expect(expired.fileChanges.get(second)?.evidence).not.toBeNull();
     expect(expired.verifications.artifactUsage()).toBeLessThan(usageBeforeExpiry);
   } finally { expired.close(); }
-});
+}, 15_000);

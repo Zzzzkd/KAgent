@@ -82,7 +82,7 @@ jobs:
 
       # better-sqlite3 13 uses a portable N-API prebuild in both runtimes.
       - name: Run tests
-        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=output/ci/vitest.json
+        run: pnpm exec vitest run --maxWorkers=2 --reporter=default --reporter=json --outputFile=output/ci/vitest.json
 
       - name: Validate fixed agent evaluation harness
         run: |

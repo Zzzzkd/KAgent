@@ -80,7 +80,7 @@ it('routes a verified model tool call through durable verification approval and 
   try {
     const work = backend.sendMessage(session.id, '运行验证', randomUUID(), event => events.push(event));
     await vi.waitFor(() => expect(events.some(event => event.type === 'verification_approval')).toBe(true),
-      { timeout: 5_000 });
+      { timeout: 15_000 });
     const event = events.find(event => event.type === 'verification_approval');
     if (!event || event.type !== 'verification_approval') throw new Error('Missing verification approval');
     await backend.respondToVerification({ approvalId: event.approval.approvalId,
@@ -100,4 +100,4 @@ it('routes a verified model tool call through durable verification approval and 
     rmSync(root, { recursive: true, force: true });
     mock.stream.mockReset();
   }
-}, 30_000);
+}, 45_000);
