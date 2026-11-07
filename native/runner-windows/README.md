@@ -16,6 +16,6 @@ runner.cpp 是独立于研究探针的产品 helper；pnpm runner:build 使用 M
 
 设置 KAGENT_NATIVE_RUNNER=<helper 绝对路径> 后执行 pnpm exec vitest run tests/integration/windows-runner.test.ts，可验证只读源、scratch 写入、污染输出、超时、取消和 helper 被杀后的清理。再设置 KAGENT_PNPM_STORE_ROOT=<当前安装实际填充的 pnpm store 版本目录> 运行 tests/integration/pnpm-import.test.ts 可验证固定 Vitest 夹具。WMI 间接进程攻击还需先运行 `node tests/execution/build-wmi-probe.cjs`，再设置 `KAGENT_WMI_PROBE=<output/wmi-process-probe.exe 的绝对路径>`；父进程异常退出回归需先运行 `node tests/execution/build-abandon-verification.cjs`。这些测试入口只在开发和 CI 中使用，不进入安装包。打包副本也应以同样方式测试。未设置环境变量而跳过的用例不算通过。
 
-2026-11-08 的门禁覆盖宿主文件、敏感环境变量、回环及非回环连接、直接子进程、WMI 间接启动、hardlink、越界 junction、输出洪水、超时、取消、helper 丢失及主进程异常退出。依赖图长路径通过扩展路径 Win32 API 处理，helper 在调整 ACL 前拒绝普通文件 hardlink。`e8592ea` 的远端 Windows CI 中 Node 22/24 源码门禁各 15/15，Node 24 包内门禁 15/15；随后修复父进程异常退出导致的 profile 残留，本机 Node 24 源码和包内门禁各 16/16、0 跳过，远端这一轮代码尚待验证。
+2026-11-08 的门禁覆盖宿主文件、敏感环境变量、回环及非回环连接、直接子进程、WMI 间接启动、hardlink、越界 junction、输出洪水、超时、取消、helper 丢失及主进程异常退出。依赖图长路径通过扩展路径 Win32 API 处理，helper 在调整 ACL 前拒绝普通文件 hardlink。`36de452` 的远端 Windows CI Run `42415381322` 中 Node 22/24 源码门禁各 16/16，Node 24 包内门禁 16/16，均无跳过；父进程退出后的 Job/profile 清理已纳入远端回归。
 
 此 helper 目前只覆盖受控 Node 22.15.0 / 24.18.0 与固定 Vitest 组合。更广的工具链、更多宿主路径、服务控制等其他间接启动方式及真实模型质量评测仍属于 P2-14/P2-15；全部门禁通过前生产命令工具保持默认关闭，不能将本机或打包成功写成整阶段验收。
