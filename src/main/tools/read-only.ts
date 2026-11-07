@@ -95,10 +95,12 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
     checkpoint(options);
     const opened = await handle.stat();
     checkpoint(options);
-    // Windows 11 24H2+ path stats and handle stats report different inode numbers for the
-    // same unchanged file on older libuv (Node 22.12-22.16 fast-stat divergence), so
-    // cross-API identity cannot compare ino; use metadata both APIs report consistently.
-    if (!opened.isFile() || opened.dev !== before.dev || opened.size !== before.size || opened.mtimeMs !== before.mtimeMs || opened.ctimeMs !== before.ctimeMs) throw new WorkspaceError('IO_ERROR', 'File changed during open');
+    // Windows 11 24H2+ fast path stats report dev=0 on older libuv (Node 22.12-22.16) while
+    // handle stats report the volume serial, so dev is compared only when both sides report
+    // it; ino, size and mtime stay the cross-API identity, ctime is not compared cross-API.
+    const devComparable = before.dev !== 0 && opened.dev !== 0;
+    if (!opened.isFile() || opened.size !== before.size || opened.mtimeMs !== before.mtimeMs ||
+        before.ino !== opened.ino || (devComparable && opened.dev !== before.dev)) throw new WorkspaceError('IO_ERROR', 'File changed during open');
     if (opened.nlink !== 1) throw new WorkspaceError('LINK_NOT_ALLOWED', 'Hard-linked files are not allowed');
     if (opened.size > LIMITS.maxFileBytes) throw new WorkspaceError('TOO_LARGE', 'File exceeds size limit');
     const buffer = Buffer.alloc(LIMITS.maxFileBytes + 1);
@@ -130,7 +132,9 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
     const current = await fs.lstat(checkedTarget);
     checkpoint(options);
     if (current.nlink !== 1) throw new WorkspaceError('LINK_NOT_ALLOWED', 'Hard-linked files are not allowed');
-    if (!current.isFile() || current.isSymbolicLink() || current.dev !== opened.dev || current.size !== after.size || current.mtimeMs !== after.mtimeMs || current.ctimeMs !== after.ctimeMs) {
+    const currentDevComparable = current.dev !== 0 && opened.dev !== 0;
+    if (!current.isFile() || current.isSymbolicLink() || current.size !== after.size || current.mtimeMs !== after.mtimeMs ||
+        current.ino !== opened.ino || (currentDevComparable && current.dev !== opened.dev)) {
       throw new WorkspaceError('IO_ERROR', 'File path or content changed during read');
     }
     return text;

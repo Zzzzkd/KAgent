@@ -50,6 +50,11 @@ jobs:
       - name: Record temporary path spelling
         run: node -e "const fs=require('node:fs'),os=require('node:os');fs.writeFileSync('output/ci/temp-path.json',JSON.stringify({temp:os.tmpdir(),canonical:fs.realpathSync.native(os.tmpdir()),node:process.version},null,2))"
 
+      # Observational evidence for the Windows stat divergence workaround (see read-only.ts);
+      # both matrix jobs run it so path/handle stat behavior is on record per Node version.
+      - name: Probe path and handle stat identity
+        run: node scripts/stat-identity-probe.cjs 2>&1 | Tee-Object output/ci/stat-probe.txt; exit $LASTEXITCODE
+
       # better-sqlite3 13 uses a portable N-API prebuild in both runtimes.
       - name: Run tests
         run: pnpm exec vitest run --reporter=default --reporter=json --outputFile=output/ci/vitest.json

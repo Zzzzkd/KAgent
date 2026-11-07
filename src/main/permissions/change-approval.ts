@@ -101,10 +101,10 @@ async function verifyOpenFile(handle: import('node:fs/promises').FileHandle, roo
   }
   const target = await inspectPath(root, relativePath);
   const current = await lstat(target, { bigint: true });
-  // ino is not comparable across path and handle stats on Windows 11 24H2+ with older libuv; see read-only.ts.
+  // Path stats report dev=0 on Windows 11 24H2+ with older libuv; compare it only when both sides report it (see read-only.ts).
   if (!current.isFile() || current.nlink !== 1n || current.size > BigInt(MAX_BYTES) ||
-      current.ino === 0n || current.dev !== opened.dev ||
-      current.size !== opened.size || current.mtimeMs !== opened.mtimeMs || current.ctimeMs !== opened.ctimeMs) {
+      current.ino === 0n || current.ino !== opened.ino || current.size !== opened.size ||
+      current.mtimeMs !== opened.mtimeMs || (current.dev !== 0n && opened.dev !== 0n && current.dev !== opened.dev)) {
     throw new Error('Target identity changed or is unavailable');
   }
 }
@@ -207,7 +207,8 @@ export class ChangeApprovalManager {
           // Recheck the path immediately before writing; concurrent external mutation can still race this check.
           await inspectPath(proposal.workspaceRoot, proposal.relativePath);
           const now = await lstat(target);
-          if (!now.isFile() || now.nlink !== 1 || now.dev !== stat.dev || now.size !== stat.size || now.mtimeMs !== stat.mtimeMs || now.ctimeMs !== stat.ctimeMs) throw new Conflict('Target identity changed');
+          if (!now.isFile() || now.nlink !== 1 || now.size !== stat.size || now.mtimeMs !== stat.mtimeMs ||
+              now.ino !== stat.ino || (now.dev !== 0 && stat.dev !== 0 && now.dev !== stat.dev)) throw new Conflict('Target identity changed');
           const verification = Buffer.alloc(current.length + 1);
           let verified = 0;
           while (verified < verification.length) {
