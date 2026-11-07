@@ -12,7 +12,7 @@ export type DeepSeekEvent =
   | { type: 'finish'; reason: string | null };
 export type ProviderErrorCode = 'cancelled' | 'authentication' | 'timeout' | 'network' | 'invalid_response' | 'output_limit';
 export class ProviderError extends Error {
-  constructor(public readonly code: ProviderErrorCode) {
+  constructor(public readonly code: ProviderErrorCode, public readonly status?: number) {
     const messages: Record<ProviderErrorCode, string> = {
       cancelled: 'Model request was cancelled.', authentication: 'Model authentication failed.',
       timeout: 'Model request timed out.', network: 'Model request failed. Check the network and service configuration.',
@@ -166,7 +166,7 @@ export class DeepSeekProvider {
       if (!response.ok) {
         // Never read error bodies, which can be arbitrarily large or secret-bearing.
         discardBody(response.body);
-        throw new ProviderError(response.status === 401 ? 'authentication' : 'network');
+        throw new ProviderError(response.status === 401 ? 'authentication' : 'network', response.status);
       }
       if (!response.body) throw new ProviderError('invalid_response');
       for await (const data of events(response.body as unknown as Body, controller.signal)) {

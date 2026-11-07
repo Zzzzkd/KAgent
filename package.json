@@ -12,6 +12,7 @@
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "perf:ui": "node scripts/perf/ui-benchmark.cjs",
     "native:node": "pnpm rebuild better-sqlite3",
     "native:electron": "node scripts/force-native-rebuild.cjs",
     "dist:win": "npm run build && electron-builder --win nsis"

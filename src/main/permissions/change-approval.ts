@@ -3,8 +3,11 @@ import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
+import { FileRecoveryStore, RecoveryError, RECOVERY_DIRECTORY } from './file-recovery';
 
 const MAX_BYTES = 1024 * 1024;
+/** Model full-file proposals are smaller than the low-level file validation ceiling. */
+export const MAX_MODEL_CHANGE_BYTES = 8192;
 export type ChangeOperation = 'create' | 'modify';
 export type ChangeStatus = 'pending' | 'applying' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed';
 export interface ChangeRequest {
@@ -22,6 +25,8 @@ export interface ChangeProposal extends ChangeRequest {
   diff: { before: string | null; after: string };
   status: ChangeStatus;
   error?: string;
+  /** Local recovery capsule; UI only, never part of a model tool result. */
+  recoveryPath?: string;
 }
 
 class Conflict extends Error {}
@@ -43,11 +48,12 @@ function validateRequest(request: ChangeRequest): void {
       typeof request.newContent !== 'string' || typeof request.description !== 'string' ||
       !['create', 'modify'].includes(request.operation)) throw new Error('Invalid change request');
   const name = request.relativePath;
+  if (path.resolve(request.workspaceRoot).split(/[\\/]/).some(part => part.toLowerCase() === RECOVERY_DIRECTORY)) throw new Error('Invalid or unsafe workspace path');
   // Reject Windows aliases and default-ignorable Unicode that can mislead reviewers.
   // Unicode property escapes are supported by the project's Node 22 runtime on all platforms.
   if (path.isAbsolute(name) || path.win32.isAbsolute(name) || name.includes('\\') || name.includes('\0') ||
       /[<>:"|?*\x00-\x1f]/.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name) || name.split('/').some(part => !part || part === '.' || part === '..' ||
-        /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
+        part.toLowerCase() === RECOVERY_DIRECTORY || /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) {
     throw new Error('Invalid or unsafe relative path');
   }
   const bytes = Buffer.from(request.newContent, 'utf8');
@@ -115,6 +121,18 @@ function copy(proposal: ChangeProposal): ChangeProposal { return { ...proposal, 
 /** Process-local proposals only. The caller must authenticate approval requests and persist audit records. */
 export class ChangeApprovalManager {
   private readonly proposals = new Map<string, ChangeProposal>();
+  constructor(private readonly recovery?: FileRecoveryStore) {}
+
+  private finish(proposal: ChangeProposal): ChangeProposal {
+    const result = copy(proposal);
+    this.proposals.delete(proposal.id);
+    return result;
+  }
+
+  /** Only unclaimed proposals may be discarded by their task owner. */
+  discard(id: string): void {
+    if (this.proposals.get(id)?.status === 'pending') this.proposals.delete(id);
+  }
 
   async propose(request: ChangeRequest, signal?: AbortSignal): Promise<ChangeProposal> {
     checkCancellation(signal);
@@ -145,13 +163,13 @@ export class ChangeApprovalManager {
   reject(id: string): ChangeProposal {
     const proposal = this.pending(id);
     proposal.status = 'rejected';
-    return copy(proposal);
+    return this.finish(proposal);
   }
 
   cancel(id: string): ChangeProposal {
     const proposal = this.pending(id);
     proposal.status = 'cancelled';
-    return copy(proposal);
+    return this.finish(proposal);
   }
 
   /** Cancellation is best effort before the first mutation; it cannot interrupt or roll back an in-flight write. */
@@ -172,7 +190,7 @@ export class ChangeApprovalManager {
           if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') throw new Conflict('Creation target already exists');
           throw error;
         }
-        try { await handle.writeFile(proposal.newContent, 'utf8'); } finally { await handle.close(); }
+        try { await handle.writeFile(proposal.newContent, 'utf8'); await handle.sync(); } finally { await handle.close(); }
       } else {
         let handle;
         try { handle = await open(target, constants.O_RDWR | (constants.O_NOFOLLOW || 0)); }
@@ -182,10 +200,20 @@ export class ChangeApprovalManager {
           if (!stat.isFile() || stat.nlink > 1 || stat.size > MAX_BYTES) throw new Conflict('Original file is no longer a safe text file');
           const current = await handle.readFile();
           if (digest(current) !== proposal.originalHash) throw new Conflict('Original file changed since proposal');
+          if (!this.recovery) throw new RecoveryError();
+          proposal.recoveryPath = await this.recovery.prepare({ id: proposal.id, workspaceRoot: proposal.workspaceRoot, relativePath: proposal.relativePath, original: current });
           // Recheck the path immediately before writing; concurrent external mutation can still race this check.
           await inspectPath(proposal.workspaceRoot, proposal.relativePath);
           const now = await lstat(target);
-          if (now.dev !== stat.dev || now.ino !== stat.ino) throw new Conflict('Target identity changed');
+          if (!now.isFile() || now.nlink !== 1 || now.dev !== stat.dev || now.ino !== stat.ino) throw new Conflict('Target identity changed');
+          const verification = Buffer.alloc(current.length + 1);
+          let verified = 0;
+          while (verified < verification.length) {
+            const { bytesRead } = await handle.read(verification, verified, verification.length - verified, verified);
+            if (!bytesRead) break;
+            verified += bytesRead;
+          }
+          if (verified !== current.length || !verification.subarray(0, verified).equals(current)) throw new Conflict('Original file changed while saving recovery');
           const bytes = Buffer.from(proposal.newContent, 'utf8');
           // Last cancellation boundary before the first write or truncate. In-flight I/O cannot be rolled back.
           checkCancellation(signal);
@@ -197,6 +225,7 @@ export class ChangeApprovalManager {
             offset += bytesWritten;
           }
           await handle.truncate(bytes.length);
+          await handle.sync();
         } finally { await handle.close(); }
       }
       proposal.status = 'approved';
@@ -206,9 +235,15 @@ export class ChangeApprovalManager {
         ? '写入失败，文件可能已留下部分修改；请检查实际文件状态。'
         : error instanceof Cancelled ? '审批已取消，未开始写入。'
         : error instanceof Conflict ? '审批冲突，目标文件已变化或不再安全。'
+        : error instanceof RecoveryError ? error.message
         : '审批失败，未开始写入。';
     }
-    return copy(proposal);
+    // Retain the original after any write/close failure, including uncertain outcomes.
+    // A cleanup failure must not turn a successfully applied change into a failure.
+    if (proposal.recoveryPath && (proposal.status === 'approved' || !mutationStarted)) {
+      try { await this.recovery!.remove(proposal.id); delete proposal.recoveryPath; } catch { /* Keep for explicit recovery/cleanup. */ }
+    }
+    return this.finish(proposal);
   }
 
   private pending(id: string): ChangeProposal {

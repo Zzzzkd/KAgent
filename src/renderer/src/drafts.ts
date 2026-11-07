@@ -11,8 +11,12 @@ export type DraftAction =
   | { type: 'task_result'; sessionId: string; requestId: string }
   | { type: 'failed'; sessionId: string; requestId: string }
   | { type: 'recover'; sessionId: string; index: number }
+  | { type: 'drop'; sessionId: string }
 
 export function updateDrafts(drafts: Drafts, action: DraftAction): Drafts {
+  if (action.type === 'drop') {
+    const next = { ...drafts }; delete next[action.sessionId]; return next
+  }
   const draft = getDraft(drafts, action.sessionId)
   let next: SessionDraft
   if (action.type === 'edit') next = { ...draft, text: action.text, revision: draft.revision + 1 }

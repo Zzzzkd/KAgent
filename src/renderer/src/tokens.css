@@ -1,0 +1,173 @@
+/* ==========================================================================
+   KAgent Design Tokens
+   --------------------------------------------------------------------------
+   Architecture: primitive -> semantic -> component (design-system skill)
+   Rule: component styles must never contain raw hex / px literals; always
+         reference a token. Theme switching happens in the semantic layer.
+
+   Direction: light neutral surface + ONE accent (blue). Amber / red / green
+   are semantic STATUS signals, not decorative accents.
+   Basis: Minimalism & Swiss Style principles + WCAG 2.1 AA (>= 4.5:1).
+   Note: this palette is a manually derived fallback. The ui-ux-pro-max color
+   database only returns dark "code dark + run green" palettes for developer
+   tools, which conflicts with the requested light neutral direction.
+   ========================================================================== */
+
+:root {
+  /* --- Layer 1: primitives (raw values; components never use these) ------- */
+  --p-white: #ffffff;
+  --p-gray-25: #fbfcfd;
+  --p-gray-50: #f7f8fa;
+  --p-gray-100: #f1f3f5;
+  --p-gray-200: #e6e9ed;
+  --p-gray-300: #d6dbe1;
+  --p-gray-400: #98a1ac;   /* borders / disabled only - not body text */
+  --p-gray-500: #6b7582;   /* placeholders / icons */
+  --p-gray-550: #5f6975;   /* lightest body text, >= 5:1 on all light bgs */
+  --p-gray-600: #545e6b;
+  --p-gray-700: #3e4752;
+  --p-gray-800: #262d36;
+  --p-gray-900: #171c23;
+
+  --p-blue-50: #eff5ff;
+  --p-blue-100: #dbe8fe;
+  --p-blue-500: #3b82f6;
+  --p-blue-600: #2563eb;   /* the single accent */
+  --p-blue-700: #1d4ed8;
+
+  --p-amber-50: #fffaeb;
+  --p-amber-100: #fef0c7;
+  --p-amber-500: #f79009;
+  --p-amber-600: #b54708;
+
+  --p-red-50: #fef3f2;
+  --p-red-100: #fecdca;
+  --p-red-500: #f04438;
+  --p-red-600: #b42318;
+
+  --p-green-50: #ecfdf3;
+  --p-green-100: #abefc6;
+  --p-green-500: #12b76a;
+  --p-green-600: #067647;
+
+  /* --- Layer 2: semantic (purpose aliases) -------------------------------- */
+  --bg-app: var(--p-white);
+  --bg-surface: var(--p-white);
+  --bg-subtle: var(--p-gray-50);
+  --bg-sidebar: var(--p-gray-50);
+  --bg-inset: var(--p-gray-100);
+  --bg-hover: var(--p-gray-100);
+  --bg-selected: var(--p-blue-50);
+  --bg-bubble: var(--p-gray-100);
+
+  --text-1: var(--p-gray-900);
+  --text-heading: var(--p-gray-800);
+  --text-2: var(--p-gray-600);
+  --text-3: var(--p-gray-550);
+  --text-placeholder: var(--p-gray-500);
+  --text-inverse: var(--p-white);
+
+  --border: var(--p-gray-200);
+  --border-strong: var(--p-gray-300);
+  --border-subtle: var(--p-gray-100);
+
+  --accent: var(--p-blue-600);
+  --accent-hover: var(--p-blue-700);
+  --accent-soft: var(--p-blue-50);
+  --accent-border: var(--p-blue-100);
+  --accent-text: var(--p-blue-700);
+  --focus-ring: rgba(37, 99, 235, 0.35);
+
+  --warn-bg: var(--p-amber-50);
+  --warn-border: var(--p-amber-500);
+  --warn-text: var(--p-amber-600);
+  --danger-bg: var(--p-red-50);
+  --danger-border: var(--p-red-500);
+  --danger-text: var(--p-red-600);
+  --success-bg: var(--p-green-50);
+  --success-border: var(--p-green-500);
+  --success-text: var(--p-green-600);
+
+  --overlay: rgba(23, 28, 35, 0.48);
+
+  /* --- Layer 3: component tokens ----------------------------------------- */
+  --btn-primary-bg: var(--accent);
+  --btn-primary-bg-hover: var(--accent-hover);
+  --btn-primary-fg: var(--text-inverse);
+  --btn-secondary-bg: var(--bg-surface);
+  --btn-secondary-fg: var(--text-2);
+  --btn-secondary-border: var(--border-strong);
+  --btn-height: 36px;
+  --btn-font: var(--fs-2);
+
+  --card-bg: var(--bg-surface);
+  --card-border: var(--border);
+  --card-radius: var(--radius-lg);
+
+  --approval-bg: var(--bg-surface);
+  --approval-border: var(--border-strong);
+  --approval-stripe: var(--warn-border);
+
+  --input-bg: var(--bg-surface);
+  --input-border: var(--border-strong);
+  --input-fg: var(--text-1);
+
+  /* Composer card (context strip + quiet model picker + round send button) */
+  --composer-radius: 20px;
+  --composer-context-height: 40px;
+  --composer-context-bg: var(--bg-subtle);
+  --composer-send-size: 30px;
+  --composer-send-bg: var(--text-heading);
+  --composer-send-bg-hover: var(--p-gray-900);
+  --composer-send-fg: var(--text-inverse);
+  --permission-fg: var(--warn-text);
+
+  --code-bg: var(--bg-inset);
+  --code-border: var(--border);
+  --code-fg: var(--text-heading);
+
+  --topbar-height: 56px;
+  --sidebar-width: 244px;
+  --content-width: 760px;
+  --composer-width: 820px;
+
+  /* --- Scales: type / space / radius / elevation / motion ----------------- */
+  /* Local system fonts only: the renderer CSP is default-src 'self', so
+     any @import of a web font would be blocked. */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system,
+    BlinkMacSystemFont, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
+    "Hiragino Sans GB", sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "SFMono-Regular",
+    "JetBrains Mono", monospace;
+
+  --fs-1: 12px;   /* meta / help / labels */
+  --fs-2: 13px;   /* controls */
+  --fs-3: 14px;   /* body */
+  --fs-4: 16px;   /* section title */
+  --fs-5: 20px;   /* page title */
+  --lh-body: 1.7;
+  --lh-tight: 1.4;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-sm: 0 1px 2px rgba(23, 28, 35, 0.06);
+  --shadow-md: 0 4px 16px rgba(23, 28, 35, 0.08);
+  --shadow-lg: 0 20px 60px rgba(23, 28, 35, 0.2);
+
+  --transition-fast: 140ms ease;
+  --transition: 180ms ease;
+}
+
+/* Dark mode hook (not enabled by default): because components only reference
+   semantic/component tokens, a future theme only needs to override the
+   semantic block above under [data-theme="dark"]. No component CSS changes. */

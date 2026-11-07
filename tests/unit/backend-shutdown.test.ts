@@ -6,17 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 let settingsDir: string;
 beforeEach(() => {
   settingsDir = mkdtempSync(join(tmpdir(), 'backend-shutdown-'));
-  state.approve.mockReset(); state.propose.mockClear(); state.stream.mockReset();
+  state.approve.mockReset(); state.propose.mockClear(); state.discard.mockClear(); state.stream.mockReset();
 });
 afterEach(() => { rmSync(settingsDir, { recursive: true, force: true }); });
 import type { AppEvent } from '../../src/shared/api';
 
-const state = vi.hoisted(() => ({ approve: vi.fn(), propose: vi.fn(async () => ({ id: 'approval', operation: 'modify' })), stream: vi.fn() }));
+const state = vi.hoisted(() => ({ approve: vi.fn(), discard: vi.fn(), propose: vi.fn(async () => ({ id: 'approval', operation: 'modify' })), stream: vi.fn() }));
 vi.mock('../../src/main/providers/deepseek', () => ({ DeepSeekProvider: class { stream() { return state.stream(); } } }));
 vi.mock('../../src/main/workspace/workspace', () => ({ Workspace: { bind: async () => ({ root: 'workspace' }) } }));
-vi.mock('../../src/main/permissions/change-approval', () => ({ ChangeApprovalManager: class {
+vi.mock('../../src/main/permissions/change-approval', () => ({ MAX_MODEL_CHANGE_BYTES: 8192, ChangeApprovalManager: class {
   propose = state.propose;
   approve = state.approve;
+  discard = state.discard;
   reject = () => ({ id: 'approval', status: 'rejected' });
   cancel = () => ({ id: 'approval', status: 'cancelled' });
 } }));
@@ -39,6 +40,40 @@ function setup() {
 }
 
 describe('backend shutdown', () => {
+  it('releases a late proposal after task cancellation without reopening approval', async () => {
+    const { backend, store } = setup();
+    let finish!: (value: any) => void;
+    state.propose.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    state.stream.mockReturnValue((async function* () {
+      yield { type: 'tool_call', id: 'change', name: 'propose_file_change', arguments: JSON.stringify({ path: 'x', operation: 'modify', content: 'new', description: 'test' }) };
+      yield { type: 'finish', reason: 'tool_calls' };
+    })());
+    const events: AppEvent[] = [];
+    const task = backend.sendMessage('session', 'hello', '00000000-0000-4000-8000-000000000001', event => events.push(event));
+    await vi.waitFor(() => expect(state.propose).toHaveBeenCalled());
+    await backend.stopTask('session'); await task;
+    finish({ id: 'late-proposal', operation: 'modify' });
+    await vi.waitFor(() => expect(state.discard).toHaveBeenCalledWith('late-proposal'));
+    expect(store.addApproval).not.toHaveBeenCalled();
+    expect(events.some(event => event.type === 'approval')).toBe(false);
+    await backend.close();
+  });
+  it('rejects model proposals over the UTF-8 byte ceiling before approval', async () => {
+    const { backend, store } = setup();
+    let streams = 0;
+    state.stream.mockImplementation(() => (async function* () {
+      if (streams++ === 0) {
+        yield { type: 'tool_call', id: 'change', name: 'propose_file_change', arguments: JSON.stringify({ path: 'x', operation: 'modify', content: '中'.repeat(2800), description: 'test' }) };
+        yield { type: 'finish', reason: 'tool_calls' };
+      } else { yield { type: 'finish', reason: 'stop' }; }
+    })());
+    const events: AppEvent[] = [];
+    await backend.sendMessage('session', 'hello', '00000000-0000-4000-8000-000000000001', event => events.push(event));
+    expect(state.propose).not.toHaveBeenCalled();
+    expect(store.addApproval).not.toHaveBeenCalled();
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_result', result: { ok: false, error: { code: 'invalid_arguments', message: expect.any(String) } } }));
+    await backend.close();
+  });
   it('keeps old task events correlated when a new request is rejected and cancellation is separate', async () => {
     const { backend } = setup();
     const oldId = '00000000-0000-4000-8000-000000000001';

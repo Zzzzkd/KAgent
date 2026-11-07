@@ -70,22 +70,32 @@ describe('audit IPC', () => {
     } finally { dispose(); }
     expect(ipc.handlers.has('kagent:listAudit')).toBe(false);
   });
-  it('accepts only the workspace and chat modes when creating a session', async () => {
+  it('creates a session with no arguments and accepts only a session id for workspace binding', async () => {
     const frame = { url: 'file:///app/index.html' };
     const contents = { mainFrame: frame };
     const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
-    const createSession = vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000001' });
-    const dispose = registerIpc(window, frame.url, { createSession } as unknown as AppService);
+    const id = '00000000-0000-4000-8000-000000000001';
+    const createSession = vi.fn().mockResolvedValue({ id });
+    const setSessionWorkspace = vi.fn().mockResolvedValue({ id });
+    const dispose = registerIpc(window, frame.url, { createSession, setSessionWorkspace } as unknown as AppService);
     try {
-      const invoke = ipc.handlers.get('kagent:createSession')!;
+      const createInvoke = ipc.handlers.get('kagent:createSession')!;
+      const bindInvoke = ipc.handlers.get('kagent:setSessionWorkspace')!;
       const event = { sender: contents, senderFrame: frame };
-      await invoke(event, 'chat');
-      await invoke(event, 'workspace');
-      expect(createSession.mock.calls.map(([mode]) => mode)).toEqual(['chat', 'workspace']);
-      for (const bad of [undefined, 'file:///etc', 'C:\\work', { mode: 'chat' }, 1]) {
-        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      // Renderer cannot choose a mode or supply a workspace path at creation.
+      await createInvoke(event, undefined);
+      for (const bad of ['chat', 'workspace', 'C:\\work', 'file:///etc', { mode: 'chat' }, 1]) {
+        await expect(createInvoke(event, bad)).rejects.toThrow('操作失败');
       }
-      expect(createSession).toHaveBeenCalledTimes(2);
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(createSession).toHaveBeenCalledWith();
+      // Only a uuid crosses the boundary; the window and dialog stay in the main process.
+      await bindInvoke(event, id);
+      expect(setSessionWorkspace).toHaveBeenCalledWith(id, window);
+      for (const bad of ['bad', { sessionId: id }, undefined, 1]) {
+        await expect(bindInvoke(event, bad)).rejects.toThrow('操作失败');
+      }
+      expect(setSessionWorkspace).toHaveBeenCalledTimes(1);
     } finally { dispose(); }
   });
 });

@@ -1,5 +1,6 @@
 import React from 'react'
 import type { AppEvent } from '../../shared/api'
+import { toneClass, toolTone } from './status-tone'
 
 type ToolStatus = 'running' | 'awaiting_approval' | 'completed' | 'completed_output_omitted' | 'failed' | 'unknown'
 export interface ToolActivity { id: string; name: string; status: ToolStatus; detail?: string }
@@ -61,7 +62,7 @@ export function updateToolActivities(current: ToolActivities, event: AppEvent): 
 export function ToolActivityList({ items }: { items: ToolActivity[] }): React.JSX.Element | null {
   if (!items.length) return null
   const labels: Record<ToolStatus, string> = { running: '运行中', awaiting_approval: '等待审批', completed: '完成', completed_output_omitted: '已执行，结果未发送模型（上下文超限）', failed: '失败', unknown: '结果未确认' }
-  return <section aria-label="工具调用过程"><p className="message-label">工具调用过程（本次打开期间）</p>{items.map((item, index) => <div key={index} className={`activity-result${item.status === 'failed' ? ' activity-failed' : ''}${item.status === 'running' || item.status === 'awaiting_approval' || item.status === 'unknown' ? ' activity-pending' : ''}`}>工具 <bdi>{visibleControls(item.name)}</bdi>：{labels[item.status]}{item.detail && <ActivityDetail detail={item.detail} />}</div>)}</section>
+  return <section aria-label="工具调用过程"><p className="message-label">工具调用</p>{items.map((item, index) => <div key={index} className={`activity-result ${toneClass(toolTone(item.status))}`}>工具 <bdi>{visibleControls(item.name)}</bdi>：{labels[item.status]}{item.detail && <ActivityDetail detail={item.detail} />}</div>)}</section>
 }
 
 function ActivityDetail({ detail }: { detail: string }): React.JSX.Element {

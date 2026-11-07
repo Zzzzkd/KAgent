@@ -2,7 +2,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { textDiff } from '../../src/renderer/src/text-diff'
-import { ApprovalDiff, ApprovalIdentity, visibleJson } from '../../src/renderer/src/approval-diff'
+import { ApprovalDiff, ApprovalIdentity, originalChunkCount, ORIGINAL_CHUNK, visibleJson } from '../../src/renderer/src/approval-diff'
 
 function checkRoundTrip(before: string, after: string): void {
   const { lines } = textDiff(before, after)
@@ -33,13 +33,25 @@ describe('approval text diff', () => {
   it('prioritizes changes after 500 unchanged lines and marks omissions', () => {
     const prefix = Array.from({ length: 700 }, (_, i) => `same${i}\n`).join('')
     const html = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'modify', relativePath: 'x', description: '', diff: { before: prefix + 'removed\n', after: prefix + 'added\n' } }} />)
-    const preview = html.slice(0, html.indexOf('<details>'))
+    const preview = html.slice(0, html.indexOf('data-original-toggle'))
     expect(preview).toContain('diff-delete')
     expect(preview).toContain('removed\\n')
     expect(preview).toContain('diff-add')
     expect(preview).toContain('added\\n')
     expect(preview).toContain('省略')
-    expect(html.includes(visibleJson(prefix + 'added\n').replace(/"/g, '&quot;'))).toBe(true)
+    // P0-4: a closed review neither mounts nor computes the escaped full text.
+    expect(html).toContain('data-original-toggle')
+    expect(html).not.toContain('class="diff-original"')
+    expect(html.includes(visibleJson(prefix + 'added\n').replace(/"/g, '&quot;'))).toBe(false)
+  })
+  it('keeps full originals available in bounded, on-demand segments', () => {
+    expect(originalChunkCount(0, 0)).toBe(1)
+    expect(originalChunkCount(900_000, 10)).toBe(Math.ceil(900_000 / ORIGINAL_CHUNK))
+    const big = '\u00ad'.repeat(450_000)
+    const html = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'modify', relativePath: 'x', description: '', diff: { before: big, after: 'short' } }} />)
+    expect(html).toContain(`共 ${originalChunkCount(big.length, 6)} 段`)
+    expect(html).not.toContain(visibleJson(big).slice(0, 200))
+    expect(html).not.toContain('class="diff-original"')
   })
   it('identifies added, removed and unchanged lines', () => {
     expect(textDiff('same\nold\nend\n', 'same\nnew\nend\n').lines).toEqual([
@@ -65,7 +77,7 @@ describe('approval text diff', () => {
     expect(html).toContain('整段文本预览')
     expect(html).toContain('预览截断')
     expect(html.match(/class="diff-line diff-/g)).toHaveLength(1)
-    expect(html.includes(visibleJson(after).replace(/"/g, '&quot;'))).toBe(true)
+    expect(html.includes(visibleJson(after).replace(/"/g, '&quot;'))).toBe(false)
     expect(JSON.parse(visibleJson(after))).toBe(after)
   })
   it('limits preview rows while keeping complete original text', () => {
@@ -73,7 +85,8 @@ describe('approval text diff', () => {
     const html = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'modify', relativePath: 'x', description: '', diff: { before: '', after } }} />)
     expect(html.match(/class="diff-line diff-/g)).toHaveLength(500)
     expect(html).toContain('省略 500 项')
-    expect(html.includes(visibleJson(after).replace(/"/g, '&quot;'))).toBe(true)
+    expect(html.includes(visibleJson(after).replace(/"/g, '&quot;'))).toBe(false)
+    expect(html).toContain('按需加载')
   })
   it('renders operation, distinct additions and deletions, and full escaped originals', () => {
     const html = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'modify', relativePath: 'x', description: '', diff: { before: 'old\r\n', after: 'new\n' } }} />)
@@ -85,7 +98,8 @@ describe('approval text diff', () => {
     expect(html).toContain('核对完整原文')
     const created = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'create', relativePath: 'x', description: '', diff: { before: null, after: '' } }} />)
     expect(created).toContain('新建（create）')
-    expect(created).toContain('新文件，无原内容')
+    expect(created).toContain('核对完整原文（共 1 段，按需加载）')
+    expect(created).not.toContain('新文件，无原内容')
     const controls = renderToStaticMarkup(<ApprovalDiff proposal={{ operation: 'create', relativePath: 'x', description: '', diff: { before: null, after: 'a\u202eb\u200b\u061c' } }} />)
     expect(controls).toContain('a\\u202eb\\u200b\\u061c')
   })

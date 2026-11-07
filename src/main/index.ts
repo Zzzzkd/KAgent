@@ -5,6 +5,7 @@ import { SqliteStore } from './storage/sqlite';
 import { SecretStore } from './security/secret-store';
 import { DesktopBackend } from './app/backend';
 import { ApplicationService } from './app/service';
+import { ModelConfigStore, ModelRegistry, ProfileSecrets } from './app/model-config';
 import { publishEvent, registerIpc } from './ipc/register';
 
 const openShutdowns = new Set<() => Promise<void>>();
@@ -21,6 +22,10 @@ function createWindow(): void {
   let shutdownWindow: (() => Promise<void>) | undefined;
   try {
     window = new BrowserWindow({
+      // minWidth/minHeight are load-bearing, not cosmetic: 800x600 is the smallest
+      // size the renderer is verified at (sidebar 200 + composer 600, settings
+      // dialog 90vh). The <=900px CSS breakpoint and `verify-p1-layout.cjs` both
+      // assume this floor — lowering it needs a new layout pass, not just a number.
       width: 1100, height: 760, minWidth: 800, minHeight: 600, show: false,
       webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
@@ -29,10 +34,23 @@ function createWindow(): void {
     window.webContents.on('will-navigate', event => event.preventDefault());
     const dev = process.env.ELECTRON_RENDERER_URL;
     const url = dev ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
-    const secrets = new SecretStore(safeStorage, join(app.getPath('userData'), 'secret.bin'));
-    store = new SqliteStore(join(app.getPath('userData'), 'kagent.sqlite'));
+    const userData = app.getPath('userData');
+    const legacySettingsPath = join(userData, 'settings.json');
+    const legacySecretPath = join(userData, 'secret.bin');
+    const secrets = new SecretStore(safeStorage, legacySecretPath);
+    store = new SqliteStore(join(userData, 'kagent.sqlite'));
     // The single-instance lock is held; stale audit entries cannot be resumed.
     store.recoverInterruptedAudit();
+    // Multiple named model profiles. Legacy settings.json + secret.bin are imported
+    // as the first profile on first launch; no key is ever decrypted or rewritten.
+    const models = new ModelConfigStore(join(userData, 'model-profiles.json'), legacySettingsPath);
+    const modelSecrets = new ProfileSecrets(safeStorage, userData, legacySecretPath);
+    const registry = new ModelRegistry(
+      models,
+      modelSecrets,
+      sessionId => store?.getSession(sessionId)?.modelProfileId ?? null,
+      profileId => { try { backend?.clearModelProfile(profileId); } catch { /* A stale binding fails closed at resolve time. */ } },
+    );
     let rendererReady = false;
     let deliveryWarningShown = false;
     const pendingAudit = new Set<string>();
@@ -44,7 +62,7 @@ function createWindow(): void {
       deliveryWarningShown = false;
       return { sessionIds: [...pendingAudit], all: allAuditInvalid };
     };
-    backend = new DesktopBackend(store, secrets, join(app.getPath('userData'), 'settings.json'), ({ sessionId, writeFailed, auditFailed }) => {
+    backend = new DesktopBackend(store, secrets, legacySettingsPath, ({ sessionId, writeFailed, auditFailed }) => {
       if (!allAuditInvalid) {
         pendingAudit.add(sessionId);
         if (pendingAudit.size > 1024) { pendingAudit.clear(); allAuditInvalid = true; }
@@ -61,7 +79,7 @@ function createWindow(): void {
         : auditFailed ? '任务审计记录未能完整保存；请检查实际文件状态，不要仅依赖审计记录。' : '';
       const deliveryDetail = deliveryFailed ? '界面审计状态可能未更新，请刷新界面以重新加载审计记录；必要时核对实际文件状态。' : '';
       if (detail || deliveryDetail) dialog.showErrorBox('任务状态提醒', [detail, deliveryDetail].filter(Boolean).join('\n'));
-    });
+    }, sessionId => registry.resolveForSession(sessionId));
     // The first main-frame navigation is the initial load; subsequent document
     // navigations and renderer crashes invalidate any pending renderer approvals.
     let initialNavigation = true;
@@ -72,7 +90,7 @@ function createWindow(): void {
       backend?.cancelAll();
     });
     currentWindow.webContents.on('render-process-gone', () => { initialNavigation = false; rendererReady = false; backend?.cancelAll(); });
-    const service = new ApplicationService(backend, secrets, event => publishEvent(currentWindow, event));
+    const service = new ApplicationService(backend, secrets, event => publishEvent(currentWindow, event), registry);
     unregister = registerIpc(window, url, service, takeAuditInvalidations);
     let shutdown: Promise<void> | undefined;
     const shutdownOwnedWindow = () => {

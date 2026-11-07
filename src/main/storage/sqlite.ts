@@ -6,6 +6,7 @@ export interface Session {
   id: string;
   title: string;
   workspacePath: string;
+  modelProfileId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -16,7 +17,8 @@ export interface Message {
   content: string;
   createdAt: string;
 }
-export interface CreateSessionInput { title: string; workspacePath: string }
+/** modelProfileId is captured at creation so later default changes cannot retarget a session. */
+export interface CreateSessionInput { title: string; workspacePath: string; modelProfileId?: string | null }
 export interface AddMessageInput { sessionId: string; role: MessageRole; content: string }
 
 export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'unknown';
@@ -26,18 +28,20 @@ export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancell
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const auditNames = new Set(['list_files', 'read_file', 'search_files', 'propose_file_change', 'unknown']);
 const toolStatuses = new Set(['started', 'succeeded', 'failed', 'cancelled']);
 const approvalStatuses = new Set(['pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const roles = new Set<string>(['user', 'assistant', 'tool', 'system']);
 
-function validateInput(input: unknown, keys: string[], allowEmpty: string[] = []): asserts input is Record<string, string> {
+function validateInput(input: unknown, keys: string[], allowEmpty: string[] = [], optional: string[] = []): asserts input is Record<string, string> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Invalid input');
   const record = input as Record<string, unknown>;
   if (Object.keys(record).some((key) => !keys.includes(key))) throw new TypeError('Unexpected input field');
   for (const key of keys) {
+    // An optional field may be absent or null; if present it is validated as usual.
+    if (optional.includes(key) && (record[key] === undefined || record[key] === null)) continue;
     if (typeof record[key] !== 'string' || (!allowEmpty.includes(key) && !(record[key] as string).trim())) {
       throw new TypeError(`Invalid ${key}`);
     }
@@ -123,6 +127,15 @@ export class SqliteStore {
           PRAGMA user_version = 3;
         `);
       }
+      if (version < 4) {
+        // Idempotent: a database whose user_version was rolled back still has this
+        // column, and replaying migrations must not fail with a duplicate column.
+        const columns = this.db.pragma('table_info(sessions)') as { name: string }[];
+        if (!columns.some(column => column.name === 'model_profile_id')) {
+          this.db.exec('ALTER TABLE sessions ADD COLUMN model_profile_id TEXT;');
+        }
+        this.db.exec('PRAGMA user_version = 4;');
+      }
     })();
   }
 
@@ -138,22 +151,47 @@ export class SqliteStore {
 
   createSession(input: CreateSessionInput): Session {
     // An empty workspacePath marks a chat-only session: no root, no file tools.
-    validateInput(input, ['title', 'workspacePath'], ['workspacePath']);
+    validateInput(input, ['title', 'workspacePath', 'modelProfileId'], ['workspacePath'], ['modelProfileId']);
+    const modelProfileId = input.modelProfileId ?? null;
+    if (modelProfileId !== null && !uuid.test(modelProfileId)) throw new TypeError('Invalid modelProfileId');
     const now = new Date().toISOString();
-    const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, createdAt: now, updatedAt: now };
-    this.db.prepare('INSERT INTO sessions (id, title, workspace_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-      .run(session.id, session.title, session.workspacePath, session.createdAt, session.updatedAt);
+    const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, modelProfileId, createdAt: now, updatedAt: now };
+    this.db.prepare('INSERT INTO sessions (id, title, workspace_path, model_profile_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(session.id, session.title, session.workspacePath, session.modelProfileId, session.createdAt, session.updatedAt);
     return session;
   }
 
   getSession(id: string): Session | undefined {
-    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, created_at AS createdAt,
-      updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
+    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
+      created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
   }
 
   listSessions(): Session[] {
-    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, created_at AS createdAt,
-      updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
+    return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
+      created_at AS createdAt, updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
+  }
+
+  /** Bind the model used by one session. Null means follow the current default. */
+  setSessionModelProfile(id: string, profileId: string | null): boolean {
+    if (profileId !== null && (typeof profileId !== 'string' || !uuid.test(profileId))) throw new TypeError('Invalid profileId');
+    return this.db.prepare('UPDATE sessions SET model_profile_id = ? WHERE id = ?').run(profileId, id).changes > 0;
+  }
+
+  /** Removing a profile detaches its sessions instead of silently retargeting them. */
+  clearModelProfile(profileId: string): void {
+    if (!uuid.test(profileId)) throw new TypeError('Invalid profileId');
+    this.db.prepare('UPDATE sessions SET model_profile_id = NULL WHERE model_profile_id = ?').run(profileId);
+  }
+
+  /** One-way bind: an unbound session with no audit history may acquire a root exactly once.
+   * Atomic so a concurrent task or tool call cannot win between the check and the write. */
+  bindWorkspace(id: string, root: string): boolean {
+    if (!uuid.test(id) || typeof root !== 'string' || !root.trim()) throw new TypeError('Invalid workspace bind');
+    return this.db.prepare(`UPDATE sessions SET workspace_path = ?, updated_at = ?
+      WHERE id = ? AND workspace_path = ''
+        AND NOT EXISTS (SELECT 1 FROM tool_calls WHERE session_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM approvals WHERE session_id = ?)`)
+      .run(root, new Date().toISOString(), id, id, id).changes > 0;
   }
 
   deleteSession(id: string): boolean {

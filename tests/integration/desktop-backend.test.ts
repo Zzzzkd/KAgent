@@ -120,6 +120,21 @@ describe('DesktopBackend integration', () => {
     expect(chatEvents.filter(e => e.type === 'task_result').map(e => e.status)).toEqual(['completed']);
   });
 
+  it('gains file tools after a one-time workspace bind and refuses a second bind', async () => {
+    const chat = await backend.createSession('');
+    const bound = await backend.bindSessionWorkspace(chat.id, workspace);
+    expect(bound.mode).toBe('workspace');
+    expect(bound.workspace).toBe(workspace);
+    const requests = scripted([{ type: 'text', text: 'answer' }, finish('stop')]);
+    await backend.sendMessage(chat.id, 'hello', '00000000-0000-4000-8000-0000000000aa', () => {});
+    // The same session now registers file tools and receives the workspace system prompt.
+    expect(JSON.stringify(requests[0].tools)).toContain('read_file');
+    expect(String((requests[0].messages[0] as { content?: string }).content)).toContain('工作区助手');
+    expect((await backend.listMessages(chat.id)).map(m => m.content)).toEqual(['hello', 'answer']);
+    // One-way: changing the root after any activity would make audit records ambiguous.
+    await expect(backend.bindSessionWorkspace(chat.id, join(root, 'other'))).rejects.toThrow('已绑定工作区或已有操作记录');
+  });
+
   it('saves user and assistant messages in SQLite and supplies history on the next turn', async () => {
     const requests = scripted([{ type: 'text', text: 'first answer' }, finish('stop')], [{ type: 'text', text: 'second answer' }, finish('stop')]);
     await send('first question');

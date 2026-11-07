@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, unlinkSync, lstatSync, linkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { z } from 'zod';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { SqliteStore, type AuditToolName, type AuditApprovalStatus } from '../storage/sqlite';
@@ -8,10 +9,12 @@ import { DeepSeekProvider } from '../providers/deepseek';
 import { CONTEXT_LIMIT_ERROR, exceedsContextBudget, runAgent, type AgentTool } from '../agent/loop';
 import { Workspace } from '../workspace/workspace';
 import { LIMITS, listFiles, readFileChunk, searchFiles } from '../tools/read-only';
-import { ChangeApprovalManager } from '../permissions/change-approval';
+import { ChangeApprovalManager, MAX_MODEL_CHANGE_BYTES } from '../permissions/change-approval';
+import { FileRecoveryStore, RECOVERY_DIRECTORY } from '../permissions/file-recovery';
 import { SafeAppError } from '../ipc/register';
 import type { AppEvent, AuditSummary, Session } from '../../shared/api';
 import type { ApplicationBackend } from './service';
+import type { ResolvedModel } from './model-config';
 
 export class DesktopBackend implements ApplicationBackend {
   private settings: Record<string, string> = {};
@@ -26,8 +29,9 @@ export class DesktopBackend implements ApplicationBackend {
   get hasShutdownAuditFailure(): boolean { return this.shutdownAuditFailed; }
   get hasShutdownWriteFailure(): boolean { return this.shutdownWriteFailed; }
   private readonly approvals = new Map<string, { sessionId: string; resolve: (approved: boolean) => void }>();
-  private readonly changes = new ChangeApprovalManager();
-  constructor(private readonly store: SqliteStore, private readonly secrets: SecretStore, private readonly settingsPath: string, private readonly onDetachedSettled: (result: { sessionId: string; writeFailed: boolean; auditFailed: boolean }) => void = () => {}) {
+  private readonly changes: ChangeApprovalManager;
+  constructor(private readonly store: SqliteStore, private readonly secrets: SecretStore, private readonly settingsPath: string, private readonly onDetachedSettled: (result: { sessionId: string; writeFailed: boolean; auditFailed: boolean }) => void = () => {}, private readonly modelResolver?: (sessionId: string) => ResolvedModel) {
+    this.changes = new ChangeApprovalManager(new FileRecoveryStore(path.join(path.dirname(settingsPath), RECOVERY_DIRECTORY)));
     let bytes: Buffer;
     try { bytes = readFileSync(settingsPath); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
@@ -80,16 +84,35 @@ export class DesktopBackend implements ApplicationBackend {
       if (!renamed) { try { unlinkSync(tmp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } }
     }
   }
-  private session(s: { id: string; title: string; workspacePath: string; createdAt: string; updatedAt: string }): Session {
+  private session(s: { id: string; title: string; workspacePath: string; modelProfileId: string | null; createdAt: string; updatedAt: string }): Session {
     // The empty workspacePath is the single source of truth for chat-only sessions.
-    return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt };
+    return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt, modelProfileId: s.modelProfileId ?? null };
   }
   async listSessions(): Promise<Session[]> { this.ensureOpen(); return this.store.listSessions().map(s => this.session(s)); }
-  async createSession(workspace: string): Promise<Session> {
+  async createSession(workspace: string, modelProfileId: string | null = null): Promise<Session> {
     this.ensureOpen();
     const chatOnly = workspace === '';
-    return this.session(this.store.createSession({ title: chatOnly ? '纯聊天会话' : '新会话', workspacePath: chatOnly ? '' : workspace }));
+    // Snapshot the default at creation: changing the default later must not retarget existing sessions.
+    return this.session(this.store.createSession({ title: chatOnly ? '纯聊天会话' : '新会话', workspacePath: chatOnly ? '' : workspace, modelProfileId }));
   }
+  async setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session> {
+    this.ensureOpen();
+    if (!this.store.setSessionModelProfile(sessionId, profileId)) throw new SafeAppError('会话不存在。');
+    const updated = this.store.getSession(sessionId);
+    if (!updated) throw new SafeAppError('会话不存在。');
+    return this.session(updated);
+  }
+  /** Attaches a root exactly once. Refuse while a task is running so an in-flight turn
+   * cannot gain file tools mid-stream; refuse once any audit record exists. */
+  async bindSessionWorkspace(sessionId: string, root: string): Promise<Session> {
+    this.ensureOpen();
+    if (this.tasks.has(sessionId)) throw new SafeAppError('请先停止任务。');
+    if (!this.store.bindWorkspace(sessionId, root)) throw new SafeAppError('该会话已绑定工作区或已有操作记录，请新建会话后再试。');
+    const updated = this.store.getSession(sessionId);
+    if (!updated) throw new SafeAppError('会话不存在。');
+    return this.session(updated);
+  }
+  clearModelProfile(profileId: string): void { this.store.clearModelProfile(profileId); }
   async listMessages(sessionId: string) { this.ensureOpen(); if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。'); return this.store.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> {
     this.ensureOpen();
@@ -108,12 +131,25 @@ export class DesktopBackend implements ApplicationBackend {
     if (this.tasks.has(sessionId)) throw new SafeAppError('该会话已有任务运行。');
     const session = this.store.getSession(sessionId);
     if (!session) throw new SafeAppError('会话不存在。');
-    this.requireConfiguredTarget();
-    const key = this.secrets.get();
-    if (!key) throw new SafeAppError('请先设置模型密钥。');
-    // Capture the credential and its target before any asynchronous suspension.
-    const model = this.settings.model ?? 'deepseek-chat';
-    const baseURL = this.settings.baseURL ?? 'https://api.deepseek.com';
+    let model: string;
+    let baseURL: string;
+    let key: string | undefined;
+    if (this.modelResolver) {
+      // The registry validates the session's target and reads that profile's key.
+      // Never fall back to the legacy single-config credential: a stale or deleted
+      // binding must fail closed instead of sending the task somewhere unexpected.
+      const resolved = this.modelResolver(sessionId);
+      model = resolved.model;
+      baseURL = resolved.baseURL;
+      key = resolved.apiKey;
+    } else {
+      this.requireConfiguredTarget();
+      key = this.secrets.get();
+      if (!key) throw new SafeAppError('请先设置模型密钥。');
+      // Capture the credential and its target before any asynchronous suspension.
+      model = this.settings.model ?? 'deepseek-flash';
+      baseURL = this.settings.baseURL ?? 'https://api.deepseek.com';
+    }
     const controller = new AbortController();
     const task = { controller, detached: false };
     this.tasks.set(sessionId, task);
@@ -144,6 +180,7 @@ export class DesktopBackend implements ApplicationBackend {
     // A chat-only session has no root: never bind a workspace and never register tools.
     // Declared outside try so the error path can describe it without re-reading state.
     const chatOnly = session.workspacePath === '';
+    const ownedProposals = new Set<string>();
     try {
       // Binding is read-only; cancellation may stop waiting without allowing its late
       // resolution to continue this task or access the database.
@@ -170,14 +207,14 @@ export class DesktopBackend implements ApplicationBackend {
         makeTool('read_file', 'Read a UTF-8 workspace file chunk. Offsets and limits count zero-based Unicode code points, including a BOM. The result contains content, offset, nextOffset, truncated and version (lowercase SHA-256). For subsequent pages use nextOffset and expectedVersion from the previous result; a changed file causes a version mismatch. Chunk size remains subject to the overall context budget; use smaller limits when needed. The whole file is read first and remains subject to the file size limit.', z.object({ path: pathSchema.min(1), offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), limit: z.number().int().min(1).max(8192).optional(), expectedVersion: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict(), { type: 'object', properties: { path: { type: 'string', minLength: 1, maxLength: 1024 }, offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Zero-based Unicode code point offset, including BOM; default 0.' }, limit: { type: 'integer', minimum: 1, maximum: 8192, description: 'Maximum code points; default 4096. Overall context budget still applies.' }, expectedVersion: { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Version from a previous chunk, to detect file changes.' } }, required: ['path'], additionalProperties: false }, async (a, signal) => readFileChunk(workspace, a.path, { offset: a.offset, limit: a.limit, expectedVersion: a.expectedVersion, signal, deadline: Date.now() + 10_000 })),
         makeTool('search_files', 'Search workspace names or text', z.object({ query: z.string().min(1).max(256), mode: z.enum(['name', 'text']), directory: pathSchema.optional(), limit: resultLimitSchema }).strict(), { type: 'object', properties: { query: { type: 'string' }, mode: { type: 'string', enum: ['name', 'text'] }, directory: { type: 'string' }, limit: resultLimitParameter }, required: ['query', 'mode'], additionalProperties: false }, async (a, signal) => searchFiles(workspace, { ...a, signal })),
       ] : [];
-      const change = makeTool('propose_file_change', 'Propose a change for user approval', z.object({ path: pathSchema.min(1), operation: z.enum(['create', 'modify']), content: z.string().max(1_048_576), description: z.string().max(2000) }).strict(), { type: 'object', properties: { path: { type: 'string' }, operation: { type: 'string', enum: ['create', 'modify'] }, content: { type: 'string' }, description: { type: 'string' } }, required: ['path', 'operation', 'content', 'description'], additionalProperties: false }, async () => { throw new Error('Approval required'); });
+      const change = makeTool('propose_file_change', 'Propose a complete UTF-8 file for user approval. Content is limited to 8192 UTF-8 bytes, and the serialized call plus history/results must fit the 48000-byte overall context budget. Large-file editing is unavailable; narrow the task instead.', z.object({ path: pathSchema.min(1), operation: z.enum(['create', 'modify']), content: z.string().max(MAX_MODEL_CHANGE_BYTES).refine(value => Buffer.byteLength(value, 'utf8') <= MAX_MODEL_CHANGE_BYTES), description: z.string().max(2000) }).strict(), { type: 'object', properties: { path: { type: 'string', maxLength: 1024 }, operation: { type: 'string', enum: ['create', 'modify'] }, content: { type: 'string', maxLength: MAX_MODEL_CHANGE_BYTES, description: 'Complete new file, at most 8192 UTF-8 bytes; overall context budget also applies.' }, description: { type: 'string', maxLength: 2000 } }, required: ['path', 'operation', 'content', 'description'], additionalProperties: false }, async () => { throw new Error('Approval required'); });
       if (workspace) { change.requiresApproval = true; tools.push(change); }
       if (exceedsContextBudget(messages, tools.map(t => t.definition))) {
         emit({ type: 'task_result', sessionId, status: 'failed', error: CONTEXT_LIMIT_ERROR });
         return;
       }
-      this.store.addMessage({ sessionId, role: 'user', content });
-      emit({ type: 'message_saved', sessionId });
+      const savedMessage = this.store.addMessage({ sessionId, role: 'user', content });
+      emit({ type: 'message_saved', sessionId, messageId: savedMessage?.id });
       const provider = new DeepSeekProvider({ apiKey: key, model, baseURL });
       const result = await runAgent({ provider, messages, tools, signal: controller.signal, onEvent: event => {
         if (event.type === 'tool_start') {
@@ -209,7 +246,11 @@ export class DesktopBackend implements ApplicationBackend {
           signal.addEventListener('abort', abort, { once: true });
           if (signal.aborted) { abort(); return; }
           this.changes.propose({ workspaceRoot: workspace.root, relativePath: args.path, operation: args.operation, newContent: args.content, description: args.description }, signal)
-            .then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
+            .then(value => {
+              cleanup();
+              if (signal.aborted) { this.changes.discard(value.id); resolve(undefined); }
+              else { ownedProposals.add(value.id); resolve(value); }
+            }, error => { cleanup(); reject(error); });
         });
         if (!proposal || signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'Cancelled.' } };
         if (!approvalCallId) throw new Error('Missing tool audit record');
@@ -284,6 +325,7 @@ export class DesktopBackend implements ApplicationBackend {
         : approvalAuditFailed ? auditError
         : { code: 'task_failed', message: chatOnly ? '任务失败，请检查模型设置或重试。' : '任务失败，请检查工作区及设置；已执行的操作请以审批结果和实际文件为准。' } });
     } finally {
+      for (const id of ownedProposals) this.changes.discard(id);
       if (this.closing && !task.detached) {
         if (approvalAuditFailed) this.shutdownAuditFailed = true;
         if (writeFailed) this.shutdownWriteFailed = true;

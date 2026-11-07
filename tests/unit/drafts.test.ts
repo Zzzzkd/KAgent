@@ -7,6 +7,15 @@ function send(drafts: Drafts, sessionId: string, requestId: string): Drafts {
 }
 
 describe('per-session draft recovery', () => {
+  it('drops deleted session content and ignores its late task result', () => {
+    let drafts = updateDrafts({}, { type: 'edit', sessionId: 'a', text: 'private' });
+    drafts = send(drafts, 'a', 'r1');
+    drafts = updateDrafts(drafts, { type: 'edit', sessionId: 'b', text: 'keep' });
+    drafts = updateDrafts(drafts, { type: 'drop', sessionId: 'a' });
+    drafts = updateDrafts(drafts, { type: 'task_result', sessionId: 'a', requestId: 'r1' });
+    expect(drafts.a).toBeUndefined();
+    expect(drafts.b.text).toBe('keep');
+  })
   it('restores an unsaved original once on rejection or task result', () => {
     let drafts: Drafts = updateDrafts({}, { type: 'edit', sessionId: 'a', text: '  你好\n ' })
     drafts = send(drafts, 'a', 'r1')

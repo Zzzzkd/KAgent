@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ChangeApprovalManager, type ChangeRequest } from '../../../src/main/permissions/change-approval';
+import { FileRecoveryStore } from '../../../src/main/permissions/file-recovery';
 
 const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
@@ -11,7 +12,7 @@ async function fixture() {
   dirs.push(root);
   const file = path.join(root, 'file.txt');
   await writeFile(file, 'before\n');
-  const manager = new ChangeApprovalManager();
+  const manager = new ChangeApprovalManager(new FileRecoveryStore(path.join(root, '.kagent-recovery')));
   const request: ChangeRequest = { workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'after\n', description: 'test' };
   return { root, file, manager, request };
 }
@@ -30,7 +31,7 @@ describe('change approval', () => {
     const { manager, request, file } = await fixture();
     const proposal = await manager.propose(request);
     expect(manager.cancel(proposal.id).status).toBe('cancelled');
-    expect(manager.get(proposal.id)?.status).toBe('cancelled');
+    expect(manager.get(proposal.id)).toBeUndefined();
     expect(() => manager.reject(proposal.id)).toThrow();
     expect(() => manager.cancel(proposal.id)).toThrow();
     await expect(manager.approve(proposal.id)).rejects.toThrow();

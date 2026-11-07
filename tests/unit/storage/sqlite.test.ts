@@ -15,6 +15,31 @@ function databasePath(): string {
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe('SQLite conversation storage', () => {
+  it('persists a per-session model profile and detaches sessions when it is removed', () => {
+    const path = databasePath();
+    const profileId = randomUUID();
+    const otherId = randomUUID();
+    const first = new SqliteStore(path);
+    const bound = first.createSession({ title: 'bound', workspacePath: '', modelProfileId: profileId });
+    const unbound = first.createSession({ title: 'unbound', workspacePath: '' });
+    expect(bound.modelProfileId).toBe(profileId);
+    expect(unbound.modelProfileId).toBeNull();
+    expect(() => first.createSession({ title: 'bad', workspacePath: '', modelProfileId: '../escape' })).toThrow();
+    expect(first.setSessionModelProfile(unbound.id, otherId)).toBe(true);
+    first.close();
+
+    const reopened = new SqliteStore(path);
+    try {
+      expect(reopened.getSession(bound.id)?.modelProfileId).toBe(profileId);
+      expect(reopened.getSession(unbound.id)?.modelProfileId).toBe(otherId);
+      expect(reopened.listSessions()).toHaveLength(2);
+      reopened.clearModelProfile(profileId);
+      expect(reopened.getSession(bound.id)?.modelProfileId).toBeNull();
+      expect(reopened.getSession(unbound.id)?.modelProfileId).toBe(otherId);
+      expect(() => reopened.setSessionModelProfile(bound.id, 'not-a-uuid')).toThrow();
+    } finally { reopened.close(); }
+  });
+
   it('stores chat-only sessions with an empty workspace path', () => {
     const store = new SqliteStore(':memory:');
     try {
@@ -24,6 +49,28 @@ describe('SQLite conversation storage', () => {
       expect(store.listSessions()).toHaveLength(1);
       // Only the workspace path may be empty; a blank title is still invalid.
       expect(() => store.createSession({ title: '', workspacePath: '/work' })).toThrow();
+    } finally { store.close(); }
+  });
+
+  it('binds a workspace once and refuses after any tool audit record', () => {
+    const store = new SqliteStore(':memory:');
+    try {
+      const plain = store.createSession({ title: 'chat', workspacePath: '' });
+      store.addMessage({ sessionId: plain.id, role: 'user', content: 'hello' });
+      // Plain chat turns have no file-side effects, so a first bind is still allowed.
+      expect(store.bindWorkspace(plain.id, 'C:\\work')).toBe(true);
+      expect(store.getSession(plain.id)?.workspacePath).toBe('C:\\work');
+      // One-way: a second bind (or a directory change) is refused.
+      expect(store.bindWorkspace(plain.id, 'D:\\other')).toBe(false);
+      expect(store.getSession(plain.id)?.workspacePath).toBe('C:\\work');
+
+      const used = store.createSession({ title: 'used', workspacePath: '' });
+      store.startToolCall({ sessionId: used.id, name: 'read_file' });
+      expect(store.bindWorkspace(used.id, 'C:\\work')).toBe(false);
+      expect(store.getSession(used.id)?.workspacePath).toBe('');
+
+      expect(() => store.bindWorkspace('not-a-uuid', 'C:\\work')).toThrow();
+      expect(() => store.bindWorkspace(plain.id, '')).toThrow();
     } finally { store.close(); }
   });
 
@@ -84,7 +131,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(3);
+    expect(check.pragma('user_version', { simple: true })).toBe(4);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -156,7 +203,7 @@ describe('SQLite conversation storage', () => {
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-      expect(check.pragma('user_version', { simple: true })).toBe(3);
+      expect(check.pragma('user_version', { simple: true })).toBe(4);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });

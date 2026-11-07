@@ -382,3 +382,20 @@ describe('DeepSeekProvider', () => {
     expect(String(caught)).not.toContain(secret);
   });
 });
+
+describe('HTTP status diagnostics', () => {
+  it.each([400, 402, 404, 429, 500, 503])('carries HTTP %i while discarding the error body', async (status) => {
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    const read = vi.fn();
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status, body: { cancel, getReader: read } });
+    const error = await collect(makeProvider(fetch).stream(request)).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'network', status });
+    expect(cancel).toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+  it('keeps 401 as authentication', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 401, body: { cancel: vi.fn().mockResolvedValue(undefined) } });
+    const error = await collect(makeProvider(fetch).stream(request)).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'authentication', status: 401 });
+  });
+});

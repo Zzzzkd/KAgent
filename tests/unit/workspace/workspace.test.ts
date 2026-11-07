@@ -9,6 +9,14 @@ beforeEach(async () => { temp = await fs.mkdtemp(path.join(os.tmpdir(), 'kagent-
 afterEach(async () => { await fs.rm(temp, { recursive: true, force: true }); });
 
 describe('Workspace', () => {
+  it('denies recovery data even when explicitly requested or selected as the root', async () => {
+    const directory = path.join(temp, 'root', '.kagent-recovery');
+    await fs.mkdir(directory); await fs.writeFile(path.join(directory, 'original.json'), 'private');
+    const ws = await Workspace.bind(path.join(temp, 'root'));
+    await expect(ws.resolve('.kagent-recovery/original.json')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(ws.resolve('.KAGENT-RECOVERY/original.json')).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(Workspace.bind(directory)).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+  });
   it('binds only an existing absolute directory', async () => {
     await expect(Workspace.bind('relative')).rejects.toMatchObject({ code: 'INVALID_PATH' });
     await expect(Workspace.bind(path.join(temp, 'missing'))).rejects.toMatchObject({ code: 'NOT_FOUND' });

@@ -9,6 +9,18 @@ function deferred<T>() {
 }
 
 describe('message snapshot loading', () => {
+  it('forgets deleted sessions without letting an old read replace a subsequent load', async () => {
+    const old = deferred<string>(); const fresh = deferred<string>(); const applied: string[] = [];
+    const queue = [old, fresh];
+    const loader = createMessageLoader(() => queue.shift()!.promise, (_id, value) => applied.push(value), () => {});
+    const first = loader.load('deleted');
+    loader.forget('deleted');
+    const second = loader.load('deleted');
+    old.resolve('stale'); await first;
+    expect(applied).toEqual([]);
+    fresh.resolve('new'); await second;
+    expect(applied).toEqual(['new']);
+  })
   it('does not let completion A overwrite B after both have ended', async () => {
     const a = deferred<string[]>(); const b = deferred<string[]>()
     const queue = [a, b]; const applied: string[][] = []

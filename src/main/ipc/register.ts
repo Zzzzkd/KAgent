@@ -1,26 +1,39 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, Message, SendMessageInput, Session, SessionMode, Settings, SettingsInput } from '../../shared/api';
+import type { AppEvent, AuditSummary, Message, ModelConfig, ModelProfileInput, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
   listSessions(): Promise<Session[]>;
-  createSession(mode: SessionMode): Promise<Session>;
+  createSession(): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
   deleteSession(sessionId: string): Promise<void>;
-  selectWorkspace(window: BrowserWindow): Promise<string | null>;
+  setSessionWorkspace(sessionId: string, window: BrowserWindow): Promise<Session | null>;
   getSettings(): Promise<Settings>;
   saveSettings(input: SettingsInput): Promise<Settings>;
   testConnection(): Promise<void>;
+  listModels(): Promise<ModelConfig>;
+  saveModel(input: ModelProfileInput): Promise<ModelConfig>;
+  deleteModel(profileId: string): Promise<ModelConfig>;
+  setDefaultModel(profileId: string): Promise<ModelConfig>;
+  testModel(profileId: string): Promise<void>;
+  setSessionModel(input: SessionModelInput): Promise<Session>;
   sendMessage(input: SendMessageInput): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(input: { approvalId: string; approved: boolean }): Promise<void>;
 }
 
 const id = z.string().uuid();
-const sessionMode = z.enum(['workspace', 'chat']);
 const settings = z.object({ baseURL: z.string().min(1).max(2048), model: z.string().trim().min(1).max(200), apiKey: z.string().max(4096).optional() }).strict();
+const modelProfile = z.object({
+  id: id.optional(),
+  name: z.string().trim().min(1).max(80),
+  baseURL: z.string().min(1).max(2048),
+  model: z.string().trim().min(1).max(200),
+  apiKey: z.string().max(4096).optional(),
+}).strict();
+const sessionModel = z.object({ sessionId: id, profileId: id }).strict();
 const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id }).strict();
 const approval = z.object({ approvalId: id, approved: z.boolean() }).strict();
 
@@ -35,15 +48,21 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
   }
   const handlers: Record<string, (arg: unknown) => unknown> = {
     'kagent:listSessions': () => service.listSessions(),
-    'kagent:createSession': arg => service.createSession(sessionMode.parse(arg)),
+    'kagent:createSession': arg => { z.undefined().parse(arg); return service.createSession(); },
     'kagent:listMessages': arg => service.listMessages(id.parse(arg)),
     'kagent:listAudit': arg => service.listAudit(id.parse(arg)),
     'kagent:takeAuditInvalidations': arg => { z.undefined().parse(arg); return takeAuditInvalidations(); },
     'kagent:deleteSession': arg => service.deleteSession(id.parse(arg)),
-    'kagent:selectWorkspace': () => service.selectWorkspace(window),
+    'kagent:setSessionWorkspace': arg => service.setSessionWorkspace(id.parse(arg), window),
     'kagent:getSettings': () => service.getSettings(),
     'kagent:saveSettings': arg => service.saveSettings(settings.parse(arg)),
     'kagent:testConnection': () => service.testConnection(),
+    'kagent:listModels': arg => { z.undefined().parse(arg); return service.listModels(); },
+    'kagent:saveModel': arg => service.saveModel(modelProfile.parse(arg)),
+    'kagent:deleteModel': arg => service.deleteModel(id.parse(arg)),
+    'kagent:setDefaultModel': arg => service.setDefaultModel(id.parse(arg)),
+    'kagent:testModel': arg => service.testModel(id.parse(arg)),
+    'kagent:setSessionModel': arg => service.setSessionModel(sessionModel.parse(arg)),
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
     'kagent:respondToApproval': arg => service.respondToApproval(approval.parse(arg)),

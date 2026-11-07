@@ -4,9 +4,10 @@ export function createMessageLoader<T>(
   read: (sessionId: string) => Promise<T>,
   apply: (sessionId: string, value: T) => void,
   report: (error: unknown, sessionId: string) => void
-): { load: (sessionId: string) => Promise<void>; invalidate: (sessionId: string) => void } {
-  const generations = new Map<string, number>()
-  const invalidate = (sessionId: string): void => { generations.set(sessionId, (generations.get(sessionId) ?? 0) + 1) }
+): { load: (sessionId: string) => Promise<void>; invalidate: (sessionId: string) => void; forget: (sessionId: string) => void } {
+  const generations = new Map<string, symbol>()
+  const invalidate = (sessionId: string): void => { generations.set(sessionId, Symbol()) }
+  const forget = (sessionId: string): void => { generations.delete(sessionId) }
   const load = async (sessionId: string): Promise<void> => {
     invalidate(sessionId)
     const generation = generations.get(sessionId)
@@ -17,5 +18,5 @@ export function createMessageLoader<T>(
       if (generations.get(sessionId) === generation) report(error, sessionId)
     }
   }
-  return { load, invalidate }
+  return { load, invalidate, forget }
 }

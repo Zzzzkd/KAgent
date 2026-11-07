@@ -17,7 +17,7 @@ export function asWorkspaceError(error: unknown): WorkspaceError {
   return new WorkspaceError('IO_ERROR', 'File system operation failed');
 }
 
-export const DEFAULT_IGNORED_DIRECTORIES = Object.freeze(['.git', 'node_modules']);
+export const DEFAULT_IGNORED_DIRECTORIES = Object.freeze(['.git', 'node_modules', '.kagent-recovery']);
 
 /** A binding is created only from an existing, absolute directory selected by the caller. */
 export class Workspace {
@@ -27,6 +27,7 @@ export class Workspace {
     try {
       if (typeof root !== 'string' || !path.isAbsolute(root) || root.includes('\0')) throw new WorkspaceError('INVALID_PATH', 'Workspace must be an absolute path');
       const absolute = path.resolve(root);
+      if (absolute.split(/[\\/]/).some(p => p.toLowerCase() === '.kagent-recovery')) throw new WorkspaceError('ACCESS_DENIED', 'Recovery data cannot be a workspace');
       await checkComponents(absolute);
       const stat = await fs.lstat(absolute);
       if (!stat.isDirectory()) throw new WorkspaceError('NOT_DIRECTORY', 'Workspace is not a directory');
@@ -41,6 +42,7 @@ export class Workspace {
     try {
       if (typeof relative !== 'string' || relative.includes('\0') || path.isAbsolute(relative) || path.win32.isAbsolute(relative) || relative.includes(':')) throw new WorkspaceError('INVALID_PATH', 'Expected a workspace-relative path');
       const parts = relative.split(/[\\/]/).filter(Boolean);
+      if (parts.some(p => p.toLowerCase() === '.kagent-recovery')) throw new WorkspaceError('ACCESS_DENIED', 'Recovery data is not available to file tools');
       if (parts.some(p => p === '..')) throw new WorkspaceError('OUTSIDE_WORKSPACE', 'Parent traversal is not allowed');
       if (parts.some(p => p !== '.' && (/[. ]$/.test(p) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(p)))) throw new WorkspaceError('INVALID_PATH', 'Unsafe path component');
       const target = path.resolve(this.root, ...parts);

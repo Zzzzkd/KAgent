@@ -1,5 +1,535 @@
-.session-select{display:flex;align-items:center;gap:10px;min-width:0;flex:1;padding:0;border:0;background:none;text-align:left;color:inherit}.delete-session{border:0;background:none;color:#9aaba1;font-size:17px;padding:0 3px}.modal input.inline-check{display:inline-block;width:auto;margin:0 7px 0 0}.activity-result{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f8f4;border-left:3px solid #78b496;border-radius:4px;padding:10px 12px;margin:8px 0;font-size:12px;line-height:1.6;color:#355e49}.activity-failed{background:#fff2ef;border-color:#d47c70;color:#963f36}.activity-pending{background:#f7f7ef;border-color:#b4a663;color:#665b27}.activity-detail{margin-top:4px}.activity-expand{margin-top:5px;border:0;padding:0;background:none;color:inherit;text-decoration:underline;cursor:pointer}.activity-full{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
-.execution-results{border:1px solid #b8cfc0;border-radius:8px;padding:14px;margin:0 0 20px;background:#fbfdfb}.execution-results .message-label{font-weight:700;color:#244f38}
-.diff-lines{max-height:260px;overflow:auto;border:1px solid #dce4df;background:#fff;font:12px/1.6 monospace}.diff-line{display:flex;min-width:max-content;white-space:pre}.diff-line>span{display:inline-block;width:2em;text-align:center;flex:none}.diff-line code{white-space:pre}.diff-add{background:#e7f7eb;color:#175b2d}.diff-delete{background:#ffeceb;color:#8c2828}.diff-empty{padding:8px}.approval .diff-original{white-space:pre;overflow:auto;overflow-wrap:normal}.approval details{margin-top:10px}.approval summary{cursor:pointer}
+/* ==========================================================================
+   KAgent - feature-specific styles (sessions, activity, diffs, chat mode)
+   Loaded after style.css. All values come from tokens.css.
+   ========================================================================== */
 
-.chat-session{margin-top:8px;background:#f7faf8;border-color:#dbe8df;color:#4a7865;font-weight:500}
+/* ---- Session row -------------------------------------------------------- */
+.session-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+}
+
+.delete-session {
+  /* P1-5: keep the row's only destructive control at a fixed size; a long
+     title must collapse, never squeeze the × down to an unclickable sliver.
+     24x24 is also the minimum pointer target (WCAG 2.5.8). */
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 17px;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.delete-session:hover { color: var(--danger-text); background: var(--danger-bg); }
+
+.modal input.inline-check {
+  display: inline-block;
+  width: auto;
+  margin: 0 var(--space-2) 0 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--accent);
+  vertical-align: -2px;
+}
+
+/* ---- Activity / execution results ---------------------------------------
+   Neutral by default: an unknown or failed outcome must never inherit a green
+   success stripe. tone-* is the single status -> colour mapping (status-tone.ts). */
+.activity-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px var(--space-3);
+  margin: var(--space-2) 0;
+  font-size: var(--fs-1);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.tone-success { border-left-color: var(--success-border); }
+.tone-neutral { border-left-color: var(--border-strong); }
+.tone-failure {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  border-left-color: var(--danger-border);
+  color: var(--danger-text);
+}
+.tone-warning, .tone-unknown {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  border-left-color: var(--warn-border);
+  color: var(--warn-text);
+}
+.tone-pending {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.activity-detail { margin-top: var(--space-1); }
+
+.activity-expand {
+  margin-top: var(--space-1);
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-size: var(--fs-1);
+  cursor: pointer;
+}
+
+.activity-full {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: var(--text-2);
+}
+
+.execution-results {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin: 0 0 var(--space-6);
+  background: var(--bg-subtle);
+}
+
+.execution-results .message-label {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+/* ---- Diff --------------------------------------------------------------- */
+.diff-lines {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font: var(--fs-1)/1.6 var(--font-mono);
+  color: var(--text-1);
+}
+
+.diff-line { display: flex; min-width: max-content; white-space: pre; }
+.diff-line > span {
+  display: inline-block;
+  width: 2em;
+  text-align: center;
+  flex: none;
+  color: var(--text-3);
+}
+.diff-line code { white-space: pre; }
+.diff-add { background: var(--success-bg); color: var(--success-text); }
+.diff-delete { background: var(--danger-bg); color: var(--danger-text); }
+.diff-empty { padding: var(--space-2); color: var(--text-3); }
+
+.approval .diff-original {
+  white-space: pre;
+  overflow: auto;
+  overflow-wrap: normal;
+}
+
+.approval details { margin-top: var(--space-3); }
+.approval summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-size: var(--fs-1);
+}
+
+/* ---- Model profiles: settings dialog ------------------------------------ */
+.models-modal { width: min(640px, 100%); padding-bottom: var(--space-4); }
+.models-modal label { margin: var(--space-2) 0; }
+.models-modal input:not(.inline-check) { padding: 8px 10px; margin-top: var(--space-1); }
+
+.model-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.model-section-head h3,
+.model-form-title {
+  margin: 0;
+  font-size: var(--fs-2);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.model-section-head h3 span { font-weight: 400; color: var(--text-3); }
+button.small { height: 30px; padding: 0 var(--space-3); font-size: var(--fs-1); }
+
+.model-list {
+  margin-top: var(--space-2);
+  max-height: 120px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.model-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  text-align: left;
+  transition: background var(--transition-fast);
+}
+
+.model-item:last-child { border-bottom: 0; }
+.model-item:hover { background: var(--bg-hover); }
+.model-item.selected { background: var(--bg-selected); box-shadow: inset 2px 0 0 var(--accent); }
+.model-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.model-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.model-item-main strong { font-size: var(--fs-2); font-weight: 600; color: var(--text-1); }
+.model-item-main small {
+  font-size: var(--fs-1);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-item-flags { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+
+.model-badge {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-1);
+}
+
+.model-key { font-size: var(--fs-1); white-space: nowrap; }
+.model-key.ok { color: var(--success-text); }
+.model-key.missing { color: var(--warn-text); }
+
+.model-form-title {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.models-modal form { margin-top: 0; }
+label.check-label { font-weight: 400; color: var(--text-2); }
+
+.model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* The footer lives outside .modal-body, so it is always reachable without
+   sticky positioning and stays flush with the dialog's rounded bottom edge. */
+.models-modal .modal-actions {
+  flex: none;
+  margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -8px 16px -10px rgba(23, 28, 35, 0.35);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+}
+
+button.text-danger {
+  background: none;
+  border: 0;
+  padding: 0 var(--space-3);
+  color: var(--danger-text);
+  font-size: var(--fs-2);
+}
+
+button.text-danger:hover:not(:disabled) { text-decoration: underline; }
+
+/* ---- P0-3 / P0-6 / P0-7 additions -------------------------------------- */
+.empty-retry {
+  display: block;
+  margin: var(--space-2) auto 0;
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-size: var(--fs-1);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+.empty-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.field-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--danger-text);
+  font-size: var(--fs-1);
+  font-weight: 500;
+}
+.models-modal input[aria-invalid="true"] { border-color: var(--danger-border); }
+
+.diff-original-control { margin-top: var(--space-3); }
+.diff-original-chunk {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+/* ---- P1-2: a failure belongs to the surface that caused it --------------- */
+/* Session-scoped failures sit next to the composer, not in the app banner:
+   the banner is reserved for frame-level problems (session list, subscription). */
+.composer-alert {
+  align-items: center;
+  margin-bottom: var(--space-2);
+  padding: 8px var(--space-3);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+}
+.composer-alert button { flex: none; }
+
+/* Approval submission errors stay inside the approval card that owns them. */
+.approval-error {
+  margin: var(--space-3) 0 0;
+  padding: 8px var(--space-3);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--danger-text);
+  font-size: var(--fs-1);
+}
+.approval-pending {
+  margin-right: auto;
+  align-self: center;
+  color: var(--text-3);
+  font-size: var(--fs-1);
+}
+
+.modal-alert {
+  margin-bottom: var(--space-3);
+  padding: 8px var(--space-3);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+}
+
+/* A blocked send focuses the readiness strip instead of printing a second,
+   near-identical error. One short pulse points at the control that can fix it. */
+.composer-readiness.nudge { animation: readiness-nudge 1.1s ease-out 1; }
+.composer-readiness:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes readiness-nudge {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  30% { box-shadow: 0 0 0 3px var(--warn-border); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-readiness.nudge { animation: none; border-color: var(--accent-border); }
+}
+
+/* Visually hidden, still announced: the polite live region for async outcomes
+   that have no visible confirmation text of their own. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- P1-4: information hierarchy ---------------------------------------- */
+/* One alert shape: instruction on the left, raw cause folded underneath. */
+.alert-body { flex: 1; min-width: 0; }
+.alert-body p { margin: 0; }
+.alert-dismiss { flex: none; align-self: flex-start; }
+.alert-action {
+  flex: none;
+  align-self: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--danger-text);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  padding: 2px var(--space-2);
+  cursor: pointer;
+}
+.alert-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Disclosures used for mechanism notes, IDs and raw errors. Quiet by default:
+   a small, secondary-coloured summary that only reveals detail on request. */
+.tech { margin-top: var(--space-2); }
+.tech > summary {
+  width: fit-content;
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  padding: 2px 0;
+  cursor: pointer;
+}
+.tech > summary:hover { color: var(--text-2); }
+.tech > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tech code {
+  display: block;
+  margin-top: var(--space-1);
+  padding: var(--space-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message-tech { margin: var(--space-4) 0 var(--space-2); }
+.audit-tech { margin-top: var(--space-3); }
+.audit-sync { margin-bottom: var(--space-2); }
+.integration-banner .tech > summary { color: inherit; }
+
+/* ---- Assistant Markdown ------------------------------------------------- */
+/* Model text is rendered as blocks, so the container must stop honouring the
+   plain-text `pre-wrap` its siblings use. */
+.md { white-space: normal; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+
+.md-paragraph { margin: 0 0 var(--space-3); }
+
+.md-heading {
+  margin: var(--space-4) 0 var(--space-2);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-heading);
+}
+.md h1.md-heading { font-size: var(--fs-5); }
+.md h2.md-heading { font-size: var(--fs-4); }
+.md h3.md-heading { font-size: var(--fs-3); }
+.md h4.md-heading,
+.md h5.md-heading,
+.md h6.md-heading { font-size: var(--fs-2); color: var(--text-2); }
+
+.md-list { margin: 0 0 var(--space-3); padding-left: 22px; }
+.md-list li { margin: 2px 0; }
+.md-list li::marker { color: var(--text-3); }
+.md-task { margin: 0 6px 0 0; accent-color: var(--accent); vertical-align: -1px; }
+
+.md-code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--bg-inset);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.md-block { margin: 0 0 var(--space-3); }
+.md-lang {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--text-3);
+}
+.md-pre {
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.md-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-pre code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: 1.6;
+  color: var(--text-1);
+  background: none;
+  padding: 0;
+  white-space: pre;
+}
+
+.md-quote {
+  margin: 0 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-2);
+}
+.md-quote > :last-child { margin-bottom: 0; }
+
+.md-table-wrap {
+  margin: 0 0 var(--space-3);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.md-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-table { border-collapse: collapse; font-size: var(--fs-2); }
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  vertical-align: top;
+}
+.md-table th { background: var(--bg-subtle); font-weight: 600; color: var(--text-heading); }
+
+.md-hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-4) 0; }
+
+/* Links are buttons, not anchors: the renderer cannot open an external URL, so
+   the action is "copy" and the affordance says so. */
+.md-link {
+  display: inline;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+.md-link:hover { text-decoration-thickness: 2px; }
+.md-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+.md-image {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--fs-1);
+}
+
+.md-plain { white-space: pre-wrap; overflow-wrap: anywhere; }

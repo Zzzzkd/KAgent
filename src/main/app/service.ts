@@ -3,7 +3,9 @@ import { DeepSeekProvider, ProviderError } from '../providers/deepseek';
 import { SecretDecryptionError, SecretStorageUnavailableError, SecretStore } from '../security/secret-store';
 import { Workspace } from '../workspace/workspace';
 import { SafeAppError, type AppService } from '../ipc/register';
-import type { AppEvent, AuditSummary, Message, SendMessageInput, Session, SessionMode, Settings, SettingsInput } from '../../shared/api';
+import { connectionHint } from './connection-hint';
+import type { AppEvent, AuditSummary, Message, ModelConfig, ModelProfileInput, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput } from '../../shared/api';
+import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
 export interface ApplicationBackend {
@@ -12,7 +14,9 @@ export interface ApplicationBackend {
   requireConfiguredTarget(): void;
   setSettings(value: { baseURL: string; model: string }): void;
   listSessions(): Promise<Session[]>;
-  createSession(workspace: string): Promise<Session>;
+  createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
+  setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
+  bindSessionWorkspace(sessionId: string, root: string): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
   deleteSession(sessionId: string): Promise<void>;
@@ -22,26 +26,54 @@ export interface ApplicationBackend {
 }
 
 export class ApplicationService implements AppService {
-  private selectedWorkspace: string | undefined;
-  constructor(private readonly backend: ApplicationBackend, private readonly secrets: SecretStore, private readonly emit: (event: AppEvent) => void) {}
-  async selectWorkspace(window: BrowserWindow): Promise<string | null> {
+  constructor(private readonly backend: ApplicationBackend, private readonly secrets: SecretStore, private readonly emit: (event: AppEvent) => void, private readonly registry?: ModelRegistry) {}
+  private models(): ModelRegistry {
+    if (!this.registry) throw new SafeAppError('模型配置服务不可用，请重启应用后重试。');
+    return this.registry;
+  }
+  /** Main process only: the returned object contains a credential. */
+  resolveModelForSession(sessionId: string): ResolvedModel { return this.models().resolveForSession(sessionId); }
+  async listModels(): Promise<ModelConfig> { return this.models().list(); }
+  async saveModel(input: ModelProfileInput): Promise<ModelConfig> { return this.models().save(input); }
+  async deleteModel(profileId: string): Promise<ModelConfig> { return this.models().remove(profileId); }
+  async setDefaultModel(profileId: string): Promise<ModelConfig> { return this.models().setDefault(profileId); }
+  async setSessionModel(input: SessionModelInput): Promise<Session> {
+    if (!this.models().hasProfile(input.profileId)) throw new SafeAppError('所选模型配置不存在，请刷新设置后重试。');
+    return this.backend.setSessionModelProfile(input.sessionId, input.profileId);
+  }
+  async testModel(profileId: string): Promise<void> {
+    const resolved = this.models().resolve(profileId);
+    const provider = new DeepSeekProvider({ apiKey: resolved.apiKey, model: resolved.model, baseURL: resolved.baseURL, timeoutMs: 15_000 });
+    try {
+      for await (const _event of provider.stream({ messages: [{ role: 'user', content: 'Reply OK.' }] })) { /* verify complete stream */ }
+    } catch (error) {
+      if (error instanceof ProviderError) throw new SafeAppError(`连接测试失败：${connectionHint({ code: error.code, status: error.status })}`);
+      throw new SafeAppError('连接测试失败。');
+    }
+  }
+  /** The dialog and Workspace.bind both live here: renderer names a session, never a path. */
+  async setSessionWorkspace(sessionId: string, window: BrowserWindow): Promise<Session | null> {
+    const current = (await this.backend.listSessions()).find(item => item.id === sessionId);
+    if (!current) throw new SafeAppError('会话不存在。');
+    if (current.workspace) throw new SafeAppError('该会话已绑定工作区。');
+    const audit = await this.backend.listAudit(sessionId);
+    if (audit.toolCalls.length || audit.approvals.length) throw new SafeAppError('该会话已有工具或审批记录，请新建会话后再绑定工作区。');
     const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
-    try { this.selectedWorkspace = (await Workspace.bind(result.filePaths[0])).root; }
+    let root: string;
+    try { root = (await Workspace.bind(result.filePaths[0])).root; }
     catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
-    return this.selectedWorkspace;
+    return this.backend.bindSessionWorkspace(sessionId, root);
   }
   async listSessions(): Promise<Session[]> { return this.backend.listSessions(); }
   async listMessages(sessionId: string): Promise<Message[]> { return this.backend.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> { return this.backend.listAudit(sessionId); }
   async deleteSession(sessionId: string): Promise<void> { return this.backend.deleteSession(sessionId); }
-  async createSession(mode: SessionMode): Promise<Session> {
-    // A chat session is deliberately bound to no root; the backend stores an empty
-    // workspacePath and must never register file tools for it.
-    if (mode === 'chat') return this.backend.createSession('');
-    if (!this.selectedWorkspace) throw new SafeAppError('请先选择工作区。');
-    try { await Workspace.bind(this.selectedWorkspace); } catch { throw new SafeAppError('工作区不可用，请重新选择。'); }
-    return this.backend.createSession(this.selectedWorkspace);
+  /** New sessions start unbound: no root, no file tools, no approval path.
+   * A workspace may be attached once via setSessionWorkspace. */
+  async createSession(): Promise<Session> {
+    const modelProfileId = this.registry?.defaultId() ?? null;
+    return this.backend.createSession('', modelProfileId);
   }
   async getSettings(): Promise<Settings> {
     let secret: string | undefined;
@@ -56,7 +88,7 @@ export class ApplicationService implements AppService {
     }
     const config = this.backend.getSettingsState();
     const settingsStatus = config === 'missing' ? (status === 'missing' ? 'fresh' : 'missing-with-key') : config;
-    return { baseURL: this.backend.getSetting('baseURL') ?? 'https://api.deepseek.com', model: this.backend.getSetting('model') ?? 'deepseek-chat', hasApiKey: status !== 'missing', apiKeyStatus: status, settingsStatus, storageMode: this.secrets.mode() };
+    return { baseURL: this.backend.getSetting('baseURL') ?? 'https://api.deepseek.com', model: this.backend.getSetting('model') ?? 'deepseek-flash', hasApiKey: status !== 'missing', apiKeyStatus: status, settingsStatus, storageMode: this.secrets.mode() };
   }
   async saveSettings(input: SettingsInput): Promise<Settings> {
     let url: URL;
@@ -69,7 +101,7 @@ export class ApplicationService implements AppService {
     }
     const normalizedURL = url.toString().replace(/\/$/, '');
     if ([existingSecret, input.apiKey].some(secret => secret && (input.baseURL.includes(secret) || normalizedURL.includes(secret) || input.model.includes(secret)))) throw new SafeAppError('模型地址和名称不能包含密钥。');
-    const changed = this.backend.getSettingsState() !== 'valid' || normalizedURL !== (this.backend.getSetting('baseURL') ?? 'https://api.deepseek.com') || input.model !== (this.backend.getSetting('model') ?? 'deepseek-chat');
+    const changed = this.backend.getSettingsState() !== 'valid' || normalizedURL !== (this.backend.getSetting('baseURL') ?? 'https://api.deepseek.com') || input.model !== (this.backend.getSetting('model') ?? 'deepseek-flash');
     // Even when encryption is unavailable a dormant on-disk key may exist.
     if (changed && input.apiKey === undefined) throw new SafeAppError('更改模型地址或名称时，请重新输入密钥或明确清除密钥。');
     // Removing the old credential first makes interruptions fail closed. It cannot
@@ -93,13 +125,13 @@ export class ApplicationService implements AppService {
     this.backend.requireConfiguredTarget();
     const secret = this.secrets.get();
     if (!secret) throw new SafeAppError('请先设置模型密钥。');
-    const model = this.backend.getSetting('model') ?? 'deepseek-chat';
+    const model = this.backend.getSetting('model') ?? 'deepseek-flash';
     const baseURL = this.backend.getSetting('baseURL') ?? 'https://api.deepseek.com';
     const provider = new DeepSeekProvider({ apiKey: secret, model, baseURL, timeoutMs: 15_000 });
     try {
       for await (const _event of provider.stream({ messages: [{ role: 'user', content: 'Reply OK.' }] })) { /* verify complete stream */ }
     } catch (error) {
-      if (error instanceof ProviderError) throw new SafeAppError(`连接测试失败：${error.message}`);
+      if (error instanceof ProviderError) throw new SafeAppError(`连接测试失败：${connectionHint({ code: error.code, status: error.status })}`);
       throw new SafeAppError('连接测试失败。');
     }
   }
