@@ -63,7 +63,10 @@ server.listen(port, '127.0.0.1', () => {
   if (previous) env.KAGENT_TEST_RESUME = '1';
   const details = { root, nonce, output, url: `https://127.0.0.1:${server.address().port}`, key: 'synthetic-test-only', executable: require('electron'), entry: path.join(project, 'out/e2e/entry.cjs') };
   fs.writeFileSync(path.join(output, 'run.json'), JSON.stringify(details, null, 2));
-  child = spawn(details.executable, [details.entry], { env, cwd: project, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  // windowsHide must stay false: STARTF_USESHOWWINDOW+SW_HIDE overrides the
+  // child's first ShowWindow, so the app's window.show() would leave the
+  // BrowserWindow permanently hidden and no desktop interaction could happen.
+  child = spawn(details.executable, [details.entry], { env, cwd: project, windowsHide: false, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.pipe(fs.createWriteStream(path.join(output, 'electron-stdout.txt')));
   child.stderr.pipe(fs.createWriteStream(path.join(output, 'electron-stderr.txt')));
   child.once('error', error => { console.error(error.message); server.close(); process.exitCode = 1; });
