@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 7,
+ "completed": 8,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -275,12 +275,18 @@
     "P3-04",
     "P3-06"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/features/verification/VerificationPanel.tsx",
+    "tests/unit/verification-panel.test.tsx"
+   ],
+   "files_modified": [
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T18:15:00+08:00",
+   "result": "验证与日志面板落地：命令卡展示可读动作名（commandSummary）、状态徽标、退出码（0 显示「命令成功退出」，无测试报告不编造「全部测试通过」）、耗时、验证版本指纹短码、截断徽标（保留前 10MiB）与 stale 徽标（「对应旧版本，需要重新验证」）。日志查看器：展开自动加载首页，「加载更多」按 nextOffset 分页追加，查找仅作用于已加载字符并明示范围，复制已加载内容，exhausted/总量提示。已挂载会话列（最新运行的 verifications）。4 个组件测试：事实展示/无报告不编造、stale 标记、截断标记、分页+查找+加载更多（含竞态轮询修复）。全套 663 通过、类型检查与构建通过。",
    "planned_locations": [
     "verification",
     "artifacts"

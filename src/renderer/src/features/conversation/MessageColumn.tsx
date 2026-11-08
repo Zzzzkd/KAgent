@@ -13,6 +13,7 @@ import type { ExecutionResults } from '../../execution-result'
 import type { ToolActivities } from '../../tool-activity'
 import type { LiveView } from '../../live-turn'
 import { RunTimelineView } from '../runs/RunTimeline'
+import { VerificationPanel } from '../verification/VerificationPanel'
 import type { RunTimeline } from '../../state/run-events'
 
 export function messageLabel(message: LiveView): string {
@@ -65,6 +66,7 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       {props.runHistoryError && <div className="alert" role="alert">{props.runHistoryError}<button type="button" onClick={props.onRetryRunHistory}>重试</button></div>}
       <ExecutionResultList items={props.executionItems} />
       <RunTimelineView timelines={props.timelines} />
+      <VerificationPanel sessionId={session.id} runId={props.run?.id} verifications={props.run?.verifications ?? []} readLog={props.readLog} />
       {props.visible.length
         ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
           <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>
