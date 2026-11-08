@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 13,
+ "completed": 14,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -528,12 +528,20 @@
     "P3-08",
     "P3-10"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/state/session-cache.ts",
+    "tests/unit/state/session-cache.test.ts",
+    "scripts/perf/ui-interaction.cjs"
+   ],
+   "files_modified": [
+    "src/renderer/src/main.tsx",
+    "package.json",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T21:40:00+08:00",
+   "result": "历史性能与数据留存落地：state/session-cache.ts 有界消息缓存（cap=6，当前会话钉住不被逐出，钉住未知 id 空槽不复活）接入 App 消息加载路径；新 interaction:ui 门禁（Playwright+Edge，1000 条历史 + 100 变更文件夹具）按 §12 预算实测——历史首屏（应用就绪后重开大会话）p95 142ms ≤200、面板切换 p95 13ms ≤200、输入响应 p95 15ms ≤50，零页面错误；日志保持分页加载不整体入 DOM，证据/日志保留期沿用 7 天 + 清理后元数据可审计（review-revert 集成测试覆盖过期路径）。3 个缓存单测 + 门禁 JSON 落盘 output/p3-15。全套 680 通过、类型检查与构建通过。",
    "planned_locations": [
     "cache",
     "storage",

@@ -21,6 +21,7 @@ import {
 } from './action-state'
 import { AppShell, type Approval } from './app/AppShell'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
+import { pruneMessageCache } from './state/session-cache'
 import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
 import type { RecoverySummary } from '../../shared/api'
 import './tokens.css'
@@ -131,7 +132,8 @@ function App(): React.JSX.Element {
   const messageLoader = useRef(createMessageLoader<Message[]>(
     (id) => api!.listMessages!(id),
     (id, items) => {
-      setMessagesBySession((current) => ({ ...current, [id]: items }))
+      // Bounded cache: the current session is pinned, older ones fall off.
+      setMessagesBySession(current => pruneMessageCache({ ...current, [id]: items }, id))
       // A fresh snapshot replaces the optimistic copies; unpersisted output stays.
       setLiveBySession((current) => clearSettledTurn(current, id, items))
       setMessagePhases((current) => withPhase(current, id, 'ready'))
