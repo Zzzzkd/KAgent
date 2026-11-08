@@ -35,7 +35,16 @@ export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancell
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
+const MAX_DRAFT_BYTES = 64 * 1024;
+const MAX_PREFERENCE_BYTES = 4096;
+const PREFERENCE_KEY = /^[a-z0-9._-]{1,64}$/;
+export interface SessionCursor { updatedAt: string; id: string }
+export type SessionScope = 'active' | 'archived' | 'all';
+/** A draft was changed elsewhere: the caller must reload and merge manually. */
+export class DraftConflictError extends Error {
+  constructor(readonly currentRevision: number) { super('draft revision conflict'); this.name = 'DraftConflictError'; }
+}
 // A placeholder title means the session never produced a real name yet; addMessage and
 // bindWorkspace rename it, and migration v5 repairs bound sessions that kept one.
 const PLACEHOLDER_TITLES = new Set(['新会话', '纯聊天会话']);
@@ -211,6 +220,20 @@ export class SqliteStore {
       if (version < 9) FileChangeStore.migrate(this.db);
       if (version < 10) RunToolStore.migrate(this.db);
       if (version < 11) ProjectStore.migrate(this.db, new Date().toISOString());
+      if (version < 12) {
+        // Persisted composer drafts (revision-guarded) and UI preferences. Neither
+        // table ever stores credentials; sizes are bounded at write time.
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS drafts (
+            session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+            text TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision >= 1), updated_at TEXT NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS ui_preferences (
+            key TEXT PRIMARY KEY, value_json TEXT NOT NULL
+          );
+          PRAGMA user_version = 12;
+        `);
+      }
     })();
   }
 
@@ -266,6 +289,91 @@ export class SqliteStore {
   listSessions(): Session[] {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
+  }
+
+  /** Keyset page over sessions. The cursor is (updatedAt,id), never an offset,
+   * so inserts between pages cannot skip or duplicate unchanged rows. */
+  listSessionsPage(input: { cursor?: SessionCursor | null; limit: number; scope?: SessionScope }):
+    { items: Session[]; nextCursor: SessionCursor | null } {
+    if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 100) throw new TypeError('Invalid limit');
+    const scope = input.scope ?? 'active';
+    if (!['active', 'archived', 'all'].includes(scope)) throw new TypeError('Invalid scope');
+    const archivedClause = scope === 'active' ? 'archived_at IS NULL' : scope === 'archived' ? 'archived_at IS NOT NULL' : '1=1';
+    let where = archivedClause;
+    const params: string[] = [];
+    if (input.cursor) {
+      if (typeof input.cursor.updatedAt !== 'string' || !uuid.test(input.cursor.id)) throw new TypeError('Invalid cursor');
+      where += ' AND (updated_at < ? OR (updated_at = ? AND id < ?))';
+      params.push(input.cursor.updatedAt, input.cursor.updatedAt, input.cursor.id);
+    }
+    const rows = this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
+      created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE ${where}
+      ORDER BY updated_at DESC, id DESC LIMIT ?`).all(...params, input.limit + 1) as Session[];
+    const more = rows.length > input.limit;
+    const items = more ? rows.slice(0, input.limit) : rows;
+    const last = items.at(-1);
+    return { items, nextCursor: more && last ? { updatedAt: last.updatedAt, id: last.id } : null };
+  }
+
+  /** Bounded LIKE search over titles and user/assistant message text. */
+  searchSessions(input: { query: string; limit?: number; scope?: SessionScope }): Session[] {
+    const query = input.query.trim();
+    if (!query || query.length > 200) throw new TypeError('Invalid query');
+    const limit = input.limit ?? 20;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError('Invalid limit');
+    const scope = input.scope ?? 'active';
+    if (!['active', 'archived', 'all'].includes(scope)) throw new TypeError('Invalid scope');
+    const archivedClause = scope === 'active' ? 'archived_at IS NULL' : scope === 'archived' ? 'archived_at IS NOT NULL' : '1=1';
+    const like = '%' + query.replace(/[\\%_]/g, ch => '\\' + ch) + '%';
+    return this.db.prepare(`SELECT s.id, s.title, s.workspace_path AS workspacePath, s.model_profile_id AS modelProfileId,
+      s.created_at AS createdAt, s.updated_at AS updatedAt FROM sessions s
+      WHERE ${archivedClause.replace(/archived_at/g, 's.archived_at')}
+      AND (s.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m
+        WHERE m.session_id = s.id AND m.role IN ('user','assistant') AND m.content LIKE ? ESCAPE '\\'))
+      ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`).all(like, like, limit) as Session[];
+  }
+
+  /** Persist the composer draft. A stale expectedRevision is rejected, never merged. */
+  saveDraft(sessionId: string, text: string, expectedRevision: number | null): { revision: number } {
+    if (!uuid.test(sessionId)) throw new TypeError('Invalid sessionId');
+    if (Buffer.byteLength(text, 'utf8') > MAX_DRAFT_BYTES) throw new TypeError('Draft exceeds the size limit');
+    const now = new Date().toISOString();
+    return this.db.transaction(() => {
+      const current = this.db.prepare('SELECT revision FROM drafts WHERE session_id = ?').get(sessionId) as { revision: number } | undefined;
+      if (current) {
+        if (expectedRevision === null || expectedRevision !== current.revision) throw new DraftConflictError(current.revision);
+        const revision = current.revision + 1;
+        this.db.prepare('UPDATE drafts SET text = ?, revision = ?, updated_at = ? WHERE session_id = ?')
+          .run(text, revision, now, sessionId);
+        return { revision };
+      }
+      if (expectedRevision !== null) throw new DraftConflictError(0);
+      this.db.prepare('INSERT INTO drafts (session_id, text, revision, updated_at) VALUES (?, ?, 1, ?)')
+        .run(sessionId, text, now);
+      return { revision: 1 };
+    })();
+  }
+
+  loadDraft(sessionId: string): { text: string; revision: number } | undefined {
+    if (!uuid.test(sessionId)) throw new TypeError('Invalid sessionId');
+    return this.db.prepare('SELECT text, revision FROM drafts WHERE session_id = ?').get(sessionId) as
+      { text: string; revision: number } | undefined;
+  }
+
+  /** Key-value UI state (selected task, panel widths, per-task scroll). Values are bounded JSON. */
+  setPreference(key: string, value: unknown): void {
+    if (!PREFERENCE_KEY.test(key)) throw new TypeError('Invalid preference key');
+    const valueJson = JSON.stringify(value);
+    if (valueJson === undefined || Buffer.byteLength(valueJson, 'utf8') > MAX_PREFERENCE_BYTES) throw new TypeError('Preference exceeds the size limit');
+    this.db.prepare(`INSERT INTO ui_preferences (key, value_json) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`).run(key, valueJson);
+  }
+
+  getPreference(key: string): unknown {
+    if (!PREFERENCE_KEY.test(key)) throw new TypeError('Invalid preference key');
+    const row = this.db.prepare('SELECT value_json FROM ui_preferences WHERE key = ?').get(key) as { value_json: string } | undefined;
+    if (!row) return undefined;
+    try { return JSON.parse(row.value_json); } catch { return undefined; }
   }
 
   /** Bind the model used by one session. Null means follow the current default. */

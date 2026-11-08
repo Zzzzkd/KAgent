@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { SqliteStore, type AuditToolName, type AuditApprovalStatus } from '../storage/sqlite';
+import { DraftConflictError, SqliteStore, type AuditToolName, type AuditApprovalStatus } from '../storage/sqlite';
 import { SecretStore } from '../security/secret-store';
 import { DeepSeekProvider } from '../providers/deepseek';
 import { CONSERVATIVE_PROVIDER_CAPABILITIES, probeToolCalls, type ProviderCapabilities } from '../providers/capabilities';
@@ -98,6 +98,31 @@ export class DesktopBackend implements ApplicationBackend {
     return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt, modelProfileId: s.modelProfileId ?? null };
   }
   async listSessions(): Promise<Session[]> { this.ensureOpen(); return this.store.listSessions().map(s => this.session(s)); }
+  async listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }) {
+    this.ensureOpen();
+    const page = this.store.listSessionsPage(input);
+    return { items: page.items.map(s => this.session(s)), nextCursor: page.nextCursor };
+  }
+  async searchSessions(input: { query: string; limit?: number; scope?: 'active' | 'archived' | 'all' }) {
+    this.ensureOpen();
+    return this.store.searchSessions(input).map(s => this.session(s));
+  }
+  async saveDraft(input: { sessionId: string; text: string; expectedRevision: number | null }): Promise<{ revision: number }> {
+    this.ensureOpen();
+    if (!this.store.getSession(input.sessionId)) throw new SafeAppError('会话不存在。');
+    try { return this.store.saveDraft(input.sessionId, input.text, input.expectedRevision); }
+    catch (error) {
+      if (error instanceof DraftConflictError) throw new SafeAppError(`草稿已在其他窗口更新（当前版本 ${error.currentRevision}）。请重新加载后再保存。`);
+      throw new SafeAppError('草稿保存失败：内容超过大小限制或输入无效。');
+    }
+  }
+  async loadDraft(sessionId: string) {
+    this.ensureOpen();
+    if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
+    return this.store.loadDraft(sessionId) ?? null;
+  }
+  async getPreference(key: string): Promise<unknown> { this.ensureOpen(); return this.store.getPreference(key); }
+  async setPreference(key: string, value: unknown): Promise<void> { this.ensureOpen(); this.store.setPreference(key, value); }
   async createSession(workspace: string, modelProfileId: string | null = null): Promise<Session> {
     this.ensureOpen();
     const chatOnly = workspace === '';

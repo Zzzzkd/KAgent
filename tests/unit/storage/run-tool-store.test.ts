@@ -77,7 +77,7 @@ it('migrates v9 without changing prior audit facts and checks run ownership', ()
   } finally { migrated.close(); }
   const check = new Database(file, { readonly: true });
   try {
-    expect(check.pragma('user_version', { simple: true })).toBe(11);
+    expect(check.pragma('user_version', { simple: true })).toBe(12);
     expect(check.pragma('foreign_key_check')).toEqual([]);
   } finally { check.close(); }
   const backup = readdirSync(directory).find(name => name.endsWith('.bak'));

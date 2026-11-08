@@ -15,6 +15,12 @@ export interface ApplicationBackend {
   requireConfiguredTarget(): void;
   setSettings(value: { baseURL: string; model: string }): void;
   listSessions(): Promise<Session[]>;
+  listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }): Promise<{ items: Session[]; nextCursor: { updatedAt: string; id: string } | null }>;
+  searchSessions(input: { query: string; limit?: number; scope?: 'active' | 'archived' | 'all' }): Promise<Session[]>;
+  saveDraft(input: { sessionId: string; text: string; expectedRevision: number | null }): Promise<{ revision: number }>;
+  loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
+  getPreference(key: string): Promise<unknown>;
+  setPreference(key: string, value: unknown): Promise<void>;
   createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
   setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
   bindSessionWorkspace(sessionId: string, root: string): Promise<Session>;
@@ -81,6 +87,16 @@ export class ApplicationService implements AppService {
     catch { return null; }
   }
   async listSessions(): Promise<Session[]> { return this.backend.listSessions(); }
+  async listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }) {
+    return this.backend.listSessionsPage(input);
+  }
+  async searchSessions(input: { query: string; limit?: number; scope?: 'active' | 'archived' | 'all' }) {
+    return this.backend.searchSessions(input);
+  }
+  async saveDraft(input: { sessionId: string; text: string; expectedRevision: number | null }) { return this.backend.saveDraft(input); }
+  async loadDraft(sessionId: string) { return this.backend.loadDraft(sessionId); }
+  async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
+  async setPreference(key: string, value: unknown): Promise<void> { return this.backend.setPreference(key, value); }
   async listMessages(sessionId: string): Promise<Message[]> { return this.backend.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> { return this.backend.listAudit(sessionId); }
   async listRunHistory(sessionId: string): Promise<RunHistoryItem[]> { return this.backend.listRunHistory(sessionId); }

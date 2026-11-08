@@ -58,6 +58,15 @@ export interface SessionModelInput { sessionId: string; profileId: string }
 /** Display-only git state of the session's workspace; name is a branch name, or a short sha when detached. */
 export interface BranchInfo { name: string; detached: boolean }
 
+/** Stable keyset cursor — never an offset, so new sessions cannot skip pages. */
+export interface SessionCursor { updatedAt: string; id: string }
+export type SessionScope = 'active' | 'archived' | 'all';
+export interface SessionPage { items: Session[]; nextCursor: SessionCursor | null }
+export interface SessionQueryInput { cursor?: SessionCursor | null; limit?: number; scope?: SessionScope }
+export interface SessionSearchInput { query: string; limit?: number; scope?: SessionScope }
+export interface DraftView { text: string; revision: number }
+export interface SaveDraftInput { sessionId: string; text: string; /** null only when no draft exists yet. */ expectedRevision: number | null }
+
 export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown } | { type: 'audit_invalidated'; sessionId: string; requestId?: never };
 export interface SendMessageInput { sessionId: string; content: string; requestId: string }
 export interface KAgentApi {
@@ -84,6 +93,13 @@ export interface KAgentApi {
   setDefaultModel(profileId: string): Promise<ModelConfig>;
   testModel(profileId: string): Promise<void>;
   setSessionModel(input: SessionModelInput): Promise<Session>;
+  listSessionsPage(input: SessionQueryInput): Promise<SessionPage>;
+  searchSessions(input: SessionSearchInput): Promise<Session[]>;
+  /** Conflicting expectedRevision is rejected, never merged; the caller reloads. */
+  saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
+  loadDraft(sessionId: string): Promise<DraftView | null>;
+  getPreference(key: string): Promise<unknown>;
+  setPreference(key: string, value: unknown): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void>;

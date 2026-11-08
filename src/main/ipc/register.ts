@@ -1,10 +1,16 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
   listSessions(): Promise<Session[]>;
+  listSessionsPage(input: SessionQueryInput): Promise<{ items: Session[]; nextCursor: { updatedAt: string; id: string } | null }>;
+  searchSessions(input: SessionSearchInput): Promise<Session[]>;
+  saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
+  loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
+  getPreference(key: string): Promise<unknown>;
+  setPreference(key: string, value: unknown): Promise<void>;
   createSession(): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
@@ -41,6 +47,12 @@ const sessionModel = z.object({ sessionId: id, profileId: id }).strict();
 const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id }).strict();
 const approval = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/), decision: z.enum(['approved', 'rejected']) }).strict();
 const verificationLog = z.object({ sessionId: id, runId: id, verificationId: id, offset: z.number().int().min(0).max(10 * 1024 * 1024) }).strict();
+const sessionCursor = z.object({ updatedAt: z.string().min(1).max(64), id }).strict();
+const sessionQuery = z.object({ cursor: sessionCursor.nullable().optional(), limit: z.number().int().min(1).max(100).optional(), scope: z.enum(['active', 'archived', 'all']).optional() }).strict();
+const sessionSearch = z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).optional(), scope: z.enum(['active', 'archived', 'all']).optional() }).strict();
+const saveDraftInput = z.object({ sessionId: id, text: z.string().max(64 * 1024), expectedRevision: z.number().int().min(1).nullable() }).strict();
+const preferenceKey = z.string().regex(/^[a-z0-9._-]{1,64}$/);
+const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
   decision: z.enum(['approved', 'rejected']), scope: z.enum(['once', 'run']).optional() }).strict().refine(value =>
     value.decision === 'approved' ? value.scope !== undefined : value.scope === undefined);
@@ -74,6 +86,12 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:setDefaultModel': arg => service.setDefaultModel(id.parse(arg)),
     'kagent:testModel': arg => service.testModel(id.parse(arg)),
     'kagent:setSessionModel': arg => service.setSessionModel(sessionModel.parse(arg)),
+    'kagent:listSessionsPage': arg => service.listSessionsPage(sessionQuery.parse(arg)),
+    'kagent:searchSessions': arg => service.searchSessions(sessionSearch.parse(arg)),
+    'kagent:saveDraft': arg => service.saveDraft(saveDraftInput.parse(arg)),
+    'kagent:loadDraft': arg => service.loadDraft(id.parse(arg)),
+    'kagent:getPreference': arg => service.getPreference(preferenceKey.parse(arg)),
+    'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
     'kagent:respondToApproval': arg => service.respondToApproval(approval.parse(arg)),

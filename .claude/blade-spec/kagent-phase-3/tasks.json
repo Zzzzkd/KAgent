@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 4,
+ "completed": 5,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -84,12 +84,24 @@
    "depends_on": [
     "P3-02"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "tests/unit/storage/session-page.test.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "src/shared/api.ts",
+    "src/main/ipc/register.ts",
+    "src/main/app/service.ts",
+    "src/main/app/backend.ts",
+    "src/preload/index.ts",
+    "tests/unit/storage/sqlite.test.ts",
+    "tests/unit/storage/run-tool-store.test.ts",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T17:05:00+08:00",
+   "result": "schema v12（drafts 修订号表 + ui_preferences 限额 JSON 表，幂等迁移）。会话分页用 (updated_at,id) 键集游标（无 OFFSET），scope 筛选 active/archived/all；搜索覆盖标题与 user/assistant 正文（LIKE 通配符按字面转义、CJK 通过、上限 50）；草稿以 expectedRevision 防旧写覆盖（冲突抛 DraftConflictError 由服务层转安全文案），64KiB 容量、随会话级联删除；偏好键名受限、4KiB 上限。shared 类型 + IPC 六通道（zod 校验）+ service/backend/preload 全链路接线。6 个新测试覆盖游标、重开、冲突保存、配额、级联。全套 651 通过、类型检查与生产构建通过。",
    "planned_locations": [
     "storage",
     "shared",
