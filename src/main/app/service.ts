@@ -21,6 +21,8 @@ export interface ApplicationBackend {
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
   getPreference(key: string): Promise<unknown>;
+  updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }): Promise<Session>;
+  listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
   setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
@@ -98,6 +100,8 @@ export class ApplicationService implements AppService {
   async loadDraft(sessionId: string) { return this.backend.loadDraft(sessionId); }
   async readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }) { return this.backend.readRunEvents(input); }
   async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
+  async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }) { return this.backend.updateSessionMeta(input); }
+  async listProjects() { return this.backend.listProjects(); }
   async setPreference(key: string, value: unknown): Promise<void> { return this.backend.setPreference(key, value); }
   async listMessages(sessionId: string): Promise<Message[]> { return this.backend.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> { return this.backend.listAudit(sessionId); }

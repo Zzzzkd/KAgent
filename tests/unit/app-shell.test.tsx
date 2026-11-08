@@ -21,8 +21,9 @@ afterEach(async () => {
   vi.resetModules()
 })
 
-const session = (id: string, title: string): Session =>
-  ({ id, title, workspace: '', mode: 'chat', createdAt: '2026-11-08T00:00:00Z', updatedAt: '2026-11-08T00:00:00Z' })
+const session = (id: string, title: string, extra: Partial<Session> = {}): Session =>
+  ({ id, title, workspace: '', mode: 'chat', createdAt: '2026-11-08T00:00:00Z', updatedAt: '2026-11-08T00:00:00Z', ...extra })
+const boundSession = session('s1', '演示任务', { projectId: 'proj-1' })
 const modelConfig: ModelConfig = {
   profiles: [{ id: 'p1', name: 'DeepSeek', baseURL: 'https://api.deepseek.com', model: 'deepseek-flash', hasApiKey: true, keyStatus: 'available' }],
   defaultProfileId: 'p1', storageMode: 'encrypted', configStatus: 'valid',
@@ -35,7 +36,7 @@ interface Harness { element: HTMLDivElement; emit: (event: AppEvent) => void; ap
 async function mountApp(): Promise<Harness> {
   let emit: (event: AppEvent) => void = () => {}
   const api = {
-    listSessions: vi.fn(async () => [session('s1', '演示任务')]),
+    listSessions: vi.fn(async () => [boundSession]),
     createSession: vi.fn(async () => session('s2', '新会话')),
     listMessages: vi.fn(async () => []),
     listAudit: vi.fn(async () => emptyAudit),
@@ -46,6 +47,9 @@ async function mountApp(): Promise<Harness> {
     stopTask: vi.fn(async () => {}),
     respondToApproval: vi.fn(async () => {}),
     onEvent: vi.fn((callback: (event: AppEvent) => void) => { emit = callback; return () => {} }),
+    listProjects: vi.fn(async () => [{ id: 'proj-1', displayName: '演示仓库', canonicalRoot: 'D:/demo', lastOpenedAt: null }]),
+    searchSessions: vi.fn(async () => [session('s9', '搜索命中')]),
+    updateSessionMeta: vi.fn(async (input: { sessionId: string; pinned?: boolean }) => session(input.sessionId, '演示任务', { pinnedAt: input.pinned ? '2026-11-08T01:00:00Z' : null })),
     takeAuditInvalidations: vi.fn(async () => ({ sessionIds: [], all: false })),
   } as unknown as KAgentApi
   ;(window as { kagent?: unknown }).kagent = api
@@ -64,6 +68,31 @@ describe('AppShell composition (mounted App over the mock bridge)', () => {
     expect(element.querySelectorAll('[role="dialog"]').length).toBe(0)
     expect(api.listSessions).toHaveBeenCalled()
     expect(api.listModels).toHaveBeenCalled()
+  });
+
+  it('renders project groups and pins a task through updateSessionMeta', async () => {
+    const { element, api } = await mountApp()
+    await act(async () => { await Promise.resolve() })
+    expect(element.textContent).toContain('演示仓库')
+    expect(element.textContent).toContain('演示任务')
+    const pin = element.querySelector<HTMLButtonElement>('[aria-label^="置顶"]')!
+    await act(async () => { pin.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); await Promise.resolve() })
+    expect(api.updateSessionMeta).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1', pinned: true }))
+    expect(api.listProjects).toHaveBeenCalled()
+  });
+
+  it('routes the search box to searchSessions and shows the results', async () => {
+    const { element, api } = await mountApp()
+    await act(async () => { await Promise.resolve() })
+    const input = element.querySelector<HTMLInputElement>('input[aria-label="搜索任务"]')!
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, '越界')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 300))
+    })
+    expect(api.searchSessions).toHaveBeenCalledWith(expect.objectContaining({ query: '越界', scope: 'all' }))
+    expect(element.textContent).toContain('搜索命中')
   });
 
   it('creates a session through the sidebar and selects it', async () => {

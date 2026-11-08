@@ -4,7 +4,7 @@ import { ApprovalDiff, ApprovalIdentity, type ApprovalContent } from '../approva
 import { RunStatusBar, VerificationApprovalCard, type RunView } from '../run-view'
 import { ErrorNote } from '../error-note'
 import { type Issue } from '../action-state'
-import { SessionSidebar } from '../features/projects/SessionSidebar'
+import { SessionSidebar, type ProjectSummary } from '../features/projects/SessionSidebar'
 import { MessageColumn } from '../features/conversation/MessageColumn'
 import { Composer } from '../features/conversation/Composer'
 import { ModelSettings } from '../features/settings/ModelSettings'
@@ -26,12 +26,17 @@ export interface AppShellProps {
   connected: boolean
   // Sidebar
   sessions: Session[]
+  projects: ProjectSummary[]
+  query: string
   selectedId: string | undefined
   sessionsPhase: Phase
   pending: Pending
   canCreateSession: boolean
   canDeleteSession: boolean
   onSelectSession: (id: string) => void
+  onQueryChange: (query: string) => void
+  onPinSession: (session: Session) => void
+  onArchiveSession: (session: Session) => void
   onNewSession: () => void
   onDeleteSession: (session: Session) => void
   onRetrySessions: () => void
@@ -142,10 +147,12 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
   return <>
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={props.announcement.seq}>{props.announcement.text}</span></div>
     <div className="app-shell">
-      <SessionSidebar sessions={props.sessions} selectedId={props.selectedId} sessionsPhase={props.sessionsPhase}
+      <SessionSidebar sessions={props.sessions} projects={props.projects} query={props.query}
+        selectedId={props.selectedId} sessionsPhase={props.sessionsPhase}
         pending={props.pending} canCreate={props.canCreateSession} canDelete={props.canDeleteSession}
         onSelect={props.onSelectSession} onNew={props.onNewSession} onDelete={props.onDeleteSession}
-        onRetrySessions={props.onRetrySessions} onOpenSettings={props.onOpenSettings} />
+        onRetrySessions={props.onRetrySessions} onOpenSettings={props.onOpenSettings}
+        onQueryChange={props.onQueryChange} onPin={props.onPinSession} onArchive={props.onArchiveSession} />
       <main className="main-panel">
         <header className="topbar">
           <div><div className="top-label">当前会话</div><h1 title={session?.title || '开始使用 KAgent'}>{session?.title || '开始使用 KAgent'}</h1></div>

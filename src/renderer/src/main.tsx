@@ -86,6 +86,9 @@ function App(): React.JSX.Element {
   }, [announce])
   const [notice, setNotice] = useState('')
   // P0-7: an empty list is not the same as "not loaded yet".
+  const [projects, setProjects] = useState<Array<{ id: string; displayName: string }>>([])
+  const [query, setQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<Session[] | null>(null)
   const [sessionsPhase, setSessionsPhase] = useState<Phase>('loading')
   const [modelsPhase, setModelsPhase] = useState<Phase>('loading')
   const [modelsError, setModelsError] = useState('')
@@ -309,6 +312,15 @@ function App(): React.JSX.Element {
   }, [auditSyncRetry])
 
   useEffect(() => {
+    if (!api?.listProjects) return
+    let active = true
+    api.listProjects().then(items => { if (active) setProjects(items) }).catch(() => { /* display-only; retry on next meta change */ })
+    return () => { active = false }
+  }, [])
+  const refreshProjects = useCallback((): void => {
+    void api?.listProjects?.().then(items => setProjects(items)).catch(() => {})
+  }, [])
+  useEffect(() => {
     if (!selectedId) return
     // Each session opens at its latest output; do not carry a stale
     // "user scrolled up" state over from the previous session.
@@ -348,6 +360,15 @@ function App(): React.JSX.Element {
     void branchLoader.load(selectedId)
   }, [selectedId, session?.workspace, branchLoader])
   useEffect(() => { setReadinessNudge(false) }, [selectedId])
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (!trimmed || !api?.searchSessions) { setSearchResults(null); return }
+    const timer = setTimeout(() => {
+      void api.searchSessions!({ query: trimmed, scope: 'all' })
+        .then(items => setSearchResults(items)).catch(() => setSearchResults([]))
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [query])
   useEffect(() => { if (readiness.kind === 'ready') setReadinessNudge(false) }, [readiness.kind])
   useEffect(() => () => { if (followRaf.current !== null) cancelAnimationFrame(followRaf.current) }, [])
   // P1-1: the settings sheet behaves like a real dialog — focus moves inside,
@@ -462,6 +483,23 @@ function App(): React.JSX.Element {
       announce('会话已删除。')
     } catch (e) { setErrors((current) => setGlobalError(current, failure('删除会话失败。请重试。', e))) }
     finally { setPending((current) => markPending(current, key, false)) }
+  }
+  async function togglePin(session: Session): Promise<void> {
+    if (!api?.updateSessionMeta) return
+    try {
+      const updated = await api.updateSessionMeta({ sessionId: session.id, pinned: !session.pinnedAt })
+      setSessions(items => items.map(item => item.id === updated.id ? updated : item))
+      refreshProjects()
+    } catch (e) { setErrors((current) => setGlobalError(current, failure('置顶状态更新失败。请重试。', e))) }
+  }
+  async function toggleArchive(session: Session): Promise<void> {
+    if (!api?.updateSessionMeta) return
+    try {
+      const updated = await api.updateSessionMeta({ sessionId: session.id, archived: !session.archivedAt })
+      setSessions(items => items.map(item => item.id === updated.id ? updated : item))
+      announce(updated.archivedAt ? '任务已归档，可在搜索中找到。' : '任务已取消归档。')
+      refreshProjects()
+    } catch (e) { setErrors((current) => setGlobalError(current, failure('归档状态更新失败。请重试。', e))) }
   }
   function editProfile(profile: ModelProfile): void {
     setEditingId(profile.id)
@@ -633,13 +671,18 @@ function App(): React.JSX.Element {
   return <AppShell
     announcement={announcement}
     connected={connected}
-    sessions={sessions}
+    sessions={query.trim() && searchResults ? searchResults : sessions}
+    projects={projects}
+    query={query}
     selectedId={selectedId}
     sessionsPhase={sessionsPhase}
     pending={pending}
     canCreateSession={Boolean(api?.createSession)}
     canDeleteSession={Boolean(api?.deleteSession)}
     onSelectSession={setSelectedId}
+    onQueryChange={setQuery}
+    onPinSession={(session) => void togglePin(session)}
+    onArchiveSession={(session) => void toggleArchive(session)}
     onNewSession={() => void newSession()}
     onDeleteSession={(item) => void removeSession(item)}
     onRetrySessions={() => void refreshSessions()}

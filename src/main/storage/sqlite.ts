@@ -288,7 +288,16 @@ export class SqliteStore {
 
   listSessions(): Session[] {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
+      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
+  }
+
+  /** Explicit rename; placeholder normalization never overwrites a chosen title. */
+  renameSession(id: string, title: string): void {
+    if (!uuid.test(id)) throw new TypeError('Invalid sessionId');
+    const name = title.trim();
+    if (!name || name.length > 200) throw new TypeError('Invalid title');
+    if (this.db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(name, id).changes !== 1) throw new Error('Session not found');
   }
 
   /** Keyset page over sessions. The cursor is (updatedAt,id), never an offset,
@@ -307,6 +316,7 @@ export class SqliteStore {
       params.push(input.cursor.updatedAt, input.cursor.updatedAt, input.cursor.id);
     }
     const rows = this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
+      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE ${where}
       ORDER BY updated_at DESC, id DESC LIMIT ?`).all(...params, input.limit + 1) as Session[];
     const more = rows.length > input.limit;
@@ -326,6 +336,7 @@ export class SqliteStore {
     const archivedClause = scope === 'active' ? 'archived_at IS NULL' : scope === 'archived' ? 'archived_at IS NOT NULL' : '1=1';
     const like = '%' + query.replace(/[\\%_]/g, ch => '\\' + ch) + '%';
     return this.db.prepare(`SELECT s.id, s.title, s.workspace_path AS workspacePath, s.model_profile_id AS modelProfileId,
+      s.project_id AS projectId, s.pinned_at AS pinnedAt, s.archived_at AS archivedAt,
       s.created_at AS createdAt, s.updated_at AS updatedAt FROM sessions s
       WHERE ${archivedClause.replace(/archived_at/g, 's.archived_at')}
       AND (s.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m

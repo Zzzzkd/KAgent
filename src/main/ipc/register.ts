@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
@@ -11,6 +11,8 @@ export interface AppService {
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
   getPreference(key: string): Promise<unknown>;
+  updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
+  listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
@@ -53,6 +55,9 @@ const sessionQuery = z.object({ cursor: sessionCursor.nullable().optional(), lim
 const sessionSearch = z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).optional(), scope: z.enum(['active', 'archived', 'all']).optional() }).strict();
 const saveDraftInput = z.object({ sessionId: id, text: z.string().max(64 * 1024), expectedRevision: z.number().int().min(1).nullable() }).strict();
 const preferenceKey = z.string().regex(/^[a-z0-9._-]{1,64}$/);
+const updateSessionMeta = z.object({ sessionId: id, title: z.string().trim().min(1).max(200).optional(),
+  pinned: z.boolean().optional(), archived: z.boolean().optional() }).strict().refine(value =>
+    value.title !== undefined || value.pinned !== undefined || value.archived !== undefined);
 const runEventsQuery = z.object({ sessionId: id, runId: id, afterSeq: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
@@ -94,6 +99,8 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:loadDraft': arg => service.loadDraft(id.parse(arg)),
     'kagent:getPreference': arg => service.getPreference(preferenceKey.parse(arg)),
     'kagent:readRunEvents': arg => service.readRunEvents(runEventsQuery.parse(arg)),
+    'kagent:updateSessionMeta': arg => service.updateSessionMeta(updateSessionMeta.parse(arg)),
+    'kagent:listProjects': arg => { z.undefined().parse(arg); return service.listProjects(); },
     'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),

@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 6,
+ "completed": 7,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -166,12 +166,24 @@
     "P3-03",
     "P3-04"
    ],
-   "status": "pending",
+   "status": "completed",
    "files_created": [],
-   "files_modified": [],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "src/shared/api.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/renderer/src/features/projects/SessionSidebar.tsx",
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/main.tsx",
+    "tests/unit/app-shell.test.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T18:40:00+08:00",
+   "result": "两级项目导航落地：侧栏按项目分组显示任务（未分组/已归档独立分组），搜索框 250ms 防抖走 searchSessions(scope all) 显示结果组；每行提供置顶/归档切换与删除；updateSessionMeta（title/pinned/archived，zod 校验至少一个字段）+ listProjects 全链路接线；store renameSession（200 字符上限）；Session 类型暴露 projectId/pinnedAt/archivedAt 且三项查询 SELECT 同步扩展。挂载测试新增 2 例：项目组渲染 + 置顶走 updateSessionMeta 并刷新 listProjects；搜索框路由到 searchSessions 并渲染结果。全套 659 通过、类型检查与构建通过。",
    "planned_locations": [
     "projects",
     "sidebar"

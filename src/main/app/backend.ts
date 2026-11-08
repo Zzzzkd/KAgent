@@ -93,9 +93,11 @@ export class DesktopBackend implements ApplicationBackend {
       if (!renamed) { try { unlinkSync(tmp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } }
     }
   }
-  private session(s: { id: string; title: string; workspacePath: string; modelProfileId: string | null; createdAt: string; updatedAt: string }): Session {
+  private session(s: { id: string; title: string; workspacePath: string; modelProfileId: string | null; createdAt: string; updatedAt: string;
+    projectId?: string | null; pinnedAt?: string | null; archivedAt?: string | null }): Session {
     // The empty workspacePath is the single source of truth for chat-only sessions.
-    return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt, modelProfileId: s.modelProfileId ?? null };
+    return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt,
+      modelProfileId: s.modelProfileId ?? null, projectId: s.projectId ?? null, pinnedAt: s.pinnedAt ?? null, archivedAt: s.archivedAt ?? null };
   }
   async listSessions(): Promise<Session[]> { this.ensureOpen(); return this.store.listSessions().map(s => this.session(s)); }
   async listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }) {
@@ -129,6 +131,23 @@ export class DesktopBackend implements ApplicationBackend {
     return this.store.loadDraft(sessionId) ?? null;
   }
   async getPreference(key: string): Promise<unknown> { this.ensureOpen(); return this.store.getPreference(key); }
+  async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }): Promise<Session> {
+    this.ensureOpen();
+    const current = this.store.getSession(input.sessionId);
+    if (!current) throw new SafeAppError('会话不存在。');
+    try {
+      if (typeof input.title === 'string') this.store.renameSession(input.sessionId, input.title);
+      if (typeof input.pinned === 'boolean') this.store.projects.setSessionPinned(input.sessionId, input.pinned ? new Date().toISOString() : null);
+      if (typeof input.archived === 'boolean') this.store.projects.setSessionArchived(input.sessionId, input.archived ? new Date().toISOString() : null);
+    } catch (error) {
+      if (error instanceof TypeError) throw new SafeAppError('无效的名称或状态。');
+      throw error;
+    }
+    const row = this.store.getSession(input.sessionId)!;
+    const meta = this.store.projects.getSessionMeta(input.sessionId)!;
+    return this.session({ ...row, projectId: meta.projectId, pinnedAt: meta.pinnedAt, archivedAt: meta.archivedAt });
+  }
+  async listProjects() { this.ensureOpen(); return this.store.projects.listProjects(); }
   async setPreference(key: string, value: unknown): Promise<void> { this.ensureOpen(); this.store.setPreference(key, value); }
   async createSession(workspace: string, modelProfileId: string | null = null): Promise<Session> {
     this.ensureOpen();

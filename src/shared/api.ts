@@ -1,7 +1,13 @@
 /** Derived from workspace: an empty workspace has no root, no file tools and no approval path. */
 export type SessionMode = 'workspace' | 'chat';
 /** modelProfileId is a per-session snapshot; null/undefined follows the current default. */
-export interface Session { id: string; title: string; workspace: string; mode: SessionMode; createdAt: string; updatedAt: string; modelProfileId?: string | null }
+export interface Session {
+  id: string; title: string; workspace: string; mode: SessionMode; createdAt: string; updatedAt: string;
+  modelProfileId?: string | null;
+  /** Project grouping and list state; null/absent means ungrouped or unset. */
+  projectId?: string | null; pinnedAt?: string | null; archivedAt?: string | null;
+}
+export interface UpdateSessionMetaInput { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }
 export interface Message { id: string; sessionId: string; role: 'user' | 'assistant' | 'tool' | 'system'; content: string; createdAt: string }
 // unknown indicates an interrupted record whose actual outcome (including side effects) is unknown.
 export interface AuditToolCall { id: string; sessionId: string; name: 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown'; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
@@ -105,6 +111,8 @@ export interface KAgentApi {
   saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<DraftView | null>;
   readRunEvents(input: RunEventsInput): Promise<RunEventsPage>;
+  updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
+  listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
   getPreference(key: string): Promise<unknown>;
   setPreference(key: string, value: unknown): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<void>;
