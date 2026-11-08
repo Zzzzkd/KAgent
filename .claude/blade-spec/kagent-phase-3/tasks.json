@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 3,
+ "completed": 4,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -262,12 +262,15 @@
    "depends_on": [
     "P3-02"
    ],
-   "status": "pending",
-   "files_created": [],
+   "status": "completed",
+   "files_created": [
+    "src/main/workspace/git-service.ts",
+    "tests/unit/workspace/git-service.test.ts"
+   ],
    "files_modified": [],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T16:20:00+08:00",
+   "result": "GitService 只读服务：固定 hardened 参数（--no-pager/--no-optional-locks/core.fsmonitor=false/core.hooksPath=）+ 受限环境（剥离 GIT_*、GIT_TERMINAL_PROMPT=0）+ 10s 超时与 8MiB 输出上限；status 用 porcelain=v2 -z 解析（NUL 分隔，空格/引号/中文文件名、rename 原路径、unmerged、untracked 全覆盖）；diff 在仓库配置外部 filter driver 时返回 unsupported（探针 exit 1=无匹配按正常处理）；.git 指针文件只读校验（bogus 目标 fail-closed），linked worktree 识别并从其 gitDir 读 HEAD；非 Git 目录 unavailable。8 个测试：解析器 2、固定参数与环境契约 3、真 git 集成 3（真实 temp 仓库验证 status/diff/worktree/非 Git）。全套 645 通过、类型检查通过。",
    "planned_locations": [
     "workspace/git-service"
    ],
