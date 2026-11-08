@@ -14,7 +14,9 @@ import type { ToolActivities } from '../../tool-activity'
 import type { LiveView } from '../../live-turn'
 import { RunTimelineView } from '../runs/RunTimeline'
 import { VerificationPanel } from '../verification/VerificationPanel'
+import { ReviewPanel } from '../review/ReviewPanel'
 import type { RunTimeline } from '../../state/run-events'
+import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../../shared/api'
 
 export function messageLabel(message: LiveView): string {
   if (message.role === 'user') return message.state === 'failed' ? '你 · 发送失败' : message.state === 'pending' ? '你 · 正在发送' : '你'
@@ -32,6 +34,12 @@ export interface MessageColumnProps {
   runHistoryError: string | undefined
   executionItems: ExecutionResults[string]
   timelines: RunTimeline[]
+  changes: SessionChangeSummary[]
+  workspace: WorkspaceChanges | null
+  onExpandChange: (changeId: string) => Promise<ChangeDiffPage>
+  onRevertChange: (changeId: string) => Promise<RevertOutcome>
+  onRevertOutcome: (changeId: string, outcome: RevertOutcome) => void
+  onLoadWorkspace: () => void
   visible: LiveView[]
   messagePhase: Phase
   contextAdjusted: boolean
@@ -67,6 +75,9 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <ExecutionResultList items={props.executionItems} />
       <RunTimelineView timelines={props.timelines} />
       <VerificationPanel sessionId={session.id} runId={props.run?.id} verifications={props.run?.verifications ?? []} readLog={props.readLog} />
+      <ReviewPanel sessionId={session.id} hasWorkspace={Boolean(session.workspace)} changes={props.changes}
+        workspace={props.workspace} onExpandChange={props.onExpandChange} onRevert={props.onRevertChange}
+        onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} />
       {props.visible.length
         ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
           <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>

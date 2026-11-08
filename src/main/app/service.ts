@@ -20,6 +20,14 @@ export interface ApplicationBackend {
   saveDraft(input: { sessionId: string; text: string; expectedRevision: number | null }): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
+  listSessionChanges(sessionId: string): Promise<unknown[]>;
+  readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
+  proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<{ status: string; guidance?: string; path?: string }>;
+  getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
+  listSessionChanges(sessionId: string): Promise<unknown[]>;
+  readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
+  proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<{ status: string; guidance?: string; path?: string }>;
+  getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
   getPreference(key: string): Promise<unknown>;
   updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
@@ -99,6 +107,10 @@ export class ApplicationService implements AppService {
   async saveDraft(input: { sessionId: string; text: string; expectedRevision: number | null }) { return this.backend.saveDraft(input); }
   async loadDraft(sessionId: string) { return this.backend.loadDraft(sessionId); }
   async readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }) { return this.backend.readRunEvents(input); }
+  async listSessionChanges(sessionId: string) { return this.backend.listSessionChanges(sessionId); }
+  async readChangeDiff(sessionId: string, changeId: string) { return this.backend.readChangeDiff(sessionId, changeId); }
+  async proposeRevert(sessionId: string, changeId: string) { return this.backend.proposeRevert(sessionId, changeId, event => this.emit(event as AppEvent)); }
+  async getWorkspaceChanges(sessionId: string) { return this.backend.getWorkspaceChanges(sessionId); }
   async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
   async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }) { return this.backend.updateSessionMeta(input); }
   async listProjects() { return this.backend.listProjects(); }

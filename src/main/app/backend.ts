@@ -12,6 +12,8 @@ import { CONTEXT_LIMIT_ERROR, MAX_CONTEXT_BYTES, MAX_CONTEXT_MESSAGES,
 import { runCoordinatedAgent, type VerificationBridge } from '../agent/run-coordinator';
 import { priorFactCard, selectHistoryWindow } from '../agent/history-window';
 import { Workspace } from '../workspace/workspace';
+import { GitService } from '../workspace/git-service';
+import { revertEdits, unifiedDiff } from '../workspace/revert-plan';
 import { LIMITS, listFiles, readFileChunk, searchFiles } from '../tools/read-only';
 import { defineTool } from '../tools/registry';
 import { ChangeApprovalManager, MAX_MODEL_CHANGE_BYTES } from '../permissions/change-approval';
@@ -118,6 +120,111 @@ export class DesktopBackend implements ApplicationBackend {
       throw new SafeAppError('草稿保存失败：内容超过大小限制或输入无效。');
     }
   }
+  private readonly git = new GitService();
+
+  /** Task-ledger changes for recent runs of one session; evidence bodies are
+   * read separately and expire after the retention window. */
+  async listSessionChanges(sessionId: string) {
+    this.ensureOpen();
+    if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
+    const runs = this.store.runs.recentForSession(sessionId).slice(0, 20);
+    const changes = [];
+    for (const run of runs) {
+      for (const record of this.store.fileChanges.forRun(run.id)) {
+        changes.push({ changeId: record.id, runId: record.runId, relativePath: record.relativePath,
+          operation: record.operation, decision: record.decision, status: record.status,
+          beforeHash: record.beforeHash, afterHash: record.afterHash,
+          evidenceAvailable: record.evidence !== null, createdAt: record.createdAt });
+      }
+    }
+    return changes;
+  }
+
+  /** Display diff from retained evidence; expired bodies are never reconstructed
+   * from current files. exact_replacements renders as paired hunks. */
+  async readChangeDiff(sessionId: string, changeId: string) {
+    this.ensureOpen();
+    const record = this.store.fileChanges.get(changeId);
+    if (!record || this.store.runs.ownerSession(record.runId) !== sessionId) throw new SafeAppError('变更记录不存在。');
+    if (!record.evidence) return { available: false, diff: '', kind: 'expired' as const };
+    if (record.evidence.kind === 'exact_replacements') {
+      const newline = String.fromCharCode(10);
+      const escape = (text: string): string => text.split(newline).join(String.fromCharCode(92) + 'n');
+      const diff = record.evidence.edits
+        .map(edit => `@@ ${record.relativePath}${newline}-${escape(edit.oldText)}${newline}+${escape(edit.newText)}`)
+        .join(newline + newline);
+      return { available: true, diff, kind: 'exact' as const };
+    }
+    return { available: true, diff: unifiedDiff(record.evidence.before ?? '', record.evidence.after, record.relativePath), kind: 'full' as const };
+  }
+
+  /** User-initiated revert: verify the current file still matches the recorded
+   * after state, then propose an inverse patch through the normal approval flow.
+   * External edits stop the revert; created files are never auto-deleted. */
+  async proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void) {
+    this.ensureOpen();
+    const session = this.store.getSession(sessionId);
+    if (!session?.workspacePath) throw new SafeAppError('该会话没有绑定工作区，无法撤销。');
+    const record = this.store.fileChanges.get(changeId);
+    if (!record || this.store.runs.ownerSession(record.runId) !== sessionId) throw new SafeAppError('变更记录不存在。');
+    if (record.operation === 'create') return { status: 'create-unsupported' as const,
+      guidance: '该修改新建了文件；撤销不会隐式删除。如需移除请手动处理，或让任务提出清空该文件内容的修改并逐次审批。' };
+    if (!record.evidence) return { status: 'evidence-expired' as const,
+      guidance: '原始修改内容已过保留期，无法生成可靠的撤销提案。' };
+    const workspace = await Workspace.bind(session.workspacePath);
+    let current = '';
+    try {
+      let offset = 0;
+      for (;;) {
+        const chunk = await readFileChunk(workspace, record.relativePath, { offset, limit: 8192 });
+        current += chunk.content;
+        if (chunk.nextOffset === null) break;
+        offset = chunk.nextOffset;
+      }
+    } catch {
+      return { status: 'conflict' as const, guidance: '文件已不存在或不可读；撤销提案已停止。' };
+    }
+    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex');
+    if (currentHash !== record.afterHash) return { status: 'conflict' as const,
+      guidance: '文件在修改之后又发生了外部变化；撤销提案已停止。请先核对当前内容。' };
+    const proposal = await this.changes.proposePatch({ workspaceRoot: workspace.root,
+      relativePath: record.relativePath, expectedVersion: record.afterHash,
+      edits: revertEdits(record.evidence), description: `撤销本次修改：${record.relativePath}` });
+    const approved = await new Promise<boolean>(resolve => {
+      this.approvals.set(proposal.id, { sessionId, proposalVersion: proposal.proposalVersion, resolve });
+      publish({ type: 'approval', sessionId, revert: true, proposal: { id: proposal.id, proposalVersion: proposal.proposalVersion,
+        relativePath: proposal.relativePath, operation: proposal.operation,
+        before: proposal.oldContent ?? '', after: proposal.newContent, description: proposal.description } });
+    });
+    if (approved) {
+      const applied = await this.changes.approve(proposal.id);
+      publish({ type: 'approval_result', sessionId, revert: true, proposal: { id: proposal.id, status: 'applied',
+        relativePath: proposal.relativePath } });
+      return { status: 'applied' as const, path: proposal.relativePath };
+    }
+    this.changes.reject(proposal.id);
+    publish({ type: 'approval_result', sessionId, revert: true, proposal: { id: proposal.id, status: 'rejected', relativePath: proposal.relativePath } });
+    return { status: 'rejected' as const };
+  }
+
+  /** Read-only workspace-wide changes via the hardened Git service. */
+  async getWorkspaceChanges(sessionId: string) {
+    this.ensureOpen();
+    const session = this.store.getSession(sessionId);
+    if (!session?.workspacePath) return { available: false, reason: 'no-workspace' as const };
+    const workspace = await Workspace.bind(session.workspacePath);
+    const status = await this.git.status(workspace.root);
+    if (status.kind !== 'ok') {
+      return status.kind === 'unavailable'
+        ? { available: false, reason: 'not-a-repository' as const }
+        : { available: false, reason: 'git-failed' as const };
+    }
+    const diff = await this.git.diff(workspace.root);
+    const patch = diff.kind === 'ok' ? diff.value : '';
+    return { available: true, entries: status.value, patch,
+      diffUnsupported: diff.kind === 'unsupported' ? '仓库配置了外部 filter，已停用文本 diff' : null };
+  }
+
   async readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }) {
     this.ensureOpen();
     if (!this.store.getSession(input.sessionId)) throw new SafeAppError('会话不存在。');

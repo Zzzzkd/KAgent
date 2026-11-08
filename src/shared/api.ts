@@ -66,6 +66,22 @@ export interface BranchInfo { name: string; detached: boolean }
 
 import type { RunEvent } from './agent-protocol';
 
+export interface SessionChangeSummary {
+  changeId: string; runId: string; relativePath: string; operation: 'create' | 'modify';
+  decision: string | null; status: string; beforeHash: string | null; afterHash: string;
+  evidenceAvailable: boolean; createdAt: string;
+}
+export interface ChangeDiffPage { available: boolean; diff: string; kind: 'exact' | 'full' | 'expired' }
+export type RevertOutcome =
+  | { status: 'applied'; path: string }
+  | { status: 'rejected' }
+  | { status: 'conflict'; guidance: string }
+  | { status: 'create-unsupported'; guidance: string }
+  | { status: 'evidence-expired'; guidance: string };
+export interface WorkspaceStatusEntry { area: string; path: string; origPath?: string }
+export interface WorkspaceChanges { available: boolean; reason?: string; entries?: WorkspaceStatusEntry[];
+  patch?: string; diffUnsupported?: string | null }
+
 /** Durable run-event page: seq-validated at the store boundary. */
 export interface RunEventsPage { events: RunEvent[]; lastSeq: number }
 export interface RunEventsInput { sessionId: string; runId: string; afterSeq?: number; limit?: number }
@@ -111,6 +127,11 @@ export interface KAgentApi {
   saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<DraftView | null>;
   readRunEvents(input: RunEventsInput): Promise<RunEventsPage>;
+  listSessionChanges(sessionId: string): Promise<SessionChangeSummary[]>;
+  readChangeDiff(sessionId: string, changeId: string): Promise<ChangeDiffPage>;
+  /** Revert goes through the standard patch approval card; conflicts stop it. */
+  proposeRevert(sessionId: string, changeId: string): Promise<RevertOutcome>;
+  getWorkspaceChanges(sessionId: string): Promise<WorkspaceChanges>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
   getPreference(key: string): Promise<unknown>;

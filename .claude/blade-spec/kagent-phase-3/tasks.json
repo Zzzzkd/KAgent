@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 8,
+ "completed": 9,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -248,12 +248,27 @@
     "P3-06",
     "P3-09"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/main/workspace/revert-plan.ts",
+    "src/renderer/src/features/review/ReviewPanel.tsx",
+    "tests/unit/workspace/revert-plan.test.ts",
+    "tests/integration/review-revert.test.ts"
+   ],
+   "files_modified": [
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/shared/api.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T19:00:00+08:00",
+   "result": "变更审查面板落地：双来源标签页——「本次任务改动」（file_changes 台账：路径/操作/状态/证据过期标记，展开按需读取 evidence 重建 diff：exact_replacements 配对 hunk、full_file unifiedDiff）与「工作区全部改动」（GitService status+patch，非 Git/失败/外部 filter 停用各有明确提示）——来源分离不混用。逆向撤销：proposeRevert 校验当前文件哈希等于 afterHash（外部变化 → conflict 停止不触碰文件），经 proposePatch 生成逆向提案走标准审批卡（revert 事件绕过活动请求门控按会话路由）；create 文件拒绝隐式删除并给指引；过期证据拒绝。5 个集成测试（真后端+临时工作区）：清单/diff、撤销 happy path（恢复 before 字节）、外部修改冲突、create 拒绝、保留期过期。全套 672 通过、类型检查与构建通过。",
    "planned_locations": [
     "review",
     "file_changes"

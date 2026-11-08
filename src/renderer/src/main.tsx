@@ -21,6 +21,7 @@ import {
 } from './action-state'
 import { AppShell, type Approval } from './app/AppShell'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
+import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
 import './tokens.css'
 import './style.css'
 import './extra.css'
@@ -47,6 +48,9 @@ function App(): React.JSX.Element {
   const [runHistory, setRunHistory] = useState<Record<string, RunHistoryItem[]>>({})
   const [runHistoryErrors, setRunHistoryErrors] = useState<Record<string, string>>({})
   const [runTimelines, setRunTimelines] = useState(emptyRunEvents)
+  const [sessionChanges, setSessionChanges] = useState<SessionChangeSummary[]>([])
+  const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChanges | null>(null)
+  const [revertOutcomes, setRevertOutcomes] = useState<Record<string, RevertOutcome>>({})
   const [toolActivities, setToolActivities] = useState<ToolActivities>({})
   const [contextAdjusted, setContextAdjusted] = useState<Record<string, boolean>>({})
   const [auditBySession, setAuditBySession] = useState<Record<string, AuditSummary>>({})
@@ -221,6 +225,22 @@ function App(): React.JSX.Element {
       if (handleAuditInvalidation(event, (id) => { if (api?.listAudit) loadAudit(id) })) return
       // The timeline records every session's durable facts, live or in background.
       setRunTimelines(current => applyLiveEvent(current, event))
+      // Revert approvals carry no requestId (user-initiated, outside any run);
+      // they route per-session and must bypass the active-request gate.
+      if ((event as { revert?: unknown }).revert === true && (event.type === 'approval' || event.type === 'approval_result')) {
+        if (event.type === 'approval' && event.sessionId && event.proposal && typeof event.proposal === 'object') {
+          const id = event.sessionId; const proposal = event.proposal as Omit<Approval, 'sessionId'>;
+          setApprovals(current => ({ ...current, [id]: { ...proposal, sessionId: id } }));
+        }
+        if (event.type === 'approval_result' && event.sessionId && event.proposal && typeof event.proposal === 'object') {
+          const proposal = event.proposal as { id?: unknown; status?: unknown; relativePath?: unknown };
+          if (typeof proposal.id === 'string') {
+            clearApproval(event.sessionId, proposal.id);
+            setExecutionResults(current => updateExecutionResults(current, event));
+          }
+        }
+        return;
+      }
       // Never let an older task mutate the current request's UI.
       if (!matchesActiveRequest(activeRequests.current, event)) return
       if (event.sessionId && typeof event.requestId === 'string') {
@@ -353,6 +373,26 @@ function App(): React.JSX.Element {
     })()
     return () => { active = false }
   }, [selectedId])
+  // Task-ledger changes for the reviewed session.
+  useEffect(() => {
+    if (!selectedId || !api?.listSessionChanges) { setSessionChanges([]); return }
+    let active = true
+    void api.listSessionChanges!(selectedId).then(items => { if (active) setSessionChanges(items) }).catch(() => { if (active) setSessionChanges([]) })
+    setWorkspaceChanges(null)
+    return () => { active = false }
+  }, [selectedId])
+  const loadWorkspaceChanges = useCallback((): void => {
+    if (!selectedId || !api?.getWorkspaceChanges) return
+    void api.getWorkspaceChanges!(selectedId).then(view => setWorkspaceChanges(view)).catch(() => setWorkspaceChanges({ available: false, reason: 'git-failed' }))
+  }, [selectedId])
+  const onRevertOutcome = useCallback((changeId: string, outcome: RevertOutcome): void => {
+    setRevertOutcomes(current => ({ ...current, [changeId]: outcome }))
+    if (outcome.status === 'applied') {
+      announce('撤销提案已应用；文件已恢复到修改前的内容。')
+      if (selectedId && api?.listSessionChanges) void api.listSessionChanges!(selectedId).then(items => setSessionChanges(items)).catch(() => {})
+    }
+    if (outcome.status === 'rejected') announce('撤销提案已拒绝，文件未修改。')
+  }, [selectedId, announce])
   // The branch chip refreshes on session switch, after binding (workspace dep), and at
   // each saved message below; deliberately no polling, matching the rest of the app.
   useEffect(() => {
@@ -700,6 +740,12 @@ function App(): React.JSX.Element {
     runHistoryError={session ? runHistoryErrors[session.id] : undefined}
     executionItems={session ? executionResults[session.id] ?? [] : []}
     timelines={session ? sessionTimelines(runTimelines, session.id) : []}
+    changes={sessionChanges}
+    workspace={workspaceChanges}
+    onExpandChange={(changeId) => api!.readChangeDiff!(selectedId ?? '', changeId)}
+    onRevertChange={(changeId) => api!.proposeRevert!(selectedId ?? '', changeId)}
+    onRevertOutcome={onRevertOutcome}
+    onLoadWorkspace={loadWorkspaceChanges}
     visible={visible}
     messagePhase={messagePhase}
     contextAdjusted={Boolean(session && contextAdjusted[session.id])}

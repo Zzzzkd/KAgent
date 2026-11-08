@@ -10,6 +10,10 @@ export interface AppService {
   saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
+  listSessionChanges(sessionId: string): Promise<unknown[]>;
+  readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
+  proposeRevert(sessionId: string, changeId: string): Promise<{ status: string; guidance?: string; path?: string }>;
+  getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
   getPreference(key: string): Promise<unknown>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
@@ -58,6 +62,7 @@ const preferenceKey = z.string().regex(/^[a-z0-9._-]{1,64}$/);
 const updateSessionMeta = z.object({ sessionId: id, title: z.string().trim().min(1).max(200).optional(),
   pinned: z.boolean().optional(), archived: z.boolean().optional() }).strict().refine(value =>
     value.title !== undefined || value.pinned !== undefined || value.archived !== undefined);
+const changeId = z.string().regex(/^[a-f0-9]{64}$/);
 const runEventsQuery = z.object({ sessionId: id, runId: id, afterSeq: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
@@ -101,6 +106,10 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:readRunEvents': arg => service.readRunEvents(runEventsQuery.parse(arg)),
     'kagent:updateSessionMeta': arg => service.updateSessionMeta(updateSessionMeta.parse(arg)),
     'kagent:listProjects': arg => { z.undefined().parse(arg); return service.listProjects(); },
+    'kagent:listSessionChanges': arg => service.listSessionChanges(id.parse(arg)),
+    'kagent:readChangeDiff': arg => service.readChangeDiff(id.parse(arg), changeId.parse(arg)),
+    'kagent:proposeRevert': arg => service.proposeRevert(id.parse(arg), changeId.parse(arg)),
+    'kagent:getWorkspaceChanges': arg => service.getWorkspaceChanges(id.parse(arg)),
     'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
