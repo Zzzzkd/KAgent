@@ -1,0 +1,91 @@
+import React from 'react'
+import type { AuditSummary, RunHistoryItem, Session, VerificationLogPage } from '../../../../shared/api'
+import { ExecutionResultList } from '../../execution-result'
+import { ToolActivityList } from '../../tool-activity'
+import { RunOutcomeCard } from '../../run-view'
+import { Markdown } from '../../markdown-view'
+import { ErrorNote } from '../../error-note'
+import { type Issue } from '../../action-state'
+import { auditStatus } from '../../audit-status'
+import { auditTone, toneClass } from '../../status-tone'
+import { phaseHint, type Phase } from '../../load-phase'
+import type { ExecutionResults } from '../../execution-result'
+import type { ToolActivities } from '../../tool-activity'
+import type { LiveView } from '../../live-turn'
+
+export function messageLabel(message: LiveView): string {
+  if (message.role === 'user') return message.state === 'failed' ? '你 · 发送失败' : message.state === 'pending' ? '你 · 正在发送' : '你'
+  if (message.role === 'assistant') return message.state === 'streaming' ? 'KAgent · 正在回复'
+    : message.state === 'unpersisted' ? 'KAgent · 本次输出未保存到历史' : 'KAgent'
+  return message.role === 'tool' ? '工具记录' : '系统'
+}
+
+export interface MessageColumnProps {
+  session: Session | undefined
+  canListMessages: boolean
+  canListAudit: boolean
+  readLog: ((input: { sessionId: string; runId: string; verificationId: string; offset: number }) => Promise<VerificationLogPage>) | undefined
+  run: RunHistoryItem | undefined
+  runHistoryError: string | undefined
+  executionItems: ExecutionResults[string]
+  visible: LiveView[]
+  messagePhase: Phase
+  contextAdjusted: boolean
+  toolItems: ToolActivities[string]
+  audit: AuditSummary | undefined
+  auditPhase: Phase
+  auditError: Issue | null
+  auditSyncError: Issue | null
+  canRetryAuditSync: boolean
+  running: boolean
+  onCopyLink: (ok: boolean) => void
+  onRetryMessages: () => void
+  onRetryRunHistory: () => void
+  onRetryAuditSync: () => void
+}
+
+/** Center column: welcome (no session), the message flow, tool activity and the audit summary. */
+export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
+  const { session } = props
+  return !session
+    ? <div className="welcome">
+      <div className="welcome-icon">✳</div>
+      <p className="eyebrow">KAGENT WORKSPACE</p>
+      <h2>有什么可以帮你？</h2>
+      <p>新建会话即可开始对话；需要读写本地文件时，再为当前会话选择工作区。未绑定工作区的会话没有任何文件工具，也不会读取本地文件。</p>
+      <p>使用时，你的消息及任务所需的工作区文件内容可能发送至所配置的模型服务；聊天记录保存在本地。请仅选择你愿意共享的工作区和内容。</p>
+      <div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div>
+    </div>
+    : <div className="message-column">
+      {!props.canListMessages && <p className="help">消息历史接口尚未接入。</p>}
+      <RunOutcomeCard sessionId={session.id} run={props.running ? undefined : props.run} readLog={props.readLog} />
+      {props.runHistoryError && <div className="alert" role="alert">{props.runHistoryError}<button type="button" onClick={props.onRetryRunHistory}>重试</button></div>}
+      <ExecutionResultList items={props.executionItems} />
+      {props.visible.length
+        ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
+          <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>
+          <div className="message-body">
+            <div className="message-label">{messageLabel(message)}</div>
+            <div className="message-content">{message.role === 'assistant' ? <Markdown text={message.content} onCopyLink={props.onCopyLink} /> : message.content}</div>
+          </div>
+        </article>)}
+          <details className="tech message-tech"><summary>技术详情 · 模型文本</summary><p className="help">助手文本由模型生成，未经执行验证；工具调用与审批结果来自执行事件。本页的工具记录与执行结果只保留本次打开期间，重启后以审计记录为准。</p></details></>
+        : props.messagePhase === 'loading'
+          ? <p className="help">正在加载消息…</p>
+          : props.messagePhase === 'error'
+            ? <div className="alert" role="alert"><div className="alert-body"><p>消息加载失败。请点击「重试」；若持续失败，请重新打开该会话。</p></div><button type="button" className="alert-action" onClick={props.onRetryMessages} aria-label="重试加载消息">重试</button></div>
+            : <div className="empty-conversation"><div className="welcome-icon small">✳</div><h2>准备好开始了吗？</h2><p>描述你的目标，KAgent 将在此显示会话内容。</p></div>}
+      <>{props.contextAdjusted && <p className="help context-notice" role="status">已整理本次任务较早的读取内容；完整工具结果仍可在本地展开。</p>}<ToolActivityList items={props.toolItems} /></>
+      <section aria-label="历史审计摘要">
+        {props.auditSyncError && <div className="audit-sync"><ErrorNote issue={props.auditSyncError} />{props.canRetryAuditSync && <button type="button" className="empty-retry" onClick={props.onRetryAuditSync}>重试同步</button>}</div>}
+        {props.auditError && <ErrorNote issue={props.auditError} />}
+        <details className="tech audit-tech"><summary>技术详情 · 审计记录{(props.audit?.toolCalls.length ?? 0) + (props.audit?.approvals.length ?? 0) > 0 ? `（${(props.audit?.toolCalls.length ?? 0) + (props.audit?.approvals.length ?? 0)} 项）` : ''}</summary>
+          <p className="help">只记录工具与审批状态，不含文件路径、参数或内容。记录 ID 供排查使用。</p>
+          {!props.canListAudit && <p className="help">历史摘要接口尚未接入。</p>}          {!props.audit?.toolCalls.length && !props.audit?.approvals.length && <p className="help">{props.auditPhase === 'loading' ? '正在加载审计记录…' : props.auditPhase === 'error' ? '审计记录加载失败' : '暂无审计记录。'}</p>}
+          {props.audit?.toolCalls.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`tool-${item.id}`}>工具 {item.name} · {auditStatus(item.status)} · {item.createdAt} · 记录 {item.id}</div>)}
+          {props.audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}
+        </details>
+      </section>
+      {props.running && <div className="working"><span className="running-dot" /> 任务进行中</div>}
+    </div>
+}

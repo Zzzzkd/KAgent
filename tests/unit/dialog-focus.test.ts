@@ -60,13 +60,16 @@ describe('focusable selector', () => {
 // The maths above is only useful if the dialog actually uses it. Guard the
 // wiring, the same way ui-layering.test.ts guards the CSS contract.
 describe('settings dialog wiring', () => {
+  // Markup guards point at the modal component; focus-trap logic stayed in the
+  // composition root (main.tsx) where the dialog open state lives.
+  const settingsTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/features/settings/ModelSettings.tsx', import.meta.url)), 'utf8');
   const mainTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/main.tsx', import.meta.url)), 'utf8');
 
   it('renders a modal dialog with an addressable container', () => {
-    expect(mainTsx).toContain('role="dialog"');
-    expect(mainTsx).toContain('aria-modal="true"');
-    expect(mainTsx).toContain('ref={settingsDialogRef}');
-    expect(mainTsx).toContain('aria-labelledby="settings-title"');
+    expect(settingsTsx).toContain('role="dialog"');
+    expect(settingsTsx).toContain('aria-modal="true"');
+    expect(settingsTsx).toContain('ref={props.dialogRef}');
+    expect(settingsTsx).toContain('aria-labelledby="settings-title"');
   });
 
   it('traps Tab, closes on Escape and restores focus', () => {

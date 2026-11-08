@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 2,
+ "completed": 3,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -112,12 +112,25 @@
    "depends_on": [
     "P3-01"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/features/projects/SessionSidebar.tsx",
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    "src/renderer/src/features/conversation/Composer.tsx",
+    "src/renderer/src/features/settings/ModelSettings.tsx",
+    "src/renderer/src/components/icons.tsx",
+    "tests/unit/app-shell.test.tsx"
+   ],
+   "files_modified": [
+    "src/renderer/src/main.tsx",
+    "tests/unit/dialog-focus.test.ts",
+    "tests/unit/ui-layering.test.ts",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T15:30:00+08:00",
+   "result": "AppShell 拆分完成：app/AppShell.tsx 负责布局与区域路由；features/projects/SessionSidebar、features/conversation/{MessageColumn,Composer}、features/settings/ModelSettings、components/icons 各自承载原 JSX（逐字搬运，行为不变）；状态编排/事件路由/handler 与焦点陷阱留在 main.tsx 组合根并导出 App 供测试（引导加 #root 守卫）。新增 App 级挂载冒烟测试 3 例（初始渲染、建会话、发送+流式路由走 mock bridge）；结构守卫测试按职责指向新文件。全套 637 通过、类型检查与生产构建通过；纯搬运未新增任何执行权。",
    "planned_locations": [
     "renderer/app",
     "features"

@@ -9,7 +9,7 @@ const sheets = ['tokens.css', 'style.css', 'extra.css'].map(name =>
   readFileSync(fileURLToPath(new URL(`../../src/renderer/src/${name}`, import.meta.url)), 'utf8'),
 );
 const css = sheets.join('\n');
-const mainTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/main.tsx', import.meta.url)), 'utf8');
+const mainTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/features/settings/ModelSettings.tsx', import.meta.url)), 'utf8');
 
 function blocks(selector: string): string[] {
   const pattern = new RegExp(`(?:^|\\n)\\s*${selector.replaceAll('.', '\\.')}\\s*\\{([^}]*)\\}`, 'gm');

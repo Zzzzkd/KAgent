@@ -1,33 +1,29 @@
 import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
-import { ApprovalDiff, ApprovalIdentity, type ApprovalContent } from './approval-diff'
-import { ToolActivityList, updateToolActivities, type ToolActivities } from './tool-activity'
-import { ExecutionResultList, updateExecutionResults, type ExecutionResults } from './execution-result'
-import { RunOutcomeCard, RunStatusBar, VerificationApprovalCard, advanceRunView, type RunView } from './run-view'
-import { auditStatus } from './audit-status'
+import type { ApprovalContent } from './approval-diff'
+import { updateToolActivities, type ToolActivities } from './tool-activity'
+import { updateExecutionResults, type ExecutionResults } from './execution-result'
+import { advanceRunView, type RunView } from './run-view'
 import { createAuditSyncController, handleAuditInvalidation } from './audit-refresh'
 import { getDraft, updateDrafts } from './drafts'
 import { matchesActiveRequest, type ActiveRequests } from './request-gate'
 import { createMessageLoader } from './message-loader'
-import { appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn, visibleMessages, type LiveTurns, type LiveView } from './live-turn'
-import { Markdown } from './markdown-view'
+import { appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn, visibleMessages, type LiveTurns } from './live-turn'
 import { contentArrived, isAtBottom, jumpToLatest, scrollObserved, type FollowState } from './scroll-follow'
 import { modelReadiness, validateProfileInput } from './model-readiness'
-import { phaseHint, phaseOf, withPhase, type Phase, type Phases } from './load-phase'
-import { auditTone, toneClass } from './status-tone'
+import { withPhase, phaseOf, type Phase, type Phases } from './load-phase'
 import { FOCUSABLE_SELECTOR, isDismissKey, isTabKey, tabTarget } from './dialog-focus'
 import {
-  actionKey, dropSessionErrors, errorView, isPending, issue, noErrors, pendingLabel,
+  actionKey, dropSessionErrors, errorView, isPending, issue, noErrors,
   setApprovalError, setGlobalError, setPending as markPending, setSessionError, setSettingsError,
   type ErrorBoard, type Issue, type Pending,
 } from './action-state'
-import { ErrorNote } from './error-note'
+import { AppShell, type Approval } from './app/AppShell'
 import './tokens.css'
 import './style.css'
 import './extra.css'
 
-type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 type Bridge = Partial<KAgentApi>
 declare global { interface Window { kagent?: Bridge } }
 const api = window.kagent
@@ -35,34 +31,7 @@ const errorText = (error: unknown): string => error instanceof Error ? error.mes
 // P1-4: every failure carries an instruction plus the raw cause, kept apart so
 // the instruction is what the user reads and the cause stays available.
 const failure = (text: string, cause: unknown): Issue => issue(text, errorText(cause))
-const hostOf = (url: string): string => { try { const u = new URL(url); return u.host + u.pathname.replace(/\/$/, '') } catch { return url } }
 const basenameOf = (value: string): string => value.split(/[\\/]/).filter(Boolean).pop() ?? value
-const keyLabel = (profile: ModelProfile): string => profile.keyStatus === 'unreadable' ? '密钥不可读'
-  : profile.keyStatus === 'dormant' ? '密钥暂不可用' : profile.hasApiKey ? '已设密钥' : '缺少密钥'
-const messageLabel = (message: LiveView): string => {
-  if (message.role === 'user') return message.state === 'failed' ? '你 · 发送失败' : message.state === 'pending' ? '你 · 正在发送' : '你'
-  if (message.role === 'assistant') return message.state === 'streaming' ? 'KAgent · 正在回复'
-    : message.state === 'unpersisted' ? 'KAgent · 本次输出未保存到历史' : 'KAgent'
-  return message.role === 'tool' ? '工具记录' : '系统'
-}
-
-/* Inline SVG icons: no icon package, no font request (renderer CSP is 'self'). */
-type IconName = 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
-const iconShapes: Record<IconName, React.ReactNode> = {
-  folder: <path d="M2 4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2v6.1a1.5 1.5 0 0 1-1.5 1.5H3.5A1.5 1.5 0 0 1 2 12.3z" />,
-  branch: <><circle cx="4.5" cy="3.6" r="1.7" /><circle cx="4.5" cy="12.4" r="1.7" /><circle cx="11.5" cy="3.6" r="1.7" /><path d="M4.5 5.3v5.4M11.5 5.3v1.2a3.2 3.2 0 0 1-3.2 3.2H6.2" /></>,
-  message: <path d="M13.4 9.6a1.5 1.5 0 0 1-1.5 1.5H6.5L3 13.6V4.5A1.5 1.5 0 0 1 4.5 3h7.4a1.5 1.5 0 0 1 1.5 1.5z" />,
-  plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
-  shield: <><path d="M8 1.9 13.1 3.7v4c0 3.1-2 5.4-5.1 6.4-3.1-1-5.1-3.3-5.1-6.4v-4z" /><path d="m6 8 1.5 1.5L10.2 6.8" /></>,
-  chevron: <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />,
-  check: <path d="m3.2 8.4 3.2 3.2 6.4-6.4" />,
-  'arrow-up': <path d="M8 12.6V3.6M4.4 7.2 8 3.6l3.6 3.6" />,
-  stop: <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.2" />,
-}
-
-function Icon({ name, size = 14 }: { name: IconName; size?: number }): React.JSX.Element {
-  return <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.35} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{iconShapes[name]}</svg>
-}
 
 function App(): React.JSX.Element {
   const [sessions, setSessions] = useState<Session[]>([])
@@ -114,9 +83,6 @@ function App(): React.JSX.Element {
     announce(ok ? '链接已复制，可粘贴到浏览器打开。' : '复制链接失败，请手动选择链接文本。')
   }, [announce])
   const [notice, setNotice] = useState('')
-  const [modelMenuOpen, setModelMenuOpen] = useState(false)
-  const modelTriggerRef = useRef<HTMLButtonElement>(null)
-  const modelMenuRef = useRef<HTMLDivElement>(null)
   // P0-7: an empty list is not the same as "not loaded yet".
   const [sessionsPhase, setSessionsPhase] = useState<Phase>('loading')
   const [modelsPhase, setModelsPhase] = useState<Phase>('loading')
@@ -361,7 +327,7 @@ function App(): React.JSX.Element {
     if (!selectedId || !session?.workspace || !api?.getSessionBranch) return
     void branchLoader.load(selectedId)
   }, [selectedId, session?.workspace, branchLoader])
-  useEffect(() => { setModelMenuOpen(false); setReadinessNudge(false) }, [selectedId])
+  useEffect(() => { setReadinessNudge(false) }, [selectedId])
   useEffect(() => { if (readiness.kind === 'ready') setReadinessNudge(false) }, [readiness.kind])
   useEffect(() => () => { if (followRaf.current !== null) cancelAnimationFrame(followRaf.current) }, [])
   // P1-1: the settings sheet behaves like a real dialog — focus moves inside,
@@ -429,22 +395,6 @@ function App(): React.JSX.Element {
     if (followRef.current.following) scrollToBottom()
     else updateFollow(contentArrived(followRef.current))
   }, [contentKey])
-  useEffect(() => {
-    if (!modelMenuOpen) return
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node
-      if (!modelMenuRef.current?.contains(target) && !modelTriggerRef.current?.contains(target)) setModelMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [modelMenuOpen])
-  useEffect(() => {
-    if (!modelMenuOpen) return
-    const options = modelMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]')
-    const selected = modelMenuRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
-    const first = selected ?? options?.[0]
-    first?.focus()
-  }, [modelMenuOpen])
   function addSession(next: Session): void {
     setSessions((items) => [next, ...items.filter((item) => item.id !== next.id)]); setSelectedId(next.id)
   }
@@ -603,25 +553,6 @@ function App(): React.JSX.Element {
     } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('切换模型失败。请重新选择。', e))) }
     finally { setPending((current) => markPending(current, actionKey.sessionModel(sessionId), false)) }
   }
-  function onModelMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
-    if (event.key === 'Tab') { setModelMenuOpen(false); return }
-    if (event.key === 'Escape') {
-      event.preventDefault(); setModelMenuOpen(false); modelTriggerRef.current?.focus(); return
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    const options = Array.from(modelMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
-    if (!options.length) return
-    const current = Math.max(0, options.indexOf(document.activeElement as HTMLButtonElement))
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
-      : event.key === 'ArrowDown' ? (current + 1) % options.length : (current - 1 + options.length) % options.length
-    options[next]?.focus()
-  }
-  async function chooseModel(profileId: string): Promise<void> {
-    setModelMenuOpen(false)
-    await changeSessionModel(profileId)
-    modelTriggerRef.current?.focus()
-  }
   async function send(event: React.FormEvent): Promise<void> {
     event.preventDefault(); const content = draft.trim()
     if (!session || !content || !api?.sendMessage || running[session.id] || activeRequests.current[session.id]) return
@@ -677,47 +608,116 @@ function App(): React.JSX.Element {
     })
     announce(input.decision === 'approved' ? '已提交验证授权，等待执行结果。' : '已拒绝本次验证。')
   }
-  return <><div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={announcement.seq}>{announcement.text}</span></div><div className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">K</span><div><strong>KAgent</strong><small>你的本地工作伙伴</small></div></div><button className="new-session" onClick={() => void newSession()} disabled={!api?.createSession || isPending(pending, actionKey.sessionCreate)} aria-busy={isPending(pending, actionKey.sessionCreate)}><span>＋</span> {pendingLabel(pending, actionKey.sessionCreate, '新建会话', '创建中…')}</button><div className="sidebar-heading">会话 <span>{sessions.length}</span></div><nav className="session-list" aria-label="会话列表">{sessions.length ? sessions.map((item) => <div className={`session-item ${selectedId === item.id ? 'selected' : ''}`} key={item.id}><button className="session-select" onClick={() => setSelectedId(item.id)} title={item.title || '未命名会话'}><span className="session-icon">▤</span><span className="truncate">{item.title || '未命名会话'}</span></button><button className="delete-session" aria-label={`删除 ${item.title}`} disabled={!api?.deleteSession || isPending(pending, actionKey.sessionDelete(item.id))} onClick={() => void removeSession(item)}>×</button></div>) : <p className="empty-list">{phaseHint(sessionsPhase, true, { loading: '正在加载会话…', empty: '暂无会话', error: '会话加载失败' })}</p>}{sessionsPhase === 'error' && <button type="button" className="empty-retry" onClick={() => void refreshSessions()}>重试加载会话</button>}</nav><div className="sidebar-bottom"><button className="settings-link" onClick={() => void openSettings()}><span>⚙</span> 模型设置 <span className="arrow">›</span></button></div></aside>
-  <main className="main-panel"><header className="topbar"><div><div className="top-label">当前会话</div><h1 title={session?.title || '开始使用 KAgent'}>{session?.title || '开始使用 KAgent'}</h1></div><div className="header-actions"><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div></header><RunStatusBar view={runView} />{!connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}{shown.global && <ErrorNote issue={shown.global} onDismiss={() => setErrors((current) => setGlobalError(current, null))} />}
-  <div className="conversation" ref={conversationRef} onScroll={onConversationScroll}>{!session ? <div className="welcome"><div className="welcome-icon">✳</div><p className="eyebrow">KAGENT WORKSPACE</p><h2>有什么可以帮你？</h2><p>新建会话即可开始对话；需要读写本地文件时，再为当前会话选择工作区。未绑定工作区的会话没有任何文件工具，也不会读取本地文件。</p><p>使用时，你的消息及任务所需的工作区文件内容可能发送至所配置的模型服务；聊天记录保存在本地。请仅选择你愿意共享的工作区和内容。</p><div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div></div> : <div className="message-column">{!api?.listMessages && <p className="help">消息历史接口尚未接入。</p>}<RunOutcomeCard sessionId={session.id} run={running[session.id] ? undefined : runHistory[session.id]?.[0]} readLog={api?.readVerificationLog} />{runHistoryErrors[session.id] && <div className="alert" role="alert">{runHistoryErrors[session.id]}<button type="button" onClick={() => loadRunHistory(session.id)}>重试</button></div>}<ExecutionResultList items={executionResults[session.id] ?? []} />{visible.length ? <>{visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}><div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div><div className="message-body"><div className="message-label">{messageLabel(message)}</div><div className="message-content">{message.role === 'assistant' ? <Markdown text={message.content} onCopyLink={handleLinkCopied} /> : message.content}</div></div></article>)}<details className="tech message-tech"><summary>技术详情 · 模型文本</summary><p className="help">助手文本由模型生成，未经执行验证；工具调用与审批结果来自执行事件。本页的工具记录与执行结果只保留本次打开期间，重启后以审计记录为准。</p></details></> : messagePhase === 'loading' ? <p className="help">正在加载消息…</p> : messagePhase === 'error' ? <div className="alert" role="alert"><div className="alert-body"><p>消息加载失败。请点击「重试」；若持续失败，请重新打开该会话。</p></div><button type="button" className="alert-action" onClick={() => loadMessages(session.id)} aria-label="重试加载消息">重试</button></div> : <div className="empty-conversation"><div className="welcome-icon small">✳</div><h2>准备好开始了吗？</h2><p>描述你的目标，KAgent 将在此显示会话内容。</p></div>}<>{contextAdjusted[session.id] && <p className="help context-notice" role="status">已整理本次任务较早的读取内容；完整工具结果仍可在本地展开。</p>}<ToolActivityList items={toolActivities[session.id] ?? []} /></><section aria-label="历史审计摘要">{auditSyncError && <div className="audit-sync"><ErrorNote issue={auditSyncError} />{api?.onEvent && api.takeAuditInvalidations && api.listAudit && api.listSessions && <button type="button" className="empty-retry" onClick={() => setAuditSyncRetry((value) => value + 1)}>重试同步</button>}</div>}{auditError && <ErrorNote issue={auditError} />}<details className="tech audit-tech"><summary>技术详情 · 审计记录{(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0) > 0 ? `（${(audit?.toolCalls.length ?? 0) + (audit?.approvals.length ?? 0)} 项）` : ''}</summary><p className="help">只记录工具与审批状态，不含文件路径、参数或内容。记录 ID 供排查使用。</p>{!api?.listAudit && <p className="help">历史摘要接口尚未接入。</p>}{!audit?.toolCalls.length && !audit?.approvals.length && <p className="help">{auditPhase === 'loading' ? '正在加载审计记录…' : auditPhase === 'error' ? '审计记录加载失败' : '暂无审计记录。'}</p>}{audit?.toolCalls.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`tool-${item.id}`}>工具 {item.name} · {auditStatus(item.status)} · {item.createdAt} · 记录 {item.id}</div>)}{audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}</details></section>{running[session.id] && <div className="working"><span className="running-dot" /> 任务进行中</div>}</div>}</div>
-  {approval && approval.sessionId === selectedId && <section className="approval" aria-label="文件修改审批"><div className="approval-body" role="region" aria-label="审批核对内容" tabIndex={0}><div className="approval-header"><div><span className="approval-tag">需要审批</span><strong>检查文件变更</strong><ApprovalIdentity proposal={approval} /></div><span>变更尚未批准</span></div><ApprovalDiff key={approval.id} proposal={approval} /></div>{shown.approval && <div className="approval-feedback"><ErrorNote issue={shown.approval} className="approval-error" /></div>}<div className="approval-actions">{decidingApproval && <span className="approval-pending" role="status">正在提交审批…</span>}<button className="secondary" disabled={!api?.respondToApproval || decidingApproval} aria-busy={decidingApproval} onClick={() => void decide(false)}>拒绝</button><button className="primary" disabled={!api?.respondToApproval || decidingApproval} aria-busy={decidingApproval} onClick={() => void decide(true)}>批准变更</button></div></section>}
-  {verificationApproval && <VerificationApprovalCard key={verificationApproval.approvalId} approval={verificationApproval} onDecision={api?.respondToVerification ? decideVerification : undefined} />}
-  <div className="composer-wrap">
-    {!follow.following && <button type="button" className="jump-latest" onClick={goToLatest}>{follow.hasNew ? '↓ 有新内容 · 回到最新' : '↓ 回到最新'}</button>}
-    {shown.session && <ErrorNote issue={shown.session} className="composer-alert" onDismiss={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))} />}
-    {readiness.kind !== 'ready' && <div ref={readinessRef} tabIndex={-1} className={`composer-readiness${readinessNudge ? ' nudge' : ''}`} role="status"><span>{readiness.message}</span><button type="button" onClick={() => void openSettings()}>去配置模型</button></div>}
-    {session && sessionDraft.failed.map((original, index) => <div className="activity-result tone-failure" key={index}>发送失败的草稿（不会覆盖当前输入）：<pre className="activity-full">{original}</pre><button type="button" className="activity-expand" onClick={() => dispatchDraft({ type: 'recover', sessionId: session.id, index })}>加入当前草稿</button></div>)}
-    <form className="composer" onSubmit={(event) => void send(event)}>
-      <div className="composer-context">
-        {session?.workspace
-          ? <span className="context-chip" title={session.workspace}><Icon name="folder" /><span className="truncate">{workspaceName}</span></span>
-          : <button type="button" className="context-chip context-chip-action" onClick={() => void bindWorkspace()} disabled={!canBindWorkspace} aria-busy={isPending(pending, actionKey.sessionBind(session?.id ?? ''))} title="绑定后文件内容可能发送至当前模型服务；修改需逐次审批"><Icon name="folder" /><span>{isPending(pending, actionKey.sessionBind(session?.id ?? '')) ? '绑定中…' : '未绑定工作区'}</span></button>}
-        {branchInfo && <span className="context-chip" title={branchInfo.detached ? `分离 HEAD · ${branchInfo.name}` : `当前分支：${branchInfo.name}`}><Icon name="branch" /><span className="truncate">{branchInfo.name}</span></span>}
-        <span className="context-chip" title="当前会话"><Icon name="message" /><span className="truncate">{session?.title || '开始新会话'}</span></span>
-      </div>
-      <textarea value={draft} onChange={(event) => { if (session) dispatchDraft({ type: 'edit', sessionId: session.id, text: event.target.value }) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(event) } }} disabled={!session || !api?.sendMessage} placeholder={session ? '描述你的任务…' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
-      <div className="composer-footer">
-        <div className="composer-tools">
-          <button type="button" className="composer-add" onClick={() => void bindWorkspace()} disabled={!canBindWorkspace} aria-label="添加工作区" title={session?.workspace ? `已绑定：${session.workspace}` : '添加工作区（一次性绑定）'}><Icon name="plus" size={16} /></button>
-          <span className="permission-chip" title="文件修改始终需要你逐次批准；未绑定工作区时没有任何文件工具"><Icon name="shield" />修改需审批</span>
-        </div>
-          <div className="composer-actions">
-            <div className="composer-model">
-              <button type="button" ref={modelTriggerRef} className="model-trigger" aria-label="本会话使用的模型" aria-haspopup="listbox" aria-expanded={modelMenuOpen} onClick={() => { if (!modelProfiles.length) { void openSettings(); return } setModelMenuOpen((open) => !open) }} disabled={!session || isPending(pending, actionKey.sessionModel(session?.id ?? '')) || (!!modelProfiles.length && !api?.setSessionModel)} title={activeProfile ? `${activeProfile.name} · ${activeProfile.model}` : '本会话使用的模型'}>
-                <span className="model-trigger-label">{activeProfile ? `${activeProfile.name} · ${activeProfile.model}` : modelProfiles.length ? '选择模型…' : '尚未配置模型'}</span>
-                <Icon name="chevron" />
-              </button>
-              {modelMenuOpen && <div className="model-menu" role="listbox" aria-label="本会话使用的模型" ref={modelMenuRef} onKeyDown={onModelMenuKeyDown}>
-                {modelProfiles.length ? modelProfiles.map((item) => <button type="button" role="option" aria-selected={item.id === activeProfileId} className={`model-option ${item.id === activeProfileId ? 'selected' : ''}`} key={item.id} onClick={() => void chooseModel(item.id)}><span className="model-option-main"><strong>{item.name}</strong><small>{item.model} · {hostOf(item.baseURL)}</small></span>{item.id === activeProfileId ? <span className="model-option-check"><Icon name="check" /></span> : !item.hasApiKey ? <span className="model-option-warn">缺少密钥</span> : null}</button>) : <p className="model-menu-empty">尚未配置模型，请在「模型设置」中添加。</p>}
-              </div>}
-            </div>
-          {session && running[session.id]
-            ? <button type="button" className="composer-send stop" onClick={() => void stop()} disabled={!api?.stopTask || isPending(pending, actionKey.taskStop(session.id))} aria-busy={isPending(pending, actionKey.taskStop(session.id))} aria-label="停止任务" title={isPending(pending, actionKey.taskStop(session.id)) ? '正在停止…' : '停止任务'}><Icon name="stop" /></button>
-            : <button type="submit" className="composer-send" disabled={!session || !api?.sendMessage || !draft.trim()} aria-label="发送消息" title="发送（Enter，Shift+Enter 换行）"><Icon name="arrow-up" size={16} /></button>}
-        </div>
-      </div>
-    </form>
-  </div></main>
-  {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section ref={settingsDialogRef} tabIndex={-1} className="modal models-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}><div className="modal-title"><div><p className="eyebrow">PREFERENCES</p><h2 id="settings-title">模型设置</h2><p>可配置多个模型服务，并在每个会话中单独选择。</p></div><button className="close" onClick={() => setSettingsOpen(false)} aria-label="关闭设置">×</button></div><div className="modal-body">{(!api?.listModels || !api?.saveModel) && <div className="settings-warning">模型设置接口尚未完整接入，当前无法保存配置。</div>}{modelConfig?.configStatus === 'corrupt' && <div className="settings-warning" role="alert">模型配置文件损坏，已禁止连接。保存任一配置即可重建；损坏文件会先备份，备份可能包含敏感数据，请妥善保护。</div>}{modelConfig?.configStatus === 'fresh' && <p className="help">首次使用：若已有旧的单模型配置，会自动导入为第一项。新建配置需要填写 API Key。</p>}{shown.settings && <ErrorNote issue={shown.settings} className="modal-alert" onDismiss={() => setErrors((current) => setSettingsError(current, null))} />}<div className="model-section-head"><h3>已保存的配置 <span>{modelProfiles.length}</span></h3><button type="button" className="secondary small" onClick={newProfile} disabled={profileLocked || !api?.saveModel}>＋ 新建配置</button>{modelsPhase === 'error' && <button type="button" className="secondary small" onClick={() => void openSettings()} disabled={loadingSettings}>{loadingSettings ? '加载中…' : '重试加载'}</button>}</div><div className="model-list">{modelProfiles.length ? modelProfiles.map((item) => <button type="button" className={`model-item ${editingId === item.id ? 'selected' : ''}`} key={item.id} onClick={() => editProfile(item)} disabled={savingProfile}><span className="model-item-main"><strong>{item.name}</strong><small>{item.model} · {hostOf(item.baseURL)}</small></span><span className="model-item-flags">{item.id === modelConfig?.defaultProfileId && <span className="model-badge">默认</span>}<span className={item.hasApiKey && item.keyStatus === 'available' ? 'model-key ok' : 'model-key missing'}>{keyLabel(item)}</span></span></button>) : <p className="empty-list">{phaseHint(modelsPhase, true, { loading: '正在加载模型配置…', empty: '暂无模型配置，请先新建。', error: modelsError || '模型配置加载失败' })}</p>}</div><form id="model-profile-form" onSubmit={(event) => void saveProfile(event)}><h3 className="model-form-title">{editingId ? '编辑配置' : '新建配置'}</h3><label>配置名称<input value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="例如 DeepSeek 官方" disabled={savingProfile || !api?.saveModel} aria-invalid={Boolean(formErrors.name)} />{formErrors.name && <span className="field-error" role="alert">{formErrors.name}</span>}</label><label>API 地址<input value={profileForm.baseURL} onChange={(e) => setProfileForm({ ...profileForm, baseURL: e.target.value })} placeholder="https://…" disabled={savingProfile || !api?.saveModel} aria-invalid={Boolean(formErrors.baseURL)} />{formErrors.baseURL && <span className="field-error" role="alert">{formErrors.baseURL}</span>}</label><label>模型名称<input value={profileForm.model} onChange={(e) => setProfileForm({ ...profileForm, model: e.target.value })} placeholder="例如 deepseek-flash" disabled={savingProfile || !api?.saveModel} aria-invalid={Boolean(formErrors.model)} />{formErrors.model && <span className="field-error" role="alert">{formErrors.model}</span>}</label><label>API Key<input type="password" autoComplete="off" value={profileKey} onChange={(e) => { setProfileKey(e.target.value); setClearProfileKey(false) }} placeholder={keyPlaceholder} disabled={savingProfile || !api?.saveModel} aria-invalid={Boolean(formErrors.apiKey)} />{formErrors.apiKey && <span className="field-error" role="alert">{formErrors.apiKey}</span>}</label><label className="check-label"><input type="checkbox" className="inline-check" checked={clearProfileKey} onChange={(e) => { setClearProfileKey(e.target.checked); if (e.target.checked) setProfileKey('') }} />明确清除密钥</label><p className="help">密钥按配置独立加密存于本机，不会发送到界面。更改 API 地址须重新输入或明确清除密钥；仅改名或模型名不需要。存储方式：{modelConfig?.storageMode === 'encrypted' ? '系统加密' : '仅内存'}。</p>{notice && <p className="success" role="status">{notice}</p>}<div className="model-actions"><button type="button" className="secondary" disabled={savingProfile || !editingProfile || !api?.testModel || isPending(pending, actionKey.settingsTest(editingProfile.id))} onClick={() => void testProfile()}>{pendingLabel(pending, actionKey.settingsTest(editingProfile?.id ?? ''), '测试此配置', '测试中…')}</button><button type="button" className="secondary" disabled={savingProfile || !editingProfile || !api?.setDefaultModel || isPending(pending, actionKey.settingsDefault(editingProfile.id))} onClick={() => void setDefaultProfile()}>{pendingLabel(pending, actionKey.settingsDefault(editingProfile?.id ?? ''), '设为默认', '设置中…')}</button><button type="button" className="text-danger" disabled={savingProfile || !editingProfile || !api?.deleteModel || isPending(pending, actionKey.settingsDelete(editingProfile.id))} onClick={() => void deleteProfile()}>{pendingLabel(pending, actionKey.settingsDelete(editingProfile?.id ?? ''), '删除', '删除中…')}</button></div></form></div><div className="modal-actions"><button type="button" className="secondary" onClick={() => setSettingsOpen(false)}>关闭</button><button type="submit" form="model-profile-form" className="primary" disabled={savingProfile || !api?.saveModel} aria-busy={savingProfile}>{pendingLabel(pending, actionKey.settingsSave, '保存配置', '保存中…')}</button></div></section></div>}</div></>
+  const run = session && !running[session.id] ? runHistory[session.id]?.[0] : undefined
+  const onVerificationDecision = api?.respondToVerification ? decideVerification : undefined
+  return <AppShell
+    announcement={announcement}
+    connected={connected}
+    sessions={sessions}
+    selectedId={selectedId}
+    sessionsPhase={sessionsPhase}
+    pending={pending}
+    canCreateSession={Boolean(api?.createSession)}
+    canDeleteSession={Boolean(api?.deleteSession)}
+    onSelectSession={setSelectedId}
+    onNewSession={() => void newSession()}
+    onDeleteSession={(item) => void removeSession(item)}
+    onRetrySessions={() => void refreshSessions()}
+    onOpenSettings={() => void openSettings()}
+    session={session}
+    runView={runView}
+    shownGlobal={shown.global}
+    onDismissGlobal={() => setErrors((current) => setGlobalError(current, null))}
+    conversationRef={conversationRef}
+    onConversationScroll={onConversationScroll}
+    canListMessages={Boolean(api?.listMessages)}
+    canListAudit={Boolean(api?.listAudit)}
+    readLog={api?.readVerificationLog}
+    run={run}
+    runHistoryError={session ? runHistoryErrors[session.id] : undefined}
+    executionItems={session ? executionResults[session.id] ?? [] : []}
+    visible={visible}
+    messagePhase={messagePhase}
+    contextAdjusted={Boolean(session && contextAdjusted[session.id])}
+    toolItems={session ? toolActivities[session.id] ?? [] : []}
+    audit={audit}
+    auditPhase={auditPhase}
+    auditError={auditError}
+    auditSyncError={auditSyncError}
+    canRetryAuditSync={Boolean(api?.onEvent && api.takeAuditInvalidations && api.listAudit && api.listSessions)}
+    running={Boolean(session && running[session.id])}
+    onCopyLink={handleLinkCopied}
+    onRetryMessages={() => { if (session) loadMessages(session.id) }}
+    onRetryRunHistory={() => { if (session) loadRunHistory(session.id) }}
+    onRetryAuditSync={() => setAuditSyncRetry((value) => value + 1)}
+    approval={approval}
+    shownApproval={shown.approval}
+    decidingApproval={decidingApproval}
+    canRespondApproval={Boolean(api?.respondToApproval)}
+    onDecide={(approved) => void decide(approved)}
+    verificationApproval={verificationApproval}
+    onVerificationDecision={onVerificationDecision}
+    draft={draft}
+    sessionDraft={sessionDraft}
+    readiness={readiness}
+    readinessNudge={readinessNudge}
+    readinessRef={readinessRef}
+    follow={follow}
+    branchInfo={branchInfo}
+    workspaceName={workspaceName}
+    modelProfiles={modelProfiles}
+    activeProfile={activeProfile}
+    activeProfileId={activeProfileId}
+    shownSession={shown.session}
+    canBindWorkspace={canBindWorkspace}
+    canSendMessage={Boolean(api?.sendMessage)}
+    canStop={Boolean(api?.stopTask)}
+    canSetSessionModel={Boolean(api?.setSessionModel)}
+    onDraftChange={(text) => { if (session) dispatchDraft({ type: 'edit', sessionId: session.id, text }) }}
+    onRecoverDraft={(index) => { if (session) dispatchDraft({ type: 'recover', sessionId: session.id, index }) }}
+    onSend={(event) => void send(event)}
+    onStop={() => void stop()}
+    onBindWorkspace={() => void bindWorkspace()}
+    onGoToLatest={goToLatest}
+    onDismissSessionError={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))}
+    onChangeSessionModel={(profileId) => changeSessionModel(profileId)}
+    settingsOpen={settingsOpen}
+    settingsDialogRef={settingsDialogRef}
+    editingProfile={editingProfile}
+    modelConfig={modelConfig}
+    editingId={editingId}
+    profileForm={profileForm}
+    profileKey={profileKey}
+    clearProfileKey={clearProfileKey}
+    formErrors={formErrors}
+    keyPlaceholder={keyPlaceholder}
+    notice={notice}
+    shownSettings={shown.settings}
+    modelsPhase={modelsPhase}
+    modelsError={modelsError}
+    savingProfile={savingProfile}
+    loadingSettings={loadingSettings}
+    profileLocked={profileLocked}
+    canListModels={Boolean(api?.listModels)}
+    canSaveModel={Boolean(api?.saveModel)}
+    canTestModel={Boolean(api?.testModel)}
+    canSetDefaultModel={Boolean(api?.setDefaultModel)}
+    canDeleteModel={Boolean(api?.deleteModel)}
+    onEditProfile={editProfile}
+    onNewProfile={newProfile}
+    onFormChange={setProfileForm}
+    onKeyChange={(key) => { setProfileKey(key); setClearProfileKey(false) }}
+    onClearKeyToggle={(checked) => { setClearProfileKey(checked); if (checked) setProfileKey('') }}
+    onSaveProfile={(event) => void saveProfile(event)}
+    onTestProfile={() => void testProfile()}
+    onSetDefaultProfile={() => void setDefaultProfile()}
+    onDeleteProfile={() => void deleteProfile()}
+    onDismissSettingsError={() => setErrors((current) => setSettingsError(current, null))}
+    onRetryLoadSettings={() => void openSettings()}
+    onCloseSettings={() => setSettingsOpen(false)}
+  />
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>)
+// Tests import App directly; the production bootstrap only runs when #root exists.
+export { App };
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<React.StrictMode><App /></React.StrictMode>)
