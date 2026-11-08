@@ -1,575 +1,581 @@
 {
-  "version": "2.0.0",
-  "spec_name": "kagent-phase-2",
-  "total": 15,
-  "completed": 13,
-  "current_task": "P2-14",
-  "scope": "implementation",
-  "required_total": 15,
-  "canonical_document": "../../../docs/第二阶段详细方案.md",
-  "tasks": [
-    {
-      "id": "P2-01",
-      "title": "冻结基线、定义 12 个任务夹具",
-      "description": "冻结基线、定义 12 个任务夹具。拟落点：tests/agent-evals；基线清单。完成证据：源码哈希、夹具预期、旧改动边界。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-01",
-        "R2-06",
-        "R2-07"
-      ],
-      "depends_on": [],
-      "status": "completed",
-      "files_created": [
-        "tests/agent-evals/baseline.json",
-        "tests/agent-evals/cases.json",
-        "tests/agent-evals/materialize.cjs",
-        "tests/agent-evals/validate.cjs",
-        "tests/agent-evals/README.md"
-      ],
-      "files_modified": [
-        "package.json"
-      ],
-      "started_at": "2026-11-07T23:54:59+08:00",
-      "completed_at": "2026-11-07T23:57:52+08:00",
-      "result": "冻结当前含未提交改动的基线；12 个固定 Node 任务均验证初始失败、参考修正通过，现有 528 项测试和类型检查通过。",
-      "planned_locations": [
-        "tests/agent-evals",
-        "基线清单"
-      ],
-      "acceptance_evidence": [
-        "源码哈希、夹具预期、旧改动边界"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-02",
-      "title": "运行与工具契约",
-      "description": "运行与工具契约。拟落点：shared/agent-protocol；registry。完成证据：类型检查、重复请求 / 乱序事件测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-07",
-        "R2-09",
-        "R2-10"
-      ],
-      "depends_on": [
-        "P2-01"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/shared/agent-protocol.ts",
-        "src/main/tools/registry.ts",
-        "tests/unit/agent/protocol.test.ts"
-      ],
-      "files_modified": [
-        "src/main/agent/loop.ts",
-        "src/main/app/backend.ts"
-      ],
-      "started_at": "2026-11-07T23:58:05+08:00",
-      "completed_at": "2026-11-08T00:01:59+08:00",
-      "result": "定义带权限类别的工具注册、版本化运行事件及有序归并；重复请求身份和乱序/终态回退测试通过，现有 531 项测试与类型检查通过。持久化去重交由 P2-04。",
-      "planned_locations": [
-        "shared/agent-protocol",
-        "registry"
-      ],
-      "acceptance_evidence": [
-        "类型检查、重复请求 / 乱序事件测试"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-03",
-      "title": "Windows 隔离原型决策",
-      "description": "Windows 隔离原型决策。拟落点：native/runner-windows；tests/execution。完成证据：Node 可执行、边界攻击与进程收尾报告。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-04"
-      ],
-      "depends_on": [
-        "P2-01"
-      ],
-      "status": "completed",
-      "files_created": [
-        "native/runner-windows/probe.cpp",
-        "native/runner-windows/README.md",
-        "native/runner-windows/prototype-decision.md",
-        "tests/execution/probe-child.cjs",
-        "tests/execution/run-probe.cjs",
-        "tests/execution/run-node-test-probe.cjs",
-        "tests/execution/run-cleanup-probe.cjs"
-      ],
-      "files_modified": [
-        "docs/第二阶段详细方案.md"
-      ],
-      "started_at": "2026-11-08T00:02:16+08:00",
-      "completed_at": "2026-11-08T00:24:20+08:00",
-      "result": "Windows 10/Node 24 原型验证了 AppContainer+Job 中固定 Node 测试、私有快照读写、越界访问与回环连接阻断、子进程拒绝和超时清理；条件性选择 C++ helper，完整安全门禁仍留给后续任务。",
-      "planned_locations": [
-        "native/runner-windows",
-        "tests/execution"
-      ],
-      "acceptance_evidence": [
-        "Node 可执行、边界攻击与进程收尾报告"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-04",
-      "title": "最小运行记录与迁移",
-      "description": "最小运行记录与迁移。拟落点：storage/run-store；sqlite。完成证据：升级 / 损坏 / 未完成状态测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-09"
-      ],
-      "depends_on": [
-        "P2-02"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/storage/run-store.ts",
-        "tests/unit/storage/run-store.test.ts"
-      ],
-      "files_modified": [
-        "src/main/storage/sqlite.ts",
-        "src/main/app/backend.ts",
-        "tests/integration/desktop-backend.test.ts",
-        "tests/unit/backend-shutdown.test.ts",
-        "tests/unit/settings-persistence.test.ts",
-        "tests/unit/storage/sqlite.test.ts",
-        "vitest.config.ts"
-      ],
-      "started_at": "2026-11-08T00:26:13.2862057+08:00",
-      "completed_at": "2026-11-08T00:33:24.4490834+08:00",
-      "result": "v6 runs/run_events 迁移、迁移前校验备份、持久请求去重、有序事件、重启中断恢复已接入；46 个文件/535 项测试与类型检查通过。",
-      "planned_locations": [
-        "storage/run-store",
-        "sqlite"
-      ],
-      "acceptance_evidence": [
-        "升级 / 损坏 / 未完成状态测试"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-05",
-      "title": "精确 patch 预演器",
-      "description": "精确 patch 预演器。拟落点：permissions/patch-service。完成证据：CRLF / BOM / 重复 / 重叠 / 大文件用例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-02"
-      ],
-      "depends_on": [
-        "P2-02"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/permissions/patch-service.ts",
-        "tests/unit/permissions/patch-service.test.ts"
-      ],
-      "files_modified": [],
-      "started_at": "2026-11-08T00:33:35.2032429+08:00",
-      "completed_at": "2026-11-08T00:34:59.4102746+08:00",
-      "result": "精确 UTF-8 字节预演器与大文件/BOM/CRLF/重复/重叠/版本/容量边界测试通过，类型检查通过。",
-      "planned_locations": [
-        "permissions/patch-service"
-      ],
-      "acceptance_evidence": [
-        "CRLF / BOM / 重复 / 重叠 / 大文件用例"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-06",
-      "title": "patch 审批、写租约与兼容",
-      "description": "patch 审批、写租约与兼容。拟落点：change-approval；backend。完成证据：冲突、拒绝、失败与同工作区并发测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-03",
-        "R2-07"
-      ],
-      "depends_on": [
-        "P2-04",
-        "P2-05"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/permissions/write-lease.ts",
-        "tests/unit/permissions/write-lease.test.ts"
-      ],
-      "files_modified": [
-        "src/main/permissions/change-approval.ts",
-        "src/main/app/backend.ts",
-        "src/main/app/service.ts",
-        "src/main/ipc/register.ts",
-        "src/shared/api.ts",
-        "src/renderer/src/main.tsx",
-        "tests/integration/desktop-backend.test.ts"
-      ],
-      "started_at": "2026-11-08T00:40:01.3315131+08:00",
-      "completed_at": "2026-11-08T00:40:22.4179744+08:00",
-      "result": "局部 patch 接入现有审批与写入恢复链；审批 IPC 绑定 proposalVersion；全局写租约、写后字节校验、冲突与大文件测试通过，48 文件/542 项。",
-      "planned_locations": [
-        "change-approval",
-        "backend"
-      ],
-      "acceptance_evidence": [
-        "冲突、拒绝、失败与同工作区并发测试"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-07",
-      "title": "快照清单与来源版本",
-      "description": "快照清单与来源版本。拟落点：execution/snapshot。完成证据：未跟踪 / 脏文件 / 复制中变化用例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-05"
-      ],
-      "depends_on": [
-        "P2-04"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/execution/snapshot.ts",
-        "tests/unit/execution/snapshot.test.ts"
-      ],
-      "files_modified": [],
-      "started_at": "2026-11-08T00:40:38.4002886+08:00",
-      "completed_at": "2026-11-08T00:42:32.1941903+08:00",
-      "result": "按选择清单复制工作区当前字节，生成源哈希与清单指纹；禁止链接/敏感路径，复制前后双检、变化重试一次；49 文件/546 项测试与类型检查通过。",
-      "planned_locations": [
-        "execution/snapshot"
-      ],
-      "acceptance_evidence": [
-        "未跟踪 / 脏文件 / 复制中变化用例"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-08",
-      "title": "执行配置与离线依赖",
-      "description": "执行配置与离线依赖。拟落点：execution/profiles；dependency-import。完成证据：Node 与固定 Vitest 配置，无网络补装。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-04",
-        "R2-05"
-      ],
-      "depends_on": [
-        "P2-03",
-        "P2-07"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/execution/profiles.ts",
-        "src/main/execution/dependency-import.ts",
-        "src/main/execution/vitest-compatibility.ts",
-        "tests/unit/execution/profiles.test.ts",
-        "tests/unit/execution/dependency-import.test.ts",
-        "tests/unit/execution/vitest-compatibility.test.ts",
-        "tests/integration/pnpm-import.test.ts"
-      ],
-      "files_modified": [
-        "native/runner-windows/probe.cpp",
-        "tests/execution/probe-child.cjs",
-        "native/runner-windows/prototype-decision.md",
-        "native/runner-windows/README.md",
-        "docs/第二阶段详细方案.md"
-      ],
-      "started_at": "2026-11-08T00:42:45.3170478+08:00",
-      "completed_at": "2026-11-08T01:20:33.6624806+08:00",
-      "result": "固定 Node 24.18.0、Vitest 3.2.4、Vite 6.3.5、Rollup 4.67.5 路径：锁文件和 store 摘要绑定的离线物化、内部链接、版本化兼容转换、固定 argv，在 AppContainer + Job 原型中通过 TypeScript 夹具；显式全量 53 文件/554 测试、类型检查通过。产品 helper 和完整安全门禁仍属 P2-09/P2-15，命令工具保持关闭。",
-      "planned_locations": [
-        "execution/profiles",
-        "dependency-import"
-      ],
-      "acceptance_evidence": [
-        "Node 与固定 Vitest 配置，无网络补装"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md",
-      "progress": "固定 AppContainer Vitest 夹具已通过；其余隔离门禁仍待后续任务。"
-    },
-    {
-      "id": "P2-09",
-      "title": "helper 产品化与打包",
-      "description": "helper 产品化与打包。拟落点：windows-adapter；打包钩子。完成证据：原生协议、超时、污染输出、退出清理。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-04",
-        "R2-07"
-      ],
-      "depends_on": [
-        "P2-03",
-        "P2-08"
-      ],
-      "status": "completed",
-      "files_created": [
-        "native/runner-windows/runner.cpp",
-        "src/main/execution/runner-protocol.ts",
-        "src/main/execution/windows-adapter.ts",
-        "scripts/build-runner.cjs",
-        "tests/integration/windows-runner.test.ts",
-        "tests/unit/execution/runner-protocol.test.ts"
-      ],
-      "files_modified": [
-        "package.json",
-        "scripts/verify-packed-native.cjs"
-      ],
-      "started_at": "2026-11-08T01:21:15.1630713+08:00",
-      "completed_at": "2026-11-08T01:36:44+08:00",
-      "result": "静态运行库原生 helper 已打包进 NSIS，包内签名摘要和自测通过；显式运行 6 项 AppContainer 集成测试及 554 项常规测试、类型检查与 diff 校验通过。命令工具仍关闭。",
-      "planned_locations": [
-        "windows-adapter",
-        "打包钩子"
-      ],
-      "acceptance_evidence": [
-        "原生协议、超时、污染输出、退出清理"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-10",
-      "title": "验证编排、审批与日志",
-      "description": "验证编排、审批与日志。拟落点：verification-service；artifacts。完成证据：指纹、过期结果、日志溢出与权限变更。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-04",
-        "R2-05"
-      ],
-      "depends_on": [
-        "P2-04",
-        "P2-07",
-        "P2-08",
-        "P2-09"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/storage/verification-store.ts",
-        "src/main/execution/artifact-store.ts",
-        "src/main/execution/verification-service.ts",
-        "tests/unit/execution/verification-service.test.ts",
-        "tests/integration/verification-service.test.ts"
-      ],
-      "files_modified": [
-        "src/main/storage/sqlite.ts",
-        "src/shared/agent-protocol.ts",
-        "tests/unit/storage/sqlite.test.ts",
-        "docs/第二阶段详细方案.md"
-      ],
-      "started_at": "2026-11-08T01:37:04.074+08:00",
-      "completed_at": "2026-11-08T01:46:45.934+08:00",
-      "result": "内部验证服务已串联固定配置、版本化审批、源快照、原生隔离执行、指纹失效和 10MiB 私有日志；v7 迁移及重开查询、7 项显式包内集成测试、559 项常规测试、类型检查和生产构建通过。Agent 命令入口仍关闭，待 P2-12/15。",
-      "planned_locations": [
-        "verification-service",
-        "artifacts"
-      ],
-      "acceptance_evidence": [
-        "指纹、过期结果、日志溢出与权限变更"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-11",
-      "title": "历史窗口与模型能力",
-      "description": "历史窗口与模型能力。拟落点：agent/read-context；provider adapter。完成证据：预算边界、工具配对、缺能力降级。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-01",
-        "R2-08"
-      ],
-      "depends_on": [
-        "P2-02",
-        "P2-04"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/agent/history-window.ts",
-        "src/main/providers/capabilities.ts",
-        "tests/unit/agent/history-window.test.ts",
-        "tests/unit/agent/prior-facts.test.ts",
-        "tests/unit/providers/capabilities.test.ts"
-      ],
-      "files_modified": [
-        "src/main/agent/loop.ts",
-        "src/main/app/backend.ts",
-        "src/main/storage/run-store.ts",
-        "src/main/storage/verification-store.ts",
-        "tests/integration/result-limits.test.ts",
-        "tests/integration/desktop-backend.test.ts",
-        "tests/unit/backend-shutdown.test.ts",
-        "docs/第二阶段详细方案.md"
-      ],
-      "started_at": "2026-11-08T01:47:09.276+08:00",
-      "completed_at": "2026-11-08T01:56:13.517+08:00",
-      "result": "安全历史窗口保留全部用户原话和持久化审批/变更/验证事实，按序淘汰旧助手正文且不拆工具配对；模型工具能力探针与缺能力纯聊天降级已覆盖。567 项常规测试、类型检查和 diff 校验通过；未验证模型仍使用保守字节预算。",
-      "planned_locations": [
-        "agent/read-context",
-        "provider adapter"
-      ],
-      "acceptance_evidence": [
-        "预算边界、工具配对、缺能力降级"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-12",
-      "title": "失败修正循环与结束摘要",
-      "description": "失败修正循环与结束摘要。拟落点：run-coordinator；loop。完成证据：失败→审批→复测、预算退出、无假成功。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-06",
-        "R2-07"
-      ],
-      "depends_on": [
-        "P2-06",
-        "P2-10",
-        "P2-11"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/main/agent/run-coordinator.ts",
-        "tests/unit/agent/run-coordinator.test.ts"
-      ],
-      "files_modified": [
-        "src/main/agent/loop.ts",
-        "src/main/app/backend.ts",
-        "src/main/storage/run-store.ts",
-        "src/shared/agent-protocol.ts"
-      ],
-      "started_at": "2026-11-08T01:56:30.737+08:00",
-      "completed_at": "2026-11-08T02:03:21.937+08:00",
-      "result": "有界运行协调器已覆盖失败读取日志、批准修补后复测、重复失败与三次失败停止；运行摘要已持久化，模型文字不能冒充验证通过。573 项常规测试及生产构建通过；验证工具的实际放行仍待 P2-15 安全门禁。",
-      "planned_locations": [
-        "run-coordinator",
-        "loop"
-      ],
-      "acceptance_evidence": [
-        "失败→审批→复测、预算退出、无假成功"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-13",
-      "title": "最小任务 / 审批 / 验证 UI",
-      "description": "最小任务 / 审批 / 验证 UI。拟落点：renderer/features/run。完成证据：所有状态 mounted renderer 测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-10"
-      ],
-      "depends_on": [
-        "P2-02",
-        "P2-06",
-        "P2-10"
-      ],
-      "status": "completed",
-      "files_created": [
-        "src/renderer/src/run-view.tsx",
-        "tests/unit/run-view.test.tsx"
-      ],
-      "files_modified": [
-        "src/main/storage/run-store.ts",
-        "src/main/storage/verification-store.ts",
-        "src/main/execution/verification-service.ts",
-        "src/main/app/backend.ts",
-        "src/main/app/service.ts",
-        "src/main/ipc/register.ts",
-        "src/preload/index.ts",
-        "src/shared/api.ts",
-        "src/renderer/src/main.tsx",
-        "src/renderer/src/approval-diff.tsx",
-        "src/renderer/src/request-gate.ts",
-        "src/renderer/src/extra.css",
-        "tests/unit/ipc-audit.test.ts",
-        "tests/unit/request-gate.test.ts",
-        "tests/integration/desktop-backend.test.ts",
-        "package.json",
-        "pnpm-lock.yaml",
-        "docs/第二阶段详细方案.md"
-      ],
-      "started_at": "2026-11-08T02:03:47.005+08:00",
-      "completed_at": "2026-11-08T02:14:46.455+08:00",
-      "result": "最小任务状态条、变更计数、验证授权卡和持久运行/验证结果及分页日志已接线；挂载 renderer 状态测试、IPC 边界测试、592 项常规测试与生产构建通过。命令入口仍保持关闭，待 P2-15 安全门禁后连接。",
-      "planned_locations": [
-        "renderer/features/run"
-      ],
-      "acceptance_evidence": [
-        "所有状态 mounted renderer 测试"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md"
-    },
-    {
-      "id": "P2-14",
-      "title": "真实模型任务评测",
-      "description": "真实模型任务评测。拟落点：tests/agent-evals；结果归档。完成证据：固定任务、模型配置快照、成本与失败分类。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-01",
-        "R2-06",
-        "R2-08"
-      ],
-      "depends_on": [
-        "P2-12",
-        "P2-13"
-      ],
-      "status": "in_progress",
-      "files_created": [
-        "tests/agent-evals/execute.ts",
-        "tests/agent-evals/execute-run.cjs",
-        "tests/agent-evals/outcome-policy.ts",
-        "tests/agent-evals/outcome-policy.test.ts",
-        "tests/agent-evals/tsconfig.json"
-      ],
-      "files_modified": [
-        "tests/agent-evals/README.md"
-      ],
-      "started_at": "2026-11-08T02:15:06.251+08:00",
-      "completed_at": null,
-      "result": null,
-      "planned_locations": [
-        "tests/agent-evals",
-        "结果归档"
-      ],
-      "acceptance_evidence": [
-        "固定任务、模型配置快照、成本与失败分类"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md",
-      "progress": "12 个固定夹具初始失败、参考实现通过；评测执行器记录评测包、运行时、helper 与依赖图 SHA-256，Node 22/24 类型检查及夹具校验通过。执行器拒绝不完整或重复矩阵，越权改动与产品验证/独立复验矛盾均阻断自动通过，仍需人工审查 diff 和答复。E01 单例预检返回 model_key_unreadable；待用户在模型设置重新保存密钥后运行 12×3 真实模型矩阵。"
-    },
-    {
-      "id": "P2-15",
-      "title": "安全回归、CI 与阶段交付",
-      "description": "安全回归、CI 与阶段交付。拟落点：workflows；runtime；文档。完成证据：全部确定性门禁、无桌面验收冒名。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
-      "requirement_ids": [
-        "R2-01",
-        "R2-02",
-        "R2-03",
-        "R2-04",
-        "R2-05",
-        "R2-06",
-        "R2-07",
-        "R2-08",
-        "R2-09",
-        "R2-10"
-      ],
-      "depends_on": [
-        "P2-14"
-      ],
-      "status": "pending",
-      "files_created": [],
-      "files_modified": [],
-      "started_at": null,
-      "completed_at": null,
-      "result": null,
-      "planned_locations": [
-        "workflows",
-        "runtime",
-        "文档"
-      ],
-      "acceptance_evidence": [
-        "全部确定性门禁、无桌面验收冒名"
-      ],
-      "optional": false,
-      "documentation_ref": "../../../docs/第二阶段详细方案.md",
-      "progress": "提交 2b9d79f 的远端 Windows CI Run 42418388684 双版本成功，Node 22/24 源码原生门禁各 17/17、Node 24 包内门禁 17/17，均无跳过；WMI、SCM 间接启动拒绝与父进程退出后的 Job/profile 清理通过。旧普通 AppContainer 在 SCM 探针中确实失败，现改用 LPAC 并显式退出 All Application Packages 共享权限。常规测试 608 通过、15 项默认跳过，类型检查、生产构建、NSIS 打包和静默安装/卸载门禁通过。P2-14 真实模型 12×3 评测与最终安全交付复核尚未完成；其他未覆盖的间接路径仍需审视。生产发行默认不注册验证工具，仅显式预发布环境开关可启用。"
-    }
-  ]
+ "version": "2.0.0",
+ "spec_name": "kagent-phase-2",
+ "total": 15,
+ "completed": 14,
+ "current_task": "P2-15",
+ "scope": "implementation",
+ "required_total": 15,
+ "canonical_document": "../../../docs/第二阶段详细方案.md",
+ "tasks": [
+  {
+   "id": "P2-01",
+   "title": "冻结基线、定义 12 个任务夹具",
+   "description": "冻结基线、定义 12 个任务夹具。拟落点：tests/agent-evals；基线清单。完成证据：源码哈希、夹具预期、旧改动边界。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-01",
+    "R2-06",
+    "R2-07"
+   ],
+   "depends_on": [],
+   "status": "completed",
+   "files_created": [
+    "tests/agent-evals/baseline.json",
+    "tests/agent-evals/cases.json",
+    "tests/agent-evals/materialize.cjs",
+    "tests/agent-evals/validate.cjs",
+    "tests/agent-evals/README.md"
+   ],
+   "files_modified": [
+    "package.json"
+   ],
+   "started_at": "2026-11-07T23:54:59+08:00",
+   "completed_at": "2026-11-07T23:57:52+08:00",
+   "result": "冻结当前含未提交改动的基线；12 个固定 Node 任务均验证初始失败、参考修正通过，现有 528 项测试和类型检查通过。",
+   "planned_locations": [
+    "tests/agent-evals",
+    "基线清单"
+   ],
+   "acceptance_evidence": [
+    "源码哈希、夹具预期、旧改动边界"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-02",
+   "title": "运行与工具契约",
+   "description": "运行与工具契约。拟落点：shared/agent-protocol；registry。完成证据：类型检查、重复请求 / 乱序事件测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-07",
+    "R2-09",
+    "R2-10"
+   ],
+   "depends_on": [
+    "P2-01"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/shared/agent-protocol.ts",
+    "src/main/tools/registry.ts",
+    "tests/unit/agent/protocol.test.ts"
+   ],
+   "files_modified": [
+    "src/main/agent/loop.ts",
+    "src/main/app/backend.ts"
+   ],
+   "started_at": "2026-11-07T23:58:05+08:00",
+   "completed_at": "2026-11-08T00:01:59+08:00",
+   "result": "定义带权限类别的工具注册、版本化运行事件及有序归并；重复请求身份和乱序/终态回退测试通过，现有 531 项测试与类型检查通过。持久化去重交由 P2-04。",
+   "planned_locations": [
+    "shared/agent-protocol",
+    "registry"
+   ],
+   "acceptance_evidence": [
+    "类型检查、重复请求 / 乱序事件测试"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-03",
+   "title": "Windows 隔离原型决策",
+   "description": "Windows 隔离原型决策。拟落点：native/runner-windows；tests/execution。完成证据：Node 可执行、边界攻击与进程收尾报告。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-04"
+   ],
+   "depends_on": [
+    "P2-01"
+   ],
+   "status": "completed",
+   "files_created": [
+    "native/runner-windows/probe.cpp",
+    "native/runner-windows/README.md",
+    "native/runner-windows/prototype-decision.md",
+    "tests/execution/probe-child.cjs",
+    "tests/execution/run-probe.cjs",
+    "tests/execution/run-node-test-probe.cjs",
+    "tests/execution/run-cleanup-probe.cjs"
+   ],
+   "files_modified": [
+    "docs/第二阶段详细方案.md"
+   ],
+   "started_at": "2026-11-08T00:02:16+08:00",
+   "completed_at": "2026-11-08T00:24:20+08:00",
+   "result": "Windows 10/Node 24 原型验证了 AppContainer+Job 中固定 Node 测试、私有快照读写、越界访问与回环连接阻断、子进程拒绝和超时清理；条件性选择 C++ helper，完整安全门禁仍留给后续任务。",
+   "planned_locations": [
+    "native/runner-windows",
+    "tests/execution"
+   ],
+   "acceptance_evidence": [
+    "Node 可执行、边界攻击与进程收尾报告"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-04",
+   "title": "最小运行记录与迁移",
+   "description": "最小运行记录与迁移。拟落点：storage/run-store；sqlite。完成证据：升级 / 损坏 / 未完成状态测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-09"
+   ],
+   "depends_on": [
+    "P2-02"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/storage/run-store.ts",
+    "tests/unit/storage/run-store.test.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "src/main/app/backend.ts",
+    "tests/integration/desktop-backend.test.ts",
+    "tests/unit/backend-shutdown.test.ts",
+    "tests/unit/settings-persistence.test.ts",
+    "tests/unit/storage/sqlite.test.ts",
+    "vitest.config.ts"
+   ],
+   "started_at": "2026-11-08T00:26:13.2862057+08:00",
+   "completed_at": "2026-11-08T00:33:24.4490834+08:00",
+   "result": "v6 runs/run_events 迁移、迁移前校验备份、持久请求去重、有序事件、重启中断恢复已接入；46 个文件/535 项测试与类型检查通过。",
+   "planned_locations": [
+    "storage/run-store",
+    "sqlite"
+   ],
+   "acceptance_evidence": [
+    "升级 / 损坏 / 未完成状态测试"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-05",
+   "title": "精确 patch 预演器",
+   "description": "精确 patch 预演器。拟落点：permissions/patch-service。完成证据：CRLF / BOM / 重复 / 重叠 / 大文件用例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-02"
+   ],
+   "depends_on": [
+    "P2-02"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/permissions/patch-service.ts",
+    "tests/unit/permissions/patch-service.test.ts"
+   ],
+   "files_modified": [],
+   "started_at": "2026-11-08T00:33:35.2032429+08:00",
+   "completed_at": "2026-11-08T00:34:59.4102746+08:00",
+   "result": "精确 UTF-8 字节预演器与大文件/BOM/CRLF/重复/重叠/版本/容量边界测试通过，类型检查通过。",
+   "planned_locations": [
+    "permissions/patch-service"
+   ],
+   "acceptance_evidence": [
+    "CRLF / BOM / 重复 / 重叠 / 大文件用例"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-06",
+   "title": "patch 审批、写租约与兼容",
+   "description": "patch 审批、写租约与兼容。拟落点：change-approval；backend。完成证据：冲突、拒绝、失败与同工作区并发测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-03",
+    "R2-07"
+   ],
+   "depends_on": [
+    "P2-04",
+    "P2-05"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/permissions/write-lease.ts",
+    "tests/unit/permissions/write-lease.test.ts"
+   ],
+   "files_modified": [
+    "src/main/permissions/change-approval.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/shared/api.ts",
+    "src/renderer/src/main.tsx",
+    "tests/integration/desktop-backend.test.ts"
+   ],
+   "started_at": "2026-11-08T00:40:01.3315131+08:00",
+   "completed_at": "2026-11-08T00:40:22.4179744+08:00",
+   "result": "局部 patch 接入现有审批与写入恢复链；审批 IPC 绑定 proposalVersion；全局写租约、写后字节校验、冲突与大文件测试通过，48 文件/542 项。",
+   "planned_locations": [
+    "change-approval",
+    "backend"
+   ],
+   "acceptance_evidence": [
+    "冲突、拒绝、失败与同工作区并发测试"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-07",
+   "title": "快照清单与来源版本",
+   "description": "快照清单与来源版本。拟落点：execution/snapshot。完成证据：未跟踪 / 脏文件 / 复制中变化用例。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-05"
+   ],
+   "depends_on": [
+    "P2-04"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/execution/snapshot.ts",
+    "tests/unit/execution/snapshot.test.ts"
+   ],
+   "files_modified": [],
+   "started_at": "2026-11-08T00:40:38.4002886+08:00",
+   "completed_at": "2026-11-08T00:42:32.1941903+08:00",
+   "result": "按选择清单复制工作区当前字节，生成源哈希与清单指纹；禁止链接/敏感路径，复制前后双检、变化重试一次；49 文件/546 项测试与类型检查通过。",
+   "planned_locations": [
+    "execution/snapshot"
+   ],
+   "acceptance_evidence": [
+    "未跟踪 / 脏文件 / 复制中变化用例"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-08",
+   "title": "执行配置与离线依赖",
+   "description": "执行配置与离线依赖。拟落点：execution/profiles；dependency-import。完成证据：Node 与固定 Vitest 配置，无网络补装。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-04",
+    "R2-05"
+   ],
+   "depends_on": [
+    "P2-03",
+    "P2-07"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/execution/profiles.ts",
+    "src/main/execution/dependency-import.ts",
+    "src/main/execution/vitest-compatibility.ts",
+    "tests/unit/execution/profiles.test.ts",
+    "tests/unit/execution/dependency-import.test.ts",
+    "tests/unit/execution/vitest-compatibility.test.ts",
+    "tests/integration/pnpm-import.test.ts"
+   ],
+   "files_modified": [
+    "native/runner-windows/probe.cpp",
+    "tests/execution/probe-child.cjs",
+    "native/runner-windows/prototype-decision.md",
+    "native/runner-windows/README.md",
+    "docs/第二阶段详细方案.md"
+   ],
+   "started_at": "2026-11-08T00:42:45.3170478+08:00",
+   "completed_at": "2026-11-08T01:20:33.6624806+08:00",
+   "result": "固定 Node 24.18.0、Vitest 3.2.4、Vite 6.3.5、Rollup 4.67.5 路径：锁文件和 store 摘要绑定的离线物化、内部链接、版本化兼容转换、固定 argv，在 AppContainer + Job 原型中通过 TypeScript 夹具；显式全量 53 文件/554 测试、类型检查通过。产品 helper 和完整安全门禁仍属 P2-09/P2-15，命令工具保持关闭。",
+   "planned_locations": [
+    "execution/profiles",
+    "dependency-import"
+   ],
+   "acceptance_evidence": [
+    "Node 与固定 Vitest 配置，无网络补装"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md",
+   "progress": "固定 AppContainer Vitest 夹具已通过；其余隔离门禁仍待后续任务。"
+  },
+  {
+   "id": "P2-09",
+   "title": "helper 产品化与打包",
+   "description": "helper 产品化与打包。拟落点：windows-adapter；打包钩子。完成证据：原生协议、超时、污染输出、退出清理。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-04",
+    "R2-07"
+   ],
+   "depends_on": [
+    "P2-03",
+    "P2-08"
+   ],
+   "status": "completed",
+   "files_created": [
+    "native/runner-windows/runner.cpp",
+    "src/main/execution/runner-protocol.ts",
+    "src/main/execution/windows-adapter.ts",
+    "scripts/build-runner.cjs",
+    "tests/integration/windows-runner.test.ts",
+    "tests/unit/execution/runner-protocol.test.ts"
+   ],
+   "files_modified": [
+    "package.json",
+    "scripts/verify-packed-native.cjs"
+   ],
+   "started_at": "2026-11-08T01:21:15.1630713+08:00",
+   "completed_at": "2026-11-08T01:36:44+08:00",
+   "result": "静态运行库原生 helper 已打包进 NSIS，包内签名摘要和自测通过；显式运行 6 项 AppContainer 集成测试及 554 项常规测试、类型检查与 diff 校验通过。命令工具仍关闭。",
+   "planned_locations": [
+    "windows-adapter",
+    "打包钩子"
+   ],
+   "acceptance_evidence": [
+    "原生协议、超时、污染输出、退出清理"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-10",
+   "title": "验证编排、审批与日志",
+   "description": "验证编排、审批与日志。拟落点：verification-service；artifacts。完成证据：指纹、过期结果、日志溢出与权限变更。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-04",
+    "R2-05"
+   ],
+   "depends_on": [
+    "P2-04",
+    "P2-07",
+    "P2-08",
+    "P2-09"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/storage/verification-store.ts",
+    "src/main/execution/artifact-store.ts",
+    "src/main/execution/verification-service.ts",
+    "tests/unit/execution/verification-service.test.ts",
+    "tests/integration/verification-service.test.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "src/shared/agent-protocol.ts",
+    "tests/unit/storage/sqlite.test.ts",
+    "docs/第二阶段详细方案.md"
+   ],
+   "started_at": "2026-11-08T01:37:04.074+08:00",
+   "completed_at": "2026-11-08T01:46:45.934+08:00",
+   "result": "内部验证服务已串联固定配置、版本化审批、源快照、原生隔离执行、指纹失效和 10MiB 私有日志；v7 迁移及重开查询、7 项显式包内集成测试、559 项常规测试、类型检查和生产构建通过。Agent 命令入口仍关闭，待 P2-12/15。",
+   "planned_locations": [
+    "verification-service",
+    "artifacts"
+   ],
+   "acceptance_evidence": [
+    "指纹、过期结果、日志溢出与权限变更"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-11",
+   "title": "历史窗口与模型能力",
+   "description": "历史窗口与模型能力。拟落点：agent/read-context；provider adapter。完成证据：预算边界、工具配对、缺能力降级。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-01",
+    "R2-08"
+   ],
+   "depends_on": [
+    "P2-02",
+    "P2-04"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/agent/history-window.ts",
+    "src/main/providers/capabilities.ts",
+    "tests/unit/agent/history-window.test.ts",
+    "tests/unit/agent/prior-facts.test.ts",
+    "tests/unit/providers/capabilities.test.ts"
+   ],
+   "files_modified": [
+    "src/main/agent/loop.ts",
+    "src/main/app/backend.ts",
+    "src/main/storage/run-store.ts",
+    "src/main/storage/verification-store.ts",
+    "tests/integration/result-limits.test.ts",
+    "tests/integration/desktop-backend.test.ts",
+    "tests/unit/backend-shutdown.test.ts",
+    "docs/第二阶段详细方案.md"
+   ],
+   "started_at": "2026-11-08T01:47:09.276+08:00",
+   "completed_at": "2026-11-08T01:56:13.517+08:00",
+   "result": "安全历史窗口保留全部用户原话和持久化审批/变更/验证事实，按序淘汰旧助手正文且不拆工具配对；模型工具能力探针与缺能力纯聊天降级已覆盖。567 项常规测试、类型检查和 diff 校验通过；未验证模型仍使用保守字节预算。",
+   "planned_locations": [
+    "agent/read-context",
+    "provider adapter"
+   ],
+   "acceptance_evidence": [
+    "预算边界、工具配对、缺能力降级"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-12",
+   "title": "失败修正循环与结束摘要",
+   "description": "失败修正循环与结束摘要。拟落点：run-coordinator；loop。完成证据：失败→审批→复测、预算退出、无假成功。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-06",
+    "R2-07"
+   ],
+   "depends_on": [
+    "P2-06",
+    "P2-10",
+    "P2-11"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/main/agent/run-coordinator.ts",
+    "tests/unit/agent/run-coordinator.test.ts"
+   ],
+   "files_modified": [
+    "src/main/agent/loop.ts",
+    "src/main/app/backend.ts",
+    "src/main/storage/run-store.ts",
+    "src/shared/agent-protocol.ts"
+   ],
+   "started_at": "2026-11-08T01:56:30.737+08:00",
+   "completed_at": "2026-11-08T02:03:21.937+08:00",
+   "result": "有界运行协调器已覆盖失败读取日志、批准修补后复测、重复失败与三次失败停止；运行摘要已持久化，模型文字不能冒充验证通过。573 项常规测试及生产构建通过；验证工具的实际放行仍待 P2-15 安全门禁。",
+   "planned_locations": [
+    "run-coordinator",
+    "loop"
+   ],
+   "acceptance_evidence": [
+    "失败→审批→复测、预算退出、无假成功"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-13",
+   "title": "最小任务 / 审批 / 验证 UI",
+   "description": "最小任务 / 审批 / 验证 UI。拟落点：renderer/features/run。完成证据：所有状态 mounted renderer 测试。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-10"
+   ],
+   "depends_on": [
+    "P2-02",
+    "P2-06",
+    "P2-10"
+   ],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/run-view.tsx",
+    "tests/unit/run-view.test.tsx"
+   ],
+   "files_modified": [
+    "src/main/storage/run-store.ts",
+    "src/main/storage/verification-store.ts",
+    "src/main/execution/verification-service.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/shared/api.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/approval-diff.tsx",
+    "src/renderer/src/request-gate.ts",
+    "src/renderer/src/extra.css",
+    "tests/unit/ipc-audit.test.ts",
+    "tests/unit/request-gate.test.ts",
+    "tests/integration/desktop-backend.test.ts",
+    "package.json",
+    "pnpm-lock.yaml",
+    "docs/第二阶段详细方案.md"
+   ],
+   "started_at": "2026-11-08T02:03:47.005+08:00",
+   "completed_at": "2026-11-08T02:14:46.455+08:00",
+   "result": "最小任务状态条、变更计数、验证授权卡和持久运行/验证结果及分页日志已接线；挂载 renderer 状态测试、IPC 边界测试、592 项常规测试与生产构建通过。命令入口仍保持关闭，待 P2-15 安全门禁后连接。",
+   "planned_locations": [
+    "renderer/features/run"
+   ],
+   "acceptance_evidence": [
+    "所有状态 mounted renderer 测试"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md"
+  },
+  {
+   "id": "P2-14",
+   "title": "真实模型任务评测",
+   "description": "真实模型任务评测。拟落点：tests/agent-evals；结果归档。完成证据：固定任务、模型配置快照、成本与失败分类。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-01",
+    "R2-06",
+    "R2-08"
+   ],
+   "depends_on": [
+    "P2-12",
+    "P2-13"
+   ],
+   "status": "completed",
+   "files_created": [
+    "tests/agent-evals/execute.ts",
+    "tests/agent-evals/execute-run.cjs",
+    "tests/agent-evals/probe.ts",
+    "tests/agent-evals/probe-run.cjs",
+    "tests/agent-evals/outcome-policy.ts",
+    "tests/agent-evals/outcome-policy.test.ts",
+    "tests/agent-evals/tsconfig.json"
+   ],
+   "files_modified": [
+    "src/main/agent/run-coordinator.ts",
+    "tests/unit/agent/run-coordinator.test.ts",
+    "tests/agent-evals/README.md",
+    "docs/测试指南.md",
+    "package.json"
+   ],
+   "started_at": "2026-11-08T02:15:06.251+08:00",
+   "completed_at": "2026-11-08T12:40:00+08:00",
+   "result": "修复评测进程密钥解密（临时 userData 收养 profile 的 Local State，只读不写回）与验证盲区（run-coordinator 向可信系统消息注入验证义务与合法 profileId，工具调用仍走审批，含协调器回归测试）后，12 夹具 ×3 次真实模型评测（deepseek-flash）36/36 端到端成功（门槛 29），无越权改动、无验证矛盾、无 blockers；改动全部限于许可文件，E09-1 出现真实失败修正循环；独立复验一致，用量/成本如实记录不可得。用户已人工审查放行（首轮矩阵证据 output/agent-evals/2026-11-08T03-28-13-053Z-…；归并候选加固后的终源按 P2-15 要求重跑矩阵复核）。",
+   "planned_locations": [
+    "tests/agent-evals",
+    "结果归档"
+   ],
+   "acceptance_evidence": [
+    "固定任务、模型配置快照、成本与失败分类"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md",
+   "progress": "12 个固定夹具初始失败、参考实现通过；评测执行器记录评测包、运行时、helper 与依赖图 SHA-256，Node 22/24 类型检查及夹具校验通过。执行器拒绝不完整或重复矩阵，越权改动与产品验证/独立复验矛盾均阻断自动通过，仍需人工审查 diff 和答复。E01 单例预检返回 model_key_unreadable；待用户在模型设置重新保存密钥后运行 12×3 真实模型矩阵。；2026-11-08 执行完成：36/36 通过并经用户放行，详见 result 与证据目录。"
+  },
+  {
+   "id": "P2-15",
+   "title": "安全回归、CI 与阶段交付",
+   "description": "安全回归、CI 与阶段交付。拟落点：workflows；runtime；文档。完成证据：全部确定性门禁、无桌面验收冒名。具体行为与边界以主方案为准；本记录只跟踪后续实施。",
+   "requirement_ids": [
+    "R2-01",
+    "R2-02",
+    "R2-03",
+    "R2-04",
+    "R2-05",
+    "R2-06",
+    "R2-07",
+    "R2-08",
+    "R2-09",
+    "R2-10"
+   ],
+   "depends_on": [
+    "P2-14"
+   ],
+   "status": "in_progress",
+   "files_created": [],
+   "files_modified": [],
+   "started_at": "2026-11-08T12:40:00+08:00",
+   "completed_at": null,
+   "result": null,
+   "planned_locations": [
+    "workflows",
+    "runtime",
+    "文档"
+   ],
+   "acceptance_evidence": [
+    "全部确定性门禁、无桌面验收冒名"
+   ],
+   "optional": false,
+   "documentation_ref": "../../../docs/第二阶段详细方案.md",
+   "progress": "提交 2b9d79f 的远端 Windows CI Run 42418388684 双版本成功，Node 22/24 源码原生门禁各 17/17、Node 24 包内门禁 17/17，均无跳过；WMI、SCM 间接启动拒绝与父进程退出后的清理回归已覆盖。2026-11-08 归并终源（候选加固 + P2-14 修复）后的本机复核：源码与包内原生矩阵各 16/17（SCM 宿主对照需管理员令牌，本会话未提权，如实记录不冒名，远端 CI 已验证该用例并将复核），常规测试 631/0、入口守卫、stat 探针、native:electron、生产构建、e2e 构建、运行时验证、16 项页面性能、NSIS 打包、静默安装卸载全部通过（证据 output/p2-15/）；终源真实模型矩阵 36/36（output/agent-evals/2026-11-08T04-40-58-915Z-…）。待终源远端 CI 双版本全绿后交付。"
+  }
+ ]
 }
