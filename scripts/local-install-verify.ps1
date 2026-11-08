@@ -77,7 +77,12 @@ Save-Evidence 'preflight.json' @{ installer=$Installer; sha256=$ExpectedSha256; 
 Write-Output "Evidence: $evidence"
 try {
 $process = Start-Process -FilePath $Installer -ArgumentList "/S /currentuser /D=$install" -PassThru -WindowStyle Hidden
-$code = Wait-ProcessExit $process 60000
+# The NSIS installer extracts and copies the whole application tree. On a loaded
+# shared runner the same install that takes about twenty seconds locally can run
+# past a minute, so the budget matches the one the upgrade verification already
+# uses for the identical operation. The success criterion is unchanged: the
+# installer still has to exit with code zero.
+$code = Wait-ProcessExit $process 180000
 Save-Evidence 'install-exit.json' @{pid=$process.Id; exitCode=$code}
 if ($code -ne 0) { throw "Install failed: $code" }
 Assert-TestTree
@@ -134,7 +139,9 @@ $attempts = @()
 $code = 1
 foreach ($attempt in @(1, 2)) {
   $process = Start-Process -FilePath $retryUninstaller -ArgumentList '/S /currentuser' -PassThru -WindowStyle Hidden
-  $code = Wait-ProcessExit $process 60000
+  # Same reasoning as the install budget above, and the same value the upgrade
+  # verification uses for the identical uninstaller.
+  $code = Wait-ProcessExit $process 120000
   # The child removes the registry entry after the files, so both the directory
   # and the registration have to be gone before the uninstall counts as done.
   $deadline = (Get-Date).AddSeconds(120)
