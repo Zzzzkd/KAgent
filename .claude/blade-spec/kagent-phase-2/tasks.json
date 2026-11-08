@@ -2,8 +2,8 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-2",
  "total": 15,
- "completed": 14,
- "current_task": "P2-15",
+ "completed": 15,
+ "current_task": null,
  "scope": "implementation",
  "required_total": 15,
  "canonical_document": "../../../docs/第二阶段详细方案.md",
@@ -559,12 +559,12 @@
    "depends_on": [
     "P2-14"
    ],
-   "status": "in_progress",
+   "status": "completed",
    "files_created": [],
    "files_modified": [],
    "started_at": "2026-11-08T12:40:00+08:00",
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T13:10:00+08:00",
+   "result": "终源（候选加固 + P2-14 修复）交付完成。远端 Windows CI Run 42448482129（提交 2b63cc6）Node 22.15.0/24.18.0 双作业全绿：原生攻击矩阵 17/17（含 SCM 宿主对照）、包内门禁、常规测试、类型检查、生产构建、运行时验证、页面性能、NSIS 打包与静默安装/卸载全部通过。本机复核全部执行（源码与包内 16/17，SCM 因本会话未提权记实不冒名，CI 已验证）；终源真实模型矩阵 36/36（output/agent-evals/2026-11-08T04-40-58-915Z-…）。交付标记：第二阶段编码能力完成，真实桌面按钮级验收按用户决定保持暂缓（未测项），生产验证工具默认关闭。",
    "planned_locations": [
     "workflows",
     "runtime",
@@ -575,7 +575,7 @@
    ],
    "optional": false,
    "documentation_ref": "../../../docs/第二阶段详细方案.md",
-   "progress": "提交 2b9d79f 的远端 Windows CI Run 42418388684 双版本成功，Node 22/24 源码原生门禁各 17/17、Node 24 包内门禁 17/17，均无跳过；WMI、SCM 间接启动拒绝与父进程退出后的清理回归已覆盖。2026-11-08 归并终源（候选加固 + P2-14 修复）后的本机复核：源码与包内原生矩阵各 16/17（SCM 宿主对照需管理员令牌，本会话未提权，如实记录不冒名，远端 CI 已验证该用例并将复核），常规测试 631/0、入口守卫、stat 探针、native:electron、生产构建、e2e 构建、运行时验证、16 项页面性能、NSIS 打包、静默安装卸载全部通过（证据 output/p2-15/）；终源真实模型矩阵 36/36（output/agent-evals/2026-11-08T04-40-58-915Z-…）。待终源远端 CI 双版本全绿后交付。"
+   "progress": "提交 2b9d79f 的远端 Windows CI Run 42418388684 双版本成功，Node 22/24 源码原生门禁各 17/17、Node 24 包内门禁 17/17，均无跳过；WMI、SCM 间接启动拒绝与父进程退出后的清理回归已覆盖。2026-11-08 归并终源（候选加固 + P2-14 修复）后的本机复核：源码与包内原生矩阵各 16/17（SCM 宿主对照需管理员令牌，本会话未提权，如实记录不冒名，远端 CI 已验证该用例并将复核），常规测试 631/0、入口守卫、stat 探针、native:electron、生产构建、e2e 构建、运行时验证、16 项页面性能、NSIS 打包、静默安装卸载全部通过（证据 output/p2-15/）；终源真实模型矩阵 36/36（output/agent-evals/2026-11-08T04-40-58-915Z-…）。待终源远端 CI 双版本全绿后交付。；2026-11-08 13:10 远端 CI 42448482129 双版本全绿，P2-15 完成。"
   }
  ]
 }
