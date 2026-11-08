@@ -25,7 +25,8 @@
     "native:node": "node scripts/verify-node-native.cjs",
     "native:electron": "node scripts/force-native-rebuild.cjs",
     "runner:build": "node scripts/build-runner.cjs && node scripts/build-vitest-graph.cjs",
-    "dist:win": "npm run runner:build && npm run build && electron-builder --win nsis"
+    "dist:win": "npm run runner:build && npm run build && electron-builder --win nsis",
+    "responsive:ui": "node scripts/perf/ui-responsive.cjs"
   },
   "dependencies": {
     "better-sqlite3": "13.0.3",

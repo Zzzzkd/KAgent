@@ -15,7 +15,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 800px; }
+body { margin: 0; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.45; }
@@ -987,4 +987,13 @@ button.context-chip:disabled { cursor: not-allowed; }
   .topbar { padding: 0 var(--space-4); }
   .privacy { display: none; }
   .composer-wrap { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+
+
+/* Narrow windows (incl. 200% zoom): core actions stay reachable. */
+@media (max-width: 700px) {
+  .sidebar { width: 200px; }
+  .message { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .composer-wrap { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .model-trigger-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

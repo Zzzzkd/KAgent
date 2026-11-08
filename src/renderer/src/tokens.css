@@ -28,6 +28,13 @@
   --p-gray-700: #3e4752;
   --p-gray-800: #262d36;
   --p-gray-900: #171c23;
+  /* dark-only surfaces (used by the dark scheme in the semantic layer) */
+  --p-gray-850: #202832;
+  --p-blue-400: #60a5fa;
+  --p-blue-dim: rgba(59, 130, 246, 0.24);
+  --p-amber-dim: rgba(247, 144, 9, 0.14);
+  --p-red-dim: rgba(239, 68, 68, 0.16);
+  --p-green-dim: rgba(22, 163, 74, 0.16);
 
   --p-blue-50: #eff5ff;
   --p-blue-100: #dbe8fe;
@@ -171,3 +178,55 @@
 /* Dark mode hook (not enabled by default): because components only reference
    semantic/component tokens, a future theme only needs to override the
    semantic block above under [data-theme="dark"]. No component CSS changes. */
+
+
+/* --- Dark scheme: semantic layer only; components never change. ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-app: var(--p-gray-900);
+    --bg-surface: var(--p-gray-850);
+    --bg-subtle: var(--p-gray-850);
+    --bg-sidebar: var(--p-gray-900);
+    --bg-inset: var(--p-gray-800);
+    --bg-hover: var(--p-gray-800);
+    --bg-selected: var(--p-blue-dim);
+    --bg-bubble: var(--p-gray-800);
+
+    --text-1: var(--p-gray-100);
+    --text-heading: var(--p-gray-200);
+    --text-2: var(--p-gray-300);
+    --text-3: var(--p-gray-400);
+    --text-placeholder: var(--p-gray-500);
+    --text-inverse: var(--p-gray-900);
+
+    --border: var(--p-gray-700);
+    --border-strong: var(--p-gray-600);
+    --border-subtle: var(--p-gray-800);
+
+    --accent: var(--p-blue-500);
+    --accent-hover: var(--p-blue-400);
+    --accent-soft: var(--p-blue-dim);
+    --accent-border: var(--p-gray-700);
+    --accent-text: var(--p-blue-400);
+    --focus-ring: rgba(96, 165, 250, 0.45);
+
+    --warn-bg: var(--p-amber-dim);
+    --warn-border: var(--p-amber-500);
+    --warn-text: #f5b04d;
+    --danger-bg: var(--p-red-dim);
+    --danger-border: var(--p-red-500);
+    --danger-text: #f87171;
+    --success-bg: var(--p-green-dim);
+    --success-border: var(--p-green-500);
+    --success-text: #4ade80;
+
+    --overlay: rgba(0, 0, 0, 0.62);
+  }
+}
+
+/* --- High-contrast / forced colors: keep controls addressable. ---------- */
+@media (forced-colors: active) {
+  button, input, textarea, select { border: 1px solid ButtonBorder; }
+  button.primary, button.new-session, button.composer-send { border: 1px solid ButtonText; }
+  .session-item.selected { border: 1px solid Highlight; }
+}
