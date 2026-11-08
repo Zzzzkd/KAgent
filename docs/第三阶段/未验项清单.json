@@ -1,0 +1,71 @@
+{
+  "appVersion": "0.1.0",
+  "schemaVersion": 13,
+  "updatedAt": "2026-11-08T21:00:00+08:00",
+  "note": "第三阶段基础版交付的未验项与不做决定。scripts/delivery-gate.cjs 会核对本文件与 package.json、数据库 schema 版本以及 docs/第三阶段/交付清单.md 的一致性。",
+  "items": [
+    {
+      "id": "U-01",
+      "title": "真实桌面按钮级验收",
+      "decision": "暂缓",
+      "blocksRelease": true,
+      "reason": "按既定决定继续暂缓。自动化门禁覆盖渲染进程夹具、真实主进程与安装包，但不等同于人工在真实桌面上点击发送、停止、审批、拒绝与失败处理的验收。",
+      "evidence": "docs/第三阶段详细方案.md 第 3 节；README「当前仍是待验收原型」",
+      "recheck": "安排真实桌面验收时，按安装、首次启动、会话绑定、审批、停止、中断恢复逐项执行并记录截图与操作记录。"
+    },
+    {
+      "id": "U-02",
+      "title": "屏幕阅读器（Narrator）验收",
+      "decision": "不做",
+      "blocksRelease": true,
+      "reason": "沿用此前决定，本次阶段不执行屏幕阅读器验收；状态语义层提供颜色之外的文字标识，但不等于读屏可用性已验证。",
+      "evidence": "docs/第三阶段详细方案.md 第 3 节；上一批修复批次的交付决定",
+      "recheck": "对外公开发布前单独评估适用范围与验收范围。"
+    },
+    {
+      "id": "U-03",
+      "title": "干净账户与 ACL 隔离验收",
+      "decision": "不做",
+      "blocksRelease": true,
+      "reason": "按用户决定取消，记为不做而非通过。安装与隔离回归只在本机普通账户下执行，不能替代低权限账户与 ACL 边界验证。",
+      "evidence": "提交「交付决定：干净账户 / 断电 / 内核挂起按用户决定取消不做」的记录",
+      "recheck": "外部发布前如需再评估，须新建独立验收项并单独记录结论。"
+    },
+    {
+      "id": "U-04",
+      "title": "断电与内核挂起下的恢复",
+      "decision": "不做",
+      "blocksRelease": true,
+      "reason": "按用户决定取消。已验证的恢复能力限于进程内中断、强杀后的重启核对与未知结果标记，不覆盖系统级断电或内核挂起。",
+      "evidence": "docs/第三阶段详细方案.md 第 12 节恢复矩阵；中断核对任务的验收记录",
+      "recheck": "外部发布前如需再评估，须新建独立验收项并单独记录结论。"
+    },
+    {
+      "id": "U-06",
+      "title": "生产验证环境检查入口",
+      "decision": "未启用",
+      "blocksRelease": true,
+      "reason": "验证环境检查入口随第二阶段的生产验证开关保持关闭。页面不会提示该能力可用，本阶段也不把它作为交付能力。",
+      "evidence": "P3-11 任务结果记录（验证环境检查入口保持关闭）",
+      "recheck": "需要开放时，先补齐验证环境配置、失败文案与开关默认值，再单独记录。"
+    },
+    {
+      "id": "U-07",
+      "title": "签名安装包与正式发布渠道",
+      "decision": "未验",
+      "blocksRelease": true,
+      "reason": "本地与 CI 使用的均为未签名测试安装包（signAndEditExecutable=false），没有代码签名证书，也没有经过验证的发布与更新渠道。",
+      "evidence": "dist 打包日志「no code signing certificate configured」；README 未签名包说明",
+      "recheck": "正式发布前补齐签名、校验与发布渠道，并重新执行安装升级回归。"
+    },
+    {
+      "id": "U-08",
+      "title": "Node 22 矩阵下的渲染层门禁",
+      "decision": "未验",
+      "blocksRelease": false,
+      "reason": "类型检查、测试、原生探针与安装验证在 Node 22.15.0 与 24.18.0 双矩阵执行；响应式与交互性能门禁只在 Node 24 上运行，Node 22 下的渲染层预算未测量。",
+      "evidence": ".github/workflows/windows-ci.yml 的 matrix 条件",
+      "recheck": "需要时在 Node 22 矩阵补跑 responsive:ui 与 interaction:ui 并记录 p95。"
+    }
+  ]
+}

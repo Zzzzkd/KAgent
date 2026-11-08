@@ -127,4 +127,29 @@ export class ProjectStore {
     if (this.db.prepare('UPDATE sessions SET archived_at = ? WHERE id = ?').run(archivedAt, sessionId).changes !== 1)
       throw new Error('Session not found');
   }
+
+  /** Register a managed worktree directory as a workspace of the same project. */
+  ensureManagedWorkspace(projectId: string, canonicalRoot: string, now: string): string {
+    const existing = this.db.prepare('SELECT id FROM workspaces WHERE canonical_root = ?').get(canonicalRoot) as
+      { id: string } | undefined;
+    if (existing) {
+      this.db.prepare("UPDATE workspaces SET kind = 'managed', managed = 1, project_id = ? WHERE id = ?")
+        .run(projectId, existing.id);
+      return existing.id;
+    }
+    const id = randomUUID();
+    this.db.prepare(`INSERT INTO workspaces (id, project_id, kind, canonical_root, is_git, managed, created_at)
+      VALUES (?, ?, 'managed', ?, 1, 1, ?)`).run(id, projectId, canonicalRoot, now);
+    return id;
+  }
+
+  /**
+   * Point a session at a managed worktree. The previous root is not forgotten:
+   * the worktree ledger keeps it as the apply-back target.
+   */
+  setSessionWorkspace(sessionId: string, root: string, projectId: string | null, workspaceId: string | null): void {
+    const info = this.db.prepare(`UPDATE sessions SET workspace_path = ?, project_id = ?, workspace_id = ?, updated_at = ?
+      WHERE id = ?`).run(root, projectId, workspaceId, new Date().toISOString(), sessionId);
+    if (info.changes !== 1) throw new Error('Session not found');
+  }
 }

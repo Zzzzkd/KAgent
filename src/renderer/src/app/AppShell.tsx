@@ -64,6 +64,7 @@ export interface AppShellProps {
   onRevertChange: (changeId: string) => Promise<RevertOutcome>
   onRevertOutcome: (changeId: string, outcome: RevertOutcome) => void
   onLoadWorkspace: () => void
+  managed?: import('../features/review/ReviewPanel').ManagedWorkspacePanel
   recovery: RecoverySummary | null
   onContinueRun: (runId: string) => void
   visible: LiveView[]
@@ -188,7 +189,7 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
             timelines={props.timelines}
             changes={props.changes} workspace={props.workspace}
             onExpandChange={props.onExpandChange} onRevertChange={props.onRevertChange}
-            onRevertOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace}
+            onRevertOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} managed={props.managed}
             recovery={props.recovery} onContinueRun={props.onContinueRun}
             visible={props.visible} messagePhase={props.messagePhase} contextAdjusted={props.contextAdjusted}
             toolItems={props.toolItems} audit={props.audit} auditPhase={props.auditPhase} auditError={props.auditError}

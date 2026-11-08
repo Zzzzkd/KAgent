@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, renameSync, unlinkSync, lstatSync, linkSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, unlinkSync, lstatSync, linkSync, mkdirSync, realpathSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
@@ -13,6 +13,7 @@ import { runCoordinatedAgent, type VerificationBridge } from '../agent/run-coord
 import { priorFactCard, selectHistoryWindow } from '../agent/history-window';
 import { Workspace } from '../workspace/workspace';
 import { GitService } from '../workspace/git-service';
+import { ManagedWorkspaceService } from '../workspace/managed-workspace';
 import { revertEdits, unifiedDiff } from '../workspace/revert-plan';
 import { LIMITS, listFiles, readFileChunk, searchFiles } from '../tools/read-only';
 import { defineTool } from '../tools/registry';
@@ -21,7 +22,7 @@ import { FileRecoveryStore, RECOVERY_DIRECTORY } from '../permissions/file-recov
 import { ArtifactStore } from '../execution/artifact-store';
 import type { VerificationApprovalRequest, VerificationApprovalResponse, VerificationService } from '../execution/verification-service';
 import { SafeAppError } from '../ipc/register';
-import type { AppEvent, AuditSummary, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, ManagedWorkspaceView, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView, VerificationLogPage } from '../../shared/api';
 import type { ApplicationBackend } from './service';
 import type { ResolvedModel } from './model-config';
 
@@ -40,9 +41,14 @@ export class DesktopBackend implements ApplicationBackend {
   private readonly approvals = new Map<string, { sessionId: string; proposalVersion: string; resolve: (approved: boolean) => void }>();
   private readonly verificationApprovals = new Map<string, { proposalVersion: string; resolve: (decision: VerificationApprovalResponse) => void }>();
   private readonly changes: ChangeApprovalManager;
+  /** Root of the application-managed worktree area; nothing else may create one. */
+  private readonly managedRoot: string;
+  private readonly managed: ManagedWorkspaceService;
   constructor(private readonly store: SqliteStore, private readonly secrets: SecretStore, private readonly settingsPath: string, private readonly onDetachedSettled: (result: { sessionId: string; writeFailed: boolean; auditFailed: boolean }) => void = () => {}, private readonly modelResolver?: (sessionId: string) => ResolvedModel,
     private readonly verificationSetup?: (sessionId: string, workspaceRoot: string) => Promise<{ service: VerificationService; profileIds: string[] } | undefined>) {
     this.changes = new ChangeApprovalManager(new FileRecoveryStore(path.join(path.dirname(settingsPath), RECOVERY_DIRECTORY)));
+    this.managedRoot = path.join(path.dirname(settingsPath), 'workspaces');
+    this.managed = new ManagedWorkspaceService(this.git);
     let bytes: Buffer;
     try { bytes = readFileSync(settingsPath); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
@@ -268,6 +274,160 @@ export class DesktopBackend implements ApplicationBackend {
     const patch = diff.kind === 'ok' ? diff.value : '';
     return { available: true, entries: status.value, patch,
       diffUnsupported: diff.kind === 'unsupported' ? '仓库配置了外部 filter，已停用文本 diff' : null };
+  }
+
+  /** Current managed worktree of a task, or null when it has none. */
+  async getManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView | null> {
+    this.ensureOpen();
+    if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
+    return this.managedWorkspaceView(sessionId);
+  }
+
+  /**
+   * Create a managed worktree for the task and move the task into it. The
+   * source must be a clean checkout: uncommitted content is reported, never
+   * copied or dropped, and the task can still run in the original directory.
+   */
+  async createManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView> {
+    this.ensureOpen();
+    if (this.tasks.has(sessionId)) throw new SafeAppError('请先停止任务。');
+    const session = this.store.getSession(sessionId);
+    if (!session) throw new SafeAppError('会话不存在。');
+    if (!session.workspacePath) throw new SafeAppError('该会话没有绑定工作区，无法创建受管工作区。');
+    if (this.store.managedWorktrees.activeForSession(sessionId)) throw new SafeAppError('该会话已有受管工作区。');
+    const sourceRoot = session.workspacePath;
+    const worktreeRoot = path.join(this.managedRoot, sessionId);
+    mkdirSync(this.managedRoot, { recursive: true });
+    const result = await this.managed.create({ sourceRoot, worktreeRoot, managedRoot: this.managedRoot, sessionId });
+    if (result.kind === 'source-dirty') {
+      const paths = result.entries.map(entry => entry.path).slice(0, 8).join('、');
+      throw new SafeAppError(`源目录有未提交内容，受管工作区不会复制这些改动（${paths}）。请先提交或暂存，或直接在该目录继续任务。`);
+    }
+    if (result.kind !== 'created') throw new SafeAppError(result.guidance);
+    const now = new Date().toISOString();
+    const projectId = this.projectIdFor(sessionId, sourceRoot, now);
+    const workspaceId = projectId ? this.store.projects.ensureManagedWorkspace(projectId, result.root, now) : null;
+    this.store.managedWorktrees.insert({ id: randomUUID(), sessionId, projectId, sourceRoot, worktreeRoot: result.root,
+      branch: result.branch, baseCommit: result.baseCommit, state: 'active', createdAt: now, archivedAt: null, removedAt: null });
+    this.store.projects.setSessionWorkspace(sessionId, result.root, projectId, workspaceId);
+    return (await this.managedWorkspaceView(sessionId))!;
+  }
+
+  /**
+   * Preview what applying the task back to the main directory would change.
+   * A target that moved since the worktree was created is a conflict: the
+   * preview lists it and nothing is applied.
+   */
+  async previewApplyBack(sessionId: string): Promise<ApplyBackPreview> {
+    this.ensureOpen();
+    if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
+    const record = this.store.managedWorktrees.activeForSession(sessionId);
+    if (!record) return { available: false, reason: 'no-managed-workspace', files: [], conflicts: [] };
+    const plan = await this.managed.planApplyBack({ worktreeRoot: record.worktreeRoot, sourceRoot: record.sourceRoot, baseCommit: record.baseCommit });
+    if (plan.error) return { available: false, reason: 'git-failed', files: [], conflicts: [] };
+    return { available: true, conflicts: plan.conflicts,
+      files: plan.files.map(file => ({ relativePath: file.relativePath, operation: file.operation,
+        conflict: file.conflict, blocked: file.blocked, diff: unifiedDiff(file.before, file.after, file.relativePath) })) };
+  }
+
+  /**
+   * Apply the task back to the main directory through the normal patch
+   * approval flow. Every file needs its own approval; a conflict stops the
+   * whole operation and keeps the worktree for inspection.
+   */
+  async applyBack(sessionId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<ApplyBackOutcome> {
+    this.ensureOpen();
+    if (this.tasks.has(sessionId)) throw new SafeAppError('请先停止任务。');
+    const record = this.store.managedWorktrees.activeForSession(sessionId);
+    if (!record) throw new SafeAppError('该会话没有受管工作区。');
+    const plan = await this.managed.planApplyBack({ worktreeRoot: record.worktreeRoot, sourceRoot: record.sourceRoot, baseCommit: record.baseCommit });
+    if (plan.error) throw new SafeAppError(plan.error);
+    if (!plan.files.length) return { status: 'nothing-to-apply', applied: [], skipped: [], guidance: '受管工作区没有可应用回主目录的改动。' };
+    if (plan.conflicts.length) {
+      return { status: 'conflict', applied: [], skipped: plan.conflicts,
+        guidance: `主目录在这些文件上已经发生变化，本次未应用任何改动：${plan.conflicts.join('、')}。受管工作区已保留，可继续查看或手动处理。` };
+    }
+    let workspace: Workspace;
+    try {
+      workspace = await Workspace.bind(record.sourceRoot);
+    } catch {
+      throw new SafeAppError('主目录已不可访问，无法应用回。请确认该目录仍然存在，或手动处理受管工作区中的改动。');
+    }
+    const applied: string[] = [];
+    const skipped: string[] = plan.files.filter(file => file.blocked).map(file => file.relativePath);
+    for (const file of plan.files) {
+      if (file.blocked) continue;
+      const description = `应用回主目录：${file.relativePath}`;
+      const proposal = file.operation === 'create'
+        ? await this.changes.propose({ workspaceRoot: workspace.root, relativePath: file.relativePath, operation: 'create', newContent: file.after, description })
+        : await this.changes.proposePatch({ workspaceRoot: workspace.root, relativePath: file.relativePath,
+          expectedVersion: file.beforeHash, edits: [{ oldText: file.before, newText: file.after }], description });
+      const approved = await new Promise<boolean>(resolve => {
+        this.approvals.set(proposal.id, { sessionId, proposalVersion: proposal.proposalVersion, resolve });
+        publish({ type: 'approval', sessionId, revert: true, proposal: { id: proposal.id, proposalVersion: proposal.proposalVersion,
+          relativePath: proposal.relativePath, operation: proposal.operation,
+          before: proposal.oldContent ?? '', after: proposal.newContent, description: proposal.description } });
+      });
+      if (!approved) {
+        this.changes.reject(proposal.id);
+        publish({ type: 'approval_result', sessionId, revert: true, proposal: { id: proposal.id, status: 'rejected', relativePath: proposal.relativePath } });
+        return { status: 'rejected', applied, skipped: [...skipped, ...plan.files.map(file => file.relativePath).filter(item => !applied.includes(item))],
+          guidance: '应用回主目录已被拒绝；已应用的文件保持不变，其余文件没有应用。' };
+      }
+      await this.changes.approve(proposal.id);
+      publish({ type: 'approval_result', sessionId, revert: true, proposal: { id: proposal.id, status: 'applied', relativePath: proposal.relativePath } });
+      applied.push(file.relativePath);
+    }
+    return { status: 'applied', applied, skipped,
+      guidance: skipped.length
+        ? `已应用 ${applied.length} 个文件到主目录；${skipped.length} 个删除操作不会自动应用，请手动处理。`
+        : `已应用 ${applied.length} 个文件到主目录。` };
+  }
+
+  /** Archiving only changes the ledger state: no worktree, branch or file is removed. */
+  async archiveManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView> {
+    this.ensureOpen();
+    const record = this.store.managedWorktrees.activeForSession(sessionId);
+    if (!record) throw new SafeAppError('该会话没有受管工作区。');
+    this.store.managedWorktrees.setState(record.id, 'archived', new Date().toISOString());
+    return (await this.managedWorkspaceView(sessionId))!;
+  }
+
+  /**
+   * Physical cleanup. Only a clean worktree inside the managed root is
+   * removed, and the branch is deleted with the safe form so an unmerged
+   * branch is kept instead of force-dropped.
+   */
+  async cleanupManagedWorkspace(sessionId: string): Promise<{ status: 'cleaned' | 'refused'; guidance: string }> {
+    this.ensureOpen();
+    if (this.tasks.has(sessionId)) throw new SafeAppError('请先停止任务。');
+    const record = this.store.managedWorktrees.activeForSession(sessionId);
+    if (!record) throw new SafeAppError('该会话没有受管工作区。');
+    const result = await this.managed.cleanup({ sourceRoot: record.sourceRoot, worktreeRoot: record.worktreeRoot, branch: record.branch, managedRoot: this.managedRoot });
+    if (result.kind === 'refused') return { status: 'refused', guidance: result.guidance };
+    this.store.managedWorktrees.setState(record.id, 'removed', new Date().toISOString());
+    // The worktree is gone; put the task back on the checkout it started from.
+    this.store.projects.setSessionWorkspace(sessionId, record.sourceRoot, record.projectId, null);
+    return { status: 'cleaned', guidance: result.guidance };
+  }
+
+  private async managedWorkspaceView(sessionId: string): Promise<ManagedWorkspaceView | null> {
+    const record = this.store.managedWorktrees.activeForSession(sessionId);
+    if (!record) return null;
+    const status = await this.git.status(record.worktreeRoot);
+    return { sessionId, state: record.state === 'archived' ? 'archived' : 'active', branch: record.branch, root: record.worktreeRoot,
+      sourceRoot: record.sourceRoot, baseCommit: record.baseCommit, createdAt: record.createdAt,
+      changedFiles: status.kind === 'ok' ? status.value.length : 0 };
+  }
+
+  /** Keep the session grouped with its project; a session without one gets the checkout's project. */
+  private projectIdFor(sessionId: string, sourceRoot: string, now: string): string | null {
+    const existing = this.store.projects.getSessionMeta(sessionId)?.projectId ?? null;
+    if (existing) return existing;
+    try {
+      const canonical = realpathSync.native(sourceRoot);
+      return this.store.projects.ensureProject(canonical, path.basename(canonical), now).id;
+    } catch { return null; }
   }
 
   async readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }) {

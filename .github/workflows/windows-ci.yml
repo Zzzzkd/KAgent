@@ -107,6 +107,11 @@ jobs:
           pnpm native:electron 2>&1 | Tee-Object output/ci/native-electron.txt
           exit $LASTEXITCODE
 
+      - name: Probe standalone Node.js SQLite binding
+        run: |
+          pnpm native:node 2>&1 | Tee-Object output/ci/native-node.txt
+          exit $LASTEXITCODE
+
       - name: Type-check and build application
         run: pnpm build
 
@@ -132,6 +137,26 @@ jobs:
           $env:KAGENT_BROWSER_EXECUTABLE = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
           $env:KAGENT_PERF_OUTPUT = "$env:GITHUB_WORKSPACE/output/ci/perf"
           pnpm perf:ui 2>&1 | Tee-Object output/ci/perf.txt
+          exit $LASTEXITCODE
+
+      # Phase-three layout and interaction budgets. Same pinned browser and the
+      # same renderer fixture build as the performance gate above.
+      - name: Gate responsive layouts
+        if: matrix.node == '24.18.0'
+        run: |
+          $env:KAGENT_PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/kagent-perf-tools/node_modules/playwright"
+          $env:KAGENT_BROWSER_EXECUTABLE = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          $env:KAGENT_RESPONSIVE_OUTPUT = "$env:GITHUB_WORKSPACE/output/ci/responsive"
+          pnpm responsive:ui 2>&1 | Tee-Object output/ci/responsive.txt
+          exit $LASTEXITCODE
+
+      - name: Gate history and interaction budgets
+        if: matrix.node == '24.18.0'
+        run: |
+          $env:KAGENT_PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/kagent-perf-tools/node_modules/playwright"
+          $env:KAGENT_BROWSER_EXECUTABLE = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          $env:KAGENT_INTERACTION_OUTPUT = "$env:GITHUB_WORKSPACE/output/ci/interaction"
+          pnpm interaction:ui 2>&1 | Tee-Object output/ci/interaction.txt
           exit $LASTEXITCODE
 
       # afterPack executes SQLite using the packed executable and rejects test
@@ -177,6 +202,33 @@ jobs:
             $evidenceRoot = New-Item -ItemType Directory -Path output/ci/install -Force
             Get-ChildItem -Path "$installTestRoot/install-*/evidence/*.json" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $evidenceRoot.FullName
           }
+
+      # Install the build over itself with a phase-two database in place. The
+      # old records must survive and the schema must advance; this is the
+      # upgrade path a user on an older build actually takes.
+      - name: Verify installation upgrade regression
+        if: matrix.node == '24.18.0'
+        run: |
+          $installers = @(Get-ChildItem dist -File -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          $upgradeRoot = Join-Path $env:RUNNER_TEMP 'kagent-upgrade-tests'
+          New-Item -ItemType Directory -Force -Path $upgradeRoot | Out-Null
+          try {
+            & ./scripts/install-upgrade-verify.ps1 -Installer $installers[0].FullName -TestParent $upgradeRoot -DowngradeBeforeUpgrade
+          } finally {
+            $upgradeEvidence = New-Item -ItemType Directory -Path output/ci/upgrade -Force
+            Get-ChildItem -Path "$upgradeRoot/upgrade-*/evidence/*.json" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $upgradeEvidence.FullName
+          }
+
+      # Report the gates this job ran, then assemble one delivery manifest that
+      # carries the version, the gate results and the unverified-item list.
+      - name: Record gate results
+        if: matrix.node == '24.18.0'
+        run: node scripts/delivery-gate.cjs --record typecheck,tests,eval-fixtures,entry-guards,native-node,responsive-ui,interaction-ui,installer-upgrade passed --results output/ci/gate-results.json
+
+      - name: Assemble delivery manifest
+        if: matrix.node == '24.18.0'
+        run: node scripts/delivery-gate.cjs --ci --use-recorded --results output/ci/gate-results.json --out output/ci/delivery
 
       - name: Preserve validation evidence
         if: always()

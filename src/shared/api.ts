@@ -103,6 +103,42 @@ export interface RecoveryChangeCheck { changeId: string; relativePath: string; c
 export interface RecoveryRunSummary { runId: string; status: string; endedAt: string | null;
   changes: RecoveryChangeCheck[]; voidedApprovals: number; unknownVerifications: number }
 export interface RecoverySummary { runs: RecoveryRunSummary[] }
+
+/** A managed worktree created by the application for one task. */
+export interface ManagedWorkspaceView {
+  sessionId: string;
+  state: 'active' | 'archived';
+  branch: string;
+  /** The managed worktree directory. */
+  root: string;
+  /** The checkout the worktree was created from and applies back to. */
+  sourceRoot: string;
+  baseCommit: string;
+  createdAt: string;
+  changedFiles: number;
+}
+
+/** What applying the task back to the main directory would change. */
+export interface ApplyBackPreview {
+  available: boolean;
+  reason?: 'no-managed-workspace' | 'git-failed';
+  files: Array<{
+    relativePath: string;
+    operation: 'modify' | 'create' | 'delete';
+    conflict: 'source-changed' | 'source-missing' | 'binary' | null;
+    blocked: 'delete-unsupported' | null;
+    diff: string;
+  }>;
+  conflicts: string[];
+}
+
+export interface ApplyBackOutcome {
+  status: 'applied' | 'rejected' | 'conflict' | 'nothing-to-apply';
+  applied: string[];
+  skipped: string[];
+  guidance: string;
+}
+
 export interface KAgentApi {
   listSessions(): Promise<Session[]>;
   /** Creates an unbound session. Attach a workspace later with setSessionWorkspace. */
@@ -137,6 +173,15 @@ export interface KAgentApi {
   readChangeDiff(sessionId: string, changeId: string): Promise<ChangeDiffPage>;
   /** Revert goes through the standard patch approval card; conflicts stop it. */
   proposeRevert(sessionId: string, changeId: string): Promise<RevertOutcome>;
+  /** Managed worktree: created by the application only, for a clean checkout. */
+  getManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView | null>;
+  createManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  previewApplyBack(sessionId: string): Promise<ApplyBackPreview>;
+  /** Applying back runs the standard patch approval for every file. */
+  applyBack(sessionId: string): Promise<ApplyBackOutcome>;
+  /** Archiving changes list state only; nothing is deleted. */
+  archiveManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  cleanupManagedWorkspace(sessionId: string): Promise<{ status: 'cleaned' | 'refused'; guidance: string }>;
   getWorkspaceChanges(sessionId: string): Promise<WorkspaceChanges>;
   getRecoverySummary(sessionId: string): Promise<RecoverySummary>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;

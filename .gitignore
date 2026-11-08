@@ -8,3 +8,6 @@ coverage/
 .kagent-*/
 .workbuddy/
 output/
+# Native build leftovers and local tool state must never reach the delivery tree.
+*.obj
+.zcode/

@@ -7,6 +7,7 @@ import { VerificationStore } from './verification-store';
 import { FileChangeStore } from './file-change-store';
 import { RunToolStore } from './run-tool-store';
 import { ProjectStore } from './project-store';
+import { ManagedWorktreeStore } from './managed-worktree-store';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -35,7 +36,7 @@ export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancell
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 const MAX_DRAFT_BYTES = 64 * 1024;
 const MAX_PREFERENCE_BYTES = 4096;
 const PREFERENCE_KEY = /^[a-z0-9._-]{1,64}$/;
@@ -75,6 +76,7 @@ export class SqliteStore {
   readonly fileChanges: FileChangeStore;
   readonly runTools: RunToolStore;
   readonly projects: ProjectStore;
+  readonly managedWorktrees: ManagedWorktreeStore;
 
   constructor(path: string) {
     this.db = new Database(path);
@@ -87,6 +89,7 @@ export class SqliteStore {
       this.fileChanges = new FileChangeStore(this.db);
       this.runTools = new RunToolStore(this.db);
       this.projects = new ProjectStore(this.db);
+      this.managedWorktrees = new ManagedWorktreeStore(this.db);
       this.fileChanges.clearExpired();
     } catch (error) {
       this.db.close();
@@ -234,6 +237,7 @@ export class SqliteStore {
           PRAGMA user_version = 12;
         `);
       }
+      if (version < 13) ManagedWorktreeStore.migrate(this.db);
     })();
   }
 

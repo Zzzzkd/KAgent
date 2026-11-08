@@ -14,7 +14,7 @@ import type { ToolActivities } from '../../tool-activity'
 import type { LiveView } from '../../live-turn'
 import { RunTimelineView } from '../runs/RunTimeline'
 import { VerificationPanel } from '../verification/VerificationPanel'
-import { ReviewPanel } from '../review/ReviewPanel'
+import { ReviewPanel, type ManagedWorkspacePanel } from '../review/ReviewPanel'
 import type { RunTimeline } from '../../state/run-events'
 import type { ChangeDiffPage, RecoverySummary, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../../shared/api'
 
@@ -40,6 +40,7 @@ export interface MessageColumnProps {
   onRevertChange: (changeId: string) => Promise<RevertOutcome>
   onRevertOutcome: (changeId: string, outcome: RevertOutcome) => void
   onLoadWorkspace: () => void
+  managed?: ManagedWorkspacePanel
   recovery: RecoverySummary | null
   onContinueRun: (runId: string) => void
   visible: LiveView[]
@@ -90,7 +91,7 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <VerificationPanel sessionId={session.id} runId={props.run?.id} verifications={props.run?.verifications ?? []} readLog={props.readLog} />
       <ReviewPanel sessionId={session.id} hasWorkspace={Boolean(session.workspace)} changes={props.changes}
         workspace={props.workspace} onExpandChange={props.onExpandChange} onRevert={props.onRevertChange}
-        onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} />
+        onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} managed={props.managed} />
       {props.visible.length
         ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
           <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>

@@ -15,6 +15,8 @@
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "test:upgrade": "vitest run tests/integration/upgrade-regression.test.ts",
+    "gate:delivery": "node scripts/delivery-gate.cjs",
     "eval:fixtures": "node tests/agent-evals/validate.cjs",
     "eval:typecheck": "tsc --noEmit -p tests/agent-evals/tsconfig.json",
     "eval:agent": "node tests/agent-evals/execute-run.cjs",

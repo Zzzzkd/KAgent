@@ -2,9 +2,9 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 14,
+ "completed": 16,
  "current_task": null,
- "scope": "planning_only",
+ "scope": "completed",
  "required_total": 15,
  "canonical_document": "../../../docs/第三阶段详细方案.md",
  "tasks": [
@@ -425,12 +425,33 @@
     "P3-07",
     "P3-09"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
-   "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "status": "completed",
+   "files_created": [
+    "src/main/workspace/managed-workspace.ts",
+    "src/main/storage/managed-worktree-store.ts",
+    "tests/unit/workspace/managed-workspace.test.ts",
+    "tests/integration/managed-worktree.test.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "src/main/storage/project-store.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/shared/api.ts",
+    "src/renderer/src/features/review/ReviewPanel.tsx",
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/main.tsx",
+    "tests/unit/storage/sqlite.test.ts",
+    "tests/unit/storage/run-tool-store.test.ts",
+    "tests/integration/upgrade-regression.test.ts",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
+   "started_at": "2026-11-08T20:45:00+08:00",
+   "completed_at": "2026-11-08T21:05:00+08:00",
+   "result": "受管理 worktree 落地（managed-workspace；review）：新增 ManagedWorkspaceService（src/main/workspace/managed-workspace.ts），固定 Git 参数与受限环境，hooks 禁用，worktree add --no-checkout + reset --hard 检出（post-checkout 不会执行）；创建只接受干净的源目录，脏源如实报告并停止（不复制不丢弃），外部 filter / 子模块或嵌套仓库 / 链接工作树源一律拒绝；分支名 kagent/<task-id> 碰撞加后缀；schema v13 新增 managed_worktrees 台账（project_id、source_root、worktree_root、branch、base_commit、state），会话切换到工作树且原根保留为应用回目标；应用回先用 git diff --name-only <base> 核对主目录是否变动（换行符与 filter 转换不误判），无冲突时逐文件走标准 patch 审批卡，主目录已变化则整体停止并保留工作树，删除操作不自动应用；归档只改状态（工作树/分支/文件全保留），清理只删受管根内路径、确认没有未应用回主目录的改动后复位再移除（不用强制删除），分支用安全删除保留未合并分支。审查面板新增第三个标签页「受管工作区」，main.tsx 接线状态与处理器。覆盖：单元 7 例（路径边界、分支名不含 '..'、脏源拒绝、filter/子模块拒绝、非仓库）+ 集成 6 例（创建并移动任务且源目录不变、应用回走审批且源文件更新、冲突停止不应用、归档保留工作树与分支、清理拒绝未应用成果、清理成功并把任务放回主目录）。全套 698 通过、类型检查与生产构建通过、响应式四视口门禁通过。",
    "planned_locations": [
     "managed-workspace",
     "review"
@@ -565,12 +586,29 @@
     "P3-14",
     "P3-15"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
-   "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "status": "completed",
+   "files_created": [
+    "scripts/delivery-gate.cjs",
+    "scripts/install-upgrade-verify.ps1",
+    "scripts/inspect-userdata.cjs",
+    "tests/integration/upgrade-regression.test.ts",
+    "docs/第三阶段/未验项清单.json",
+    "docs/第三阶段/交付清单.md",
+    "docs/第三阶段/P3-16-安装升级与阶段交付.md",
+    ".claude/blade-spec/kagent-phase-3/result.md"
+   ],
+   "files_modified": [
+    ".github/workflows/windows-ci.yml",
+    "package.json",
+    "docs/第三阶段详细方案.md",
+    "README.md",
+    ".gitignore",
+    ".claude/blade-spec/kagent-phase-3/spec.json",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
+   "started_at": "2026-11-08T20:25:00+08:00",
+   "completed_at": "2026-11-08T20:48:00+08:00",
+   "result": "安装升级与阶段交付落地（workflows；installer；docs）：新增统一交付门禁 scripts/delivery-gate.cjs（8 个门禁 + 版本/未验项一致性核对，产出 output/delivery/delivery-manifest.json，未跑过的门禁记 skipped、CI 中 skipped 判失败；releaseDecision 汇总门禁与未验项，存在阻断项即写明不可公开发布）；新增安装升级回归 scripts/install-upgrade-verify.ps1（隔离测试根内安装→写入升级前数据→覆盖升级→迁移校验→卸载；无旧包时 -DowngradeBeforeUpgrade 走同一条迁移路径）与用户数据助手 scripts/inspect-userdata.cjs（inspect/seed/downgrade）；新增数据库升级回归 tests/integration/upgrade-regression.test.ts（v10→v12：会话消息不丢、工作区路径不换、同根会话归入同一项目、目录消失的会话保持未归组、迁移前备份 quick_check 通过且为旧 schema、重开不重复归组不重复备份，5 例通过）。实测：以第二阶段真实安装包（12:31 构建，schema 10）为基线升级到本阶段安装包，schema 10→12、表 12→16、会话与消息各 1 条零丢失、生成 kagent.sqlite.pre-v12-*.bak、卸载退出码 0 且安装目录与注册项均消失。门禁本机 9/9 通过（685/700 测试通过、0 失败、15 个原生隔离套件按设计跳过并在清单中如实计数）、CI 补齐响应式/交互预算/升级回归三个门禁并汇总同一份清单。交付文档：新增 docs/第三阶段/交付清单.md、docs/第三阶段/未验项清单.json（U-01~U-08，7 项阻断发布）、docs/第三阶段/P3-16-安装升级与阶段交付.md 与 spec result.md；订正第三阶段详细方案「0/16、均未开始」等陈旧表述；README 增交付门禁章节；.gitignore 忽略根目录原生编译残留与 .zcode。",
    "planned_locations": [
     "workflows",
     "installer",

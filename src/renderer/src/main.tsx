@@ -22,7 +22,7 @@ import {
 import { AppShell, type Approval } from './app/AppShell'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
 import { pruneMessageCache } from './state/session-cache'
-import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
+import type { ApplyBackPreview, ChangeDiffPage, ManagedWorkspaceView, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
 import type { RecoverySummary } from '../../shared/api'
 import './tokens.css'
 import './style.css'
@@ -32,6 +32,13 @@ type Bridge = Partial<KAgentApi>
 declare global { interface Window { kagent?: Bridge } }
 const api = window.kagent
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+// The bridge wraps a main-process error in its own prefix; keep the original wording.
+const ipcText = (error: unknown): string => {
+  const text = errorText(error)
+  const marker = 'Error: '
+  const index = text.lastIndexOf(marker)
+  return index >= 0 ? text.slice(index + marker.length) : text
+}
 // P1-4: every failure carries an instruction plus the raw cause, kept apart so
 // the instruction is what the user reads and the cause stays available.
 const failure = (text: string, cause: unknown): Issue => issue(text, errorText(cause))
@@ -52,6 +59,10 @@ function App(): React.JSX.Element {
   const [runTimelines, setRunTimelines] = useState(emptyRunEvents)
   const [sessionChanges, setSessionChanges] = useState<SessionChangeSummary[]>([])
   const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChanges | null>(null)
+  const [managedView, setManagedView] = useState<ManagedWorkspaceView | null>(null)
+  const [managedPreview, setManagedPreview] = useState<ApplyBackPreview | null>(null)
+  const [managedNotice, setManagedNotice] = useState<string | undefined>(undefined)
+  const [managedBusy, setManagedBusy] = useState(false)
   const [revertOutcomes, setRevertOutcomes] = useState<Record<string, RevertOutcome>>({})
   const [recovery, setRecovery] = useState<RecoverySummary | null>(null)
   const [continueParent, setContinueParent] = useState<string | undefined>(undefined)
@@ -406,6 +417,9 @@ function App(): React.JSX.Element {
     let active = true
     void api.listSessionChanges!(selectedId).then(items => { if (active) setSessionChanges(items) }).catch(() => { if (active) setSessionChanges([]) })
     setWorkspaceChanges(null)
+    setManagedView(null)
+    setManagedPreview(null)
+    setManagedNotice(undefined)
     setContinueParent(undefined)
     if (api?.loadDraft) {
       void api.loadDraft!(selectedId).then(draft => {
@@ -423,6 +437,61 @@ function App(): React.JSX.Element {
     if (!selectedId || !api?.getWorkspaceChanges) return
     void api.getWorkspaceChanges!(selectedId).then(view => setWorkspaceChanges(view)).catch(() => setWorkspaceChanges({ available: false, reason: 'git-failed' }))
   }, [selectedId])
+  // Managed worktree: the task works in an isolated tree, and applying back
+  // goes through the normal approval card one file at a time.
+  const loadManagedWorkspace = useCallback((): void => {
+    if (!selectedId || !api?.getManagedWorkspace) return
+    void api.getManagedWorkspace!(selectedId).then(view => setManagedView(view)).catch(() => setManagedView(null))
+  }, [selectedId])
+  const createManagedWorkspace = useCallback((): void => {
+    if (!selectedId || !api?.createManagedWorkspace) return
+    setManagedBusy(true)
+    setManagedNotice(undefined)
+    void api.createManagedWorkspace!(selectedId)
+      .then(view => { setManagedView(view); setManagedNotice('受管工作区已创建，本任务的改动会发生在工作树中，审查后再应用回主目录。') })
+      .catch((error: unknown) => setManagedNotice(ipcText(error)))
+      .finally(() => setManagedBusy(false))
+  }, [selectedId])
+  const previewApplyBack = useCallback((): void => {
+    if (!selectedId || !api?.previewApplyBack) return
+    setManagedBusy(true)
+    void api.previewApplyBack!(selectedId)
+      .then(preview => {
+        setManagedPreview(preview)
+        setManagedNotice(!preview.available ? '当前没有可预览的应用回内容。'
+          : preview.conflicts.length ? '主目录已经发生变化，本次不会应用任何改动；受管工作区会保留供你核对。'
+            : preview.files.length ? '预览已生成；应用时每个文件都需要单独批准。' : '受管工作区没有可应用回主目录的改动。')
+      })
+      .catch((error: unknown) => setManagedNotice(ipcText(error)))
+      .finally(() => setManagedBusy(false))
+  }, [selectedId])
+  const applyBack = useCallback((): void => {
+    if (!selectedId || !api?.applyBack) return
+    setManagedBusy(true)
+    void api.applyBack!(selectedId)
+      .then(outcome => { setManagedNotice(outcome.guidance); loadManagedWorkspace() })
+      .catch((error: unknown) => setManagedNotice(ipcText(error)))
+      .finally(() => setManagedBusy(false))
+  }, [selectedId, loadManagedWorkspace])
+  const archiveManagedWorkspace = useCallback((): void => {
+    if (!selectedId || !api?.archiveManagedWorkspace) return
+    setManagedBusy(true)
+    void api.archiveManagedWorkspace!(selectedId)
+      .then(view => { setManagedView(view); setManagedNotice('已归档。工作树、分支和文件都保留，只是不再作为进行中的任务显示。') })
+      .catch((error: unknown) => setManagedNotice(ipcText(error)))
+      .finally(() => setManagedBusy(false))
+  }, [selectedId])
+  const cleanupManagedWorkspace = useCallback((): void => {
+    if (!selectedId || !api?.cleanupManagedWorkspace) return
+    setManagedBusy(true)
+    void api.cleanupManagedWorkspace!(selectedId)
+      .then(result => {
+        setManagedNotice(result.guidance)
+        if (result.status === 'cleaned') { setManagedView(null); setManagedPreview(null) } else loadManagedWorkspace()
+      })
+      .catch((error: unknown) => setManagedNotice(ipcText(error)))
+      .finally(() => setManagedBusy(false))
+  }, [selectedId, loadManagedWorkspace])
   const onRevertOutcome = useCallback((changeId: string, outcome: RevertOutcome): void => {
     setRevertOutcomes(current => ({ ...current, [changeId]: outcome }))
     if (outcome.status === 'applied') {
@@ -790,6 +859,18 @@ function App(): React.JSX.Element {
     onRevertChange={(changeId) => api!.proposeRevert!(selectedId ?? '', changeId)}
     onRevertOutcome={onRevertOutcome}
     onLoadWorkspace={loadWorkspaceChanges}
+    managed={api?.getManagedWorkspace ? {
+      view: managedView,
+      preview: managedPreview,
+      notice: managedNotice,
+      busy: managedBusy,
+      onLoad: loadManagedWorkspace,
+      onCreate: createManagedWorkspace,
+      onPreview: previewApplyBack,
+      onApply: applyBack,
+      onArchive: archiveManagedWorkspace,
+      onCleanup: cleanupManagedWorkspace
+    } : undefined}
     recovery={session ? recovery : null}
     onContinueRun={startContinueRun}
     visible={visible}

@@ -5,7 +5,7 @@ import { Workspace } from '../workspace/workspace';
 import { readGitBranch } from '../workspace/git-branch';
 import { SafeAppError, type AppService } from '../ipc/register';
 import { connectionHint } from './connection-hint';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
@@ -25,6 +25,12 @@ export interface ApplicationBackend {
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
   proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<{ status: string; guidance?: string; path?: string }>;
   getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
+  getManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView | null>;
+  createManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  previewApplyBack(sessionId: string): Promise<ApplyBackPreview>;
+  applyBack(sessionId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<ApplyBackOutcome>;
+  archiveManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  cleanupManagedWorkspace(sessionId: string): Promise<{ status: 'cleaned' | 'refused'; guidance: string }>;
   listSessionChanges(sessionId: string): Promise<unknown[]>;
   getRecoverySummary(sessionId: string): Promise<{ runs: Array<{ runId: string; status: string; endedAt: string | null; changes: Array<{ changeId: string; relativePath: string; check: string }>; voidedApprovals: number; unknownVerifications: number }> }>;
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
@@ -113,6 +119,12 @@ export class ApplicationService implements AppService {
   async readChangeDiff(sessionId: string, changeId: string) { return this.backend.readChangeDiff(sessionId, changeId); }
   async proposeRevert(sessionId: string, changeId: string) { return this.backend.proposeRevert(sessionId, changeId, event => this.emit(event as AppEvent)); }
   async getWorkspaceChanges(sessionId: string) { return this.backend.getWorkspaceChanges(sessionId); }
+  async getManagedWorkspace(sessionId: string) { return this.backend.getManagedWorkspace(sessionId); }
+  async createManagedWorkspace(sessionId: string) { return this.backend.createManagedWorkspace(sessionId); }
+  async previewApplyBack(sessionId: string) { return this.backend.previewApplyBack(sessionId); }
+  async applyBack(sessionId: string) { return this.backend.applyBack(sessionId, event => this.emit(event as AppEvent)); }
+  async archiveManagedWorkspace(sessionId: string) { return this.backend.archiveManagedWorkspace(sessionId); }
+  async cleanupManagedWorkspace(sessionId: string) { return this.backend.cleanupManagedWorkspace(sessionId); }
   async getRecoverySummary(sessionId: string): Promise<RecoverySummary> { return this.backend.getRecoverySummary(sessionId) as Promise<RecoverySummary>; }
   async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
   async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }) { return this.backend.updateSessionMeta(input); }

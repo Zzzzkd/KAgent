@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
@@ -14,6 +14,12 @@ export interface AppService {
   getRecoverySummary(sessionId: string): Promise<RecoverySummary>;
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
   proposeRevert(sessionId: string, changeId: string): Promise<{ status: string; guidance?: string; path?: string }>;
+  getManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView | null>;
+  createManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  previewApplyBack(sessionId: string): Promise<ApplyBackPreview>;
+  applyBack(sessionId: string): Promise<ApplyBackOutcome>;
+  archiveManagedWorkspace(sessionId: string): Promise<ManagedWorkspaceView>;
+  cleanupManagedWorkspace(sessionId: string): Promise<{ status: 'cleaned' | 'refused'; guidance: string }>;
   getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
   getPreference(key: string): Promise<unknown>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
@@ -110,6 +116,12 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:listSessionChanges': arg => service.listSessionChanges(id.parse(arg)),
     'kagent:readChangeDiff': arg => service.readChangeDiff(id.parse(arg), changeId.parse(arg)),
     'kagent:proposeRevert': arg => service.proposeRevert(id.parse(arg), changeId.parse(arg)),
+    'kagent:getManagedWorkspace': arg => service.getManagedWorkspace(id.parse(arg)),
+    'kagent:createManagedWorkspace': arg => service.createManagedWorkspace(id.parse(arg)),
+    'kagent:previewApplyBack': arg => service.previewApplyBack(id.parse(arg)),
+    'kagent:applyBack': arg => service.applyBack(id.parse(arg)),
+    'kagent:archiveManagedWorkspace': arg => service.archiveManagedWorkspace(id.parse(arg)),
+    'kagent:cleanupManagedWorkspace': arg => service.cleanupManagedWorkspace(id.parse(arg)),
     'kagent:getWorkspaceChanges': arg => service.getWorkspaceChanges(id.parse(arg)),
     'kagent:getRecoverySummary': arg => service.getRecoverySummary(id.parse(arg)),
     'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
