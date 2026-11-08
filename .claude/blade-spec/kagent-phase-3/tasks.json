@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 12,
+ "completed": 13,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -489,12 +489,20 @@
     "P3-10",
     "P3-13"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/a11y/regions.ts",
+    "tests/unit/keyboard-regions.test.tsx"
+   ],
+   "files_modified": [
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/features/projects/SessionSidebar.tsx",
+    "src/renderer/src/features/conversation/Composer.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T21:10:00+08:00",
+   "result": "键盘与焦点落地：a11y/regions.ts——cycleRegion（F6/Shift+F6 区域循环：任务导航→对话内容→输入区→审批区（挂载时），环绕且子元素归属判定）+ isImeComposing（isComposing 或 keyCode 229）统一输入守卫；对话区/任务导航 tabIndex=-1 可编程聚焦；文案按 §10 状态表在前序任务中已对齐（无模型/中断/过期/未知/冲突各有事实与动作）。3 个测试：循环正向/反向/环绕/子元素归属、IME 判定、挂载链路（IME Enter 不发送且草稿保留 + F6 实际移动焦点）。全套 677 通过、类型检查与构建通过。",
    "planned_locations": [
     "dialogs",
     "menus",

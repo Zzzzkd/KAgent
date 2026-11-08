@@ -7,6 +7,7 @@ import { actionKey, isPending, type Pending } from '../../action-state'
 import type { FollowState } from '../../scroll-follow'
 import type { SessionDraft } from '../../drafts'
 import type { Readiness } from '../../model-readiness'
+import { isImeComposing } from '../../a11y/regions'
 
 const hostOf = (url: string): string => { try { const u = new URL(url); return u.host + u.pathname.replace(/\/$/, '') } catch { return url } }
 
@@ -100,7 +101,7 @@ export function Composer(props: ComposerProps): React.JSX.Element {
         {props.branchInfo && <span className="context-chip" title={props.branchInfo.detached ? `分离 HEAD · ${props.branchInfo.name}` : `当前分支：${props.branchInfo.name}`}><Icon name="branch" /><span className="truncate">{props.branchInfo.name}</span></span>}
         <span className="context-chip" title="当前会话"><Icon name="message" /><span className="truncate">{session?.title || '开始新会话'}</span></span>
       </div>
-      <textarea value={props.draft} onChange={(event) => props.onDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); props.onSend(event) } }} disabled={!session || !props.canSendMessage} placeholder={session ? '描述你的任务…' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
+      <textarea value={props.draft} onChange={(event) => props.onDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event.nativeEvent)) { event.preventDefault(); props.onSend(event) } }} disabled={!session || !props.canSendMessage} placeholder={session ? '描述你的任务…' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
       <div className="composer-footer">
         <div className="composer-tools">
           <button type="button" className="composer-add" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-label="添加工作区" title={session?.workspace ? `已绑定：${session.workspace}` : '添加工作区（一次性绑定）'}><Icon name="plus" size={16} /></button>

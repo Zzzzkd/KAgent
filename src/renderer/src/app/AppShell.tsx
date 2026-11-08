@@ -3,6 +3,7 @@ import type { Session, VerificationApprovalDecision, VerificationApprovalView, R
 import { ApprovalDiff, ApprovalIdentity, type ApprovalContent } from '../approval-diff'
 import { RunStatusBar, VerificationApprovalCard, type RunView } from '../run-view'
 import { ErrorNote } from '../error-note'
+import { cycleRegion } from '../a11y/regions'
 import { type Issue } from '../action-state'
 import { SessionSidebar, type ProjectSummary } from '../features/projects/SessionSidebar'
 import { MessageColumn } from '../features/conversation/MessageColumn'
@@ -155,7 +156,18 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
   const { session } = props
   return <>
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={props.announcement.seq}>{props.announcement.text}</span></div>
-    <div className="app-shell">
+    <div className="app-shell" onKeyDown={event => {
+      if (event.key !== 'F6') return
+      event.preventDefault()
+      const regions = [
+        document.querySelector<HTMLElement>('.session-list'),
+        props.conversationRef.current,
+        document.querySelector<HTMLElement>('textarea[aria-label="消息内容"]'),
+        document.querySelector<HTMLElement>('.approval-body'),
+      ].filter((region): region is HTMLElement => Boolean(region))
+      const target = cycleRegion(regions, document.activeElement, event.shiftKey)
+      target?.focus()
+    }}>
       <SessionSidebar sessions={props.sessions} projects={props.projects} query={props.query}
         selectedId={props.selectedId} sessionsPhase={props.sessionsPhase}
         pending={props.pending} canCreate={props.canCreateSession} canDelete={props.canDeleteSession}
@@ -170,7 +182,7 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         <RunStatusBar view={props.runView} />
         {!props.connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}
         {props.shownGlobal && <ErrorNote issue={props.shownGlobal} onDismiss={props.onDismissGlobal} />}
-        <div className="conversation" ref={props.conversationRef as React.RefObject<HTMLDivElement>} onScroll={props.onConversationScroll}>
+        <div className="conversation" ref={props.conversationRef as React.RefObject<HTMLDivElement>} onScroll={props.onConversationScroll} tabIndex={-1} aria-label="对话内容">
           <MessageColumn session={session} canListMessages={props.canListMessages} canListAudit={props.canListAudit}
             readLog={props.readLog} run={props.run} runHistoryError={props.runHistoryError} executionItems={props.executionItems}
             timelines={props.timelines}

@@ -71,7 +71,7 @@ export function SessionSidebar(props: SessionSidebarProps): React.JSX.Element {
     {searching
       ? <div className="sidebar-heading">搜索结果 <span>{props.sessions.length}</span></div>
       : <div className="sidebar-heading">会话 <span>{props.sessions.length}</span></div>}
-    <nav className="session-list" aria-label="会话列表">
+    <nav className="session-list" aria-label="会话列表" tabIndex={-1}>
       {props.sessions.length
         ? groups.map(group => <div key={group.label}>
           <div className="sidebar-heading">{group.label} <span>{group.sessions.length}</span></div>
