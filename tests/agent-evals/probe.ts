@@ -1,4 +1,5 @@
 import { app, safeStorage } from 'electron';
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets } from '../../src/main/app/model-config';
 import { DeepSeekProvider, ProviderError } from '../../src/main/providers/deepseek';
@@ -8,6 +9,14 @@ import { probeToolCalls } from '../../src/main/providers/capabilities';
 async function main(): Promise<void> {
   const directory = process.argv[2];
   if (!directory || !path.isAbsolute(directory)) throw new Error('Missing profile directory');
+  // Adopt the profile's Local State (safeStorage key material) via a scratch
+  // userData; the profile directory itself is only ever read.
+  const keyring = path.join(__dirname, 'keyring-scratch');
+  rmSync(keyring, { recursive: true, force: true });
+  mkdirSync(keyring, { recursive: true });
+  try { copyFileSync(path.join(directory, 'Local State'), path.join(keyring, 'Local State')); }
+  catch { /* Fresh profile has no key material; resolution fails closed below. */ }
+  app.setPath('userData', keyring);
   await app.whenReady();
   const config = new ModelConfigStore(path.join(directory, 'model-profiles.json'), path.join(directory, 'settings.json'));
   const secrets = new ProfileSecrets(safeStorage, directory, path.join(directory, 'secret.bin'));

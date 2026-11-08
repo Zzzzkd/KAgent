@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DesktopBackend } from '../../src/main/app/backend';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets, type ResolvedModel } from '../../src/main/app/model-config';
@@ -213,6 +213,16 @@ async function main(): Promise<void> {
     new Set(manifest.cases.map(item => item.id)).size !== 12 ||
     input.selectedCase && !manifest.cases.some(item => item.id === input.selectedCase))
     throw new Error('invalid_fixture_manifest');
+  // safeStorage key material lives in the process userData's Local State. This
+  // executor is a bare Electron process, so it adopts a scratch copy of the
+  // profile's Local State to decrypt profile secret.bin. The profile directory
+  // itself is only ever read.
+  const keyring = path.join(projectRoot, 'out', 'eval', 'keyring-scratch');
+  rmSync(keyring, { recursive: true, force: true });
+  mkdirSync(keyring, { recursive: true });
+  try { copyFileSync(path.join(input.profileDirectory, 'Local State'), path.join(keyring, 'Local State')); }
+  catch { /* Fresh profile has no key material; resolution fails closed below. */ }
+  app.setPath('userData', keyring);
   await app.whenReady();
   const config = new ModelConfigStore(path.join(input.profileDirectory, 'model-profiles.json'),
     path.join(input.profileDirectory, 'settings.json'));

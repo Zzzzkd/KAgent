@@ -102,8 +102,22 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
     return failure('verification_' + outcome.status,
       JSON.stringify(fact));
   };
+  // run_verification takes a preconfigured profileId that is never derivable from
+  // workspace text, so the duty and the allowed values must come from this harness
+  // via the trusted system message. Appended text is static; tool calls stay
+  // approval-gated. The backend already reserves extra context bytes for it.
+  let messages = options.messages;
+  if (verificationTool && options.verification) {
+    const guidance = '工作区已预配置隔离验证。已批准的修改执行成功后必须调用 run_verification 运行验证；profileId 只能使用：' +
+      options.verification.profileIds.join(', ') +
+      '。验证失败时读取失败证据，修正代码后重新验证；未运行验证不得声称已验证。';
+    const index = messages.findIndex(message => message.role === 'system' && typeof message.content === 'string');
+    messages = [...messages];
+    if (index >= 0) messages[index] = { ...messages[index], content: (messages[index].content as string) + '\n' + guidance };
+    else messages.unshift({ role: 'system', content: guidance });
+  }
   try {
-    let result = await runAgent({ ...options, tools: verificationTool ? [...options.tools, verificationTool] : options.tools,
+    let result = await runAgent({ ...options, messages, tools: verificationTool ? [...options.tools, verificationTool] : options.tools,
       signal: controller.signal, maxToolSteps: Math.min(options.maxToolSteps ?? 40, 40),
       onEvent, approveTool, stopAfterToolResult: event =>
         (event.name === 'run_verification' ? stopError : undefined) ?? options.stopAfterToolResult?.(event) });

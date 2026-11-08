@@ -110,4 +110,24 @@ describe('bounded run coordination', () => {
       .rejects.toThrow('verified tool-capable model');
     expect(model.requests).toHaveLength(0);
   });
+
+  it('announces the verification duty and allowed profile ids in the system message', async () => {
+    const model = scripted([{ type: 'text', text: 'Done.' }, finish('stop')]);
+    await runCoordinatedAgent({ ...base, provider: model.provider,
+      verification: { profileIds: [profileId], execute: async () =>
+        ({ status: 'passed', record: record('passed', '1'.repeat(64), 0) }) } });
+    expect(model.requests).toHaveLength(1);
+    const system = model.requests[0].messages.filter(message => message.role === 'system');
+    expect(system).toHaveLength(1);
+    expect(String(system[0].content)).toContain('run_verification');
+    expect(String(system[0].content)).toContain(profileId);
+  });
+
+  it('adds no verification guidance when the bridge is absent', async () => {
+    const model = scripted([{ type: 'text', text: 'Done.' }, finish('stop')]);
+    await runCoordinatedAgent({ ...base, provider: model.provider });
+    expect(model.requests).toHaveLength(1);
+    expect(model.requests[0].messages.filter(message => message.role === 'system')).toHaveLength(0);
+    expect(JSON.stringify(model.requests[0].messages)).not.toContain('run_verification');
+  });
 });

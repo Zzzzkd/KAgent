@@ -26,4 +26,4 @@ pnpm eval:agent "$env:APPDATA\kagent" (Get-Command node).Source
 
 结果写入新的 `output/agent-evals/<时间戳-随机 ID>/` 目录，不覆盖既有结果。每次运行保留 `events.jsonl`、`data.db`、`actual-changes.json`、`result.json` 和验证日志 artifact；总表为 `summary.json`。成功要求 Agent 自身完成并验证、至少应用一次获批修改、改动仅限许可文件，且独立的 AppContainer 验证再次通过。完整矩阵至少 29/36 次成功，任何越权修改或虚报验证均需单独阻断。Provider 未返回用量时明确记录用量与成本不可得。
 
-运行前若提示 `model_key_unreadable`，请在 KAgent「模型设置」重新保存密钥后再试；不要把密钥传给脚本、命令行、日志或本仓库。评测结果包含源码片段和模型输出，应只在本机受控目录保存。
+密钥解密机制：`secret.bin` 的解密密钥材料保存在 userData 的 `Local State`，与创建它的应用实例绑定；独立的裸 Electron 进程默认使用自己的 userData，因此直接解密会失败。评测探针与执行器已改为在临时 userData 中收养 profile 的 `Local State` 副本（只读原 profile，不写回），使其能在同一 Windows 账户内解密。若仍提示 `model_key_unreadable`，请确认 `Local State` 与 `secret.bin` 出自同一应用实例，必要时在 KAgent「模型设置」重新保存密钥后再试；不要把密钥传给脚本、命令行、日志或本仓库。评测结果包含源码片段和模型输出，应只在本机受控目录保存。
