@@ -124,6 +124,51 @@ export class DesktopBackend implements ApplicationBackend {
 
   /** Task-ledger changes for recent runs of one session; evidence bodies are
    * read separately and expire after the retention window. */
+  /** §6.6 recovery: per interrupted/failed run, classify each ledger change by
+   * comparing the current file hash with before/after; hashes only describe the
+   * current state and never reconstruct lost command outcomes. */
+  async getRecoverySummary(sessionId: string) {
+    this.ensureOpen();
+    if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
+    const session = this.store.getSession(sessionId)!;
+    const workspace = session.workspacePath ? await Workspace.bind(session.workspacePath) : null;
+    const runs = this.store.runs.recentForSession(sessionId, 20).filter(run => run.status === 'interrupted' || run.status === 'failed');
+    const hashCurrent = async (relativePath: string): Promise<string | null> => {
+      if (!workspace) return null;
+      try {
+        let content = '';
+        let offset = 0;
+        for (;;) {
+          const chunk = await readFileChunk(workspace, relativePath, { offset, limit: 8192 });
+          content += chunk.content;
+          if (chunk.nextOffset === null) break;
+          offset = chunk.nextOffset;
+        }
+        return createHash('sha256').update(content, 'utf8').digest('hex');
+      } catch { return null; }
+    };
+    const runSummaries = [];
+    for (const run of runs) {
+      const changes = [];
+      let voidedApprovals = 0, unknownVerifications = 0;
+      for (const record of this.store.fileChanges.forRun(run.id)) {
+        if (record.decision === 'unknown' || record.status === 'unknown') voidedApprovals++;
+        if (record.status !== 'applied') continue;
+        const currentHash = await hashCurrent(record.relativePath);
+        const check = currentHash === null ? 'unreadable'
+          : currentHash === record.afterHash ? 'matches-after'
+            : record.beforeHash !== null && currentHash === record.beforeHash ? 'matches-before' : 'other';
+        changes.push({ changeId: record.id, relativePath: record.relativePath, check });
+      }
+      for (const verification of (this.store.verifications.forRun?.(run.id) ?? [])) {
+        if (verification.status === 'unknown' || verification.status === 'environment_unavailable') unknownVerifications++;
+      }
+      runSummaries.push({ runId: run.id, status: run.status, endedAt: run.endedAt,
+        changes, voidedApprovals, unknownVerifications });
+    }
+    return { runs: runSummaries };
+  }
+
   async listSessionChanges(sessionId: string) {
     this.ensureOpen();
     if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');
@@ -326,7 +371,8 @@ export class DesktopBackend implements ApplicationBackend {
     } catch { throw new SafeAppError('验证日志不存在或已过期。'); }
   }
   async deleteSession(sessionId: string): Promise<void> { this.ensureOpen(); if (this.tasks.has(sessionId)) throw new SafeAppError('请先停止任务。'); if (!this.store.deleteSession(sessionId)) throw new SafeAppError('会话不存在。'); }
-  async sendMessage(sessionId: string, content: string, requestId: string, publish: (event: AppEvent) => void): Promise<void> {
+  async sendMessage(sessionId: string, content: string, requestId: string, publish: (event: AppEvent) => void,
+    parentRunIdInput?: string): Promise<void> {
     if (this.closing) throw new SafeAppError('应用正在关闭。');
     const session = this.store.getSession(sessionId);
     if (!session) throw new SafeAppError('会话不存在。');
@@ -357,7 +403,15 @@ export class DesktopBackend implements ApplicationBackend {
       model = this.settings.model ?? 'deepseek-flash';
       baseURL = this.settings.baseURL ?? 'https://api.deepseek.com';
     }
+    let parentRunId: string | null = null;
+    if (parentRunIdInput !== undefined) {
+      const parent = this.store.runs.getRun(parentRunIdInput);
+      if (!parent || parent.sessionId !== sessionId) throw new SafeAppError('继续目标不存在。');
+      if (!['completed', 'failed', 'cancelled', 'interrupted'].includes(parent.status)) throw new SafeAppError('只有已结束的运行才能继续。');
+      parentRunId = parentRunIdInput;
+    }
     const { run } = this.store.runs.begin({ sessionId, requestId, content,
+      parentRunId: parentRunId ?? undefined,
       modelProfileSnapshot: JSON.stringify({ profileId: session.modelProfileId ?? null, model, baseURL,
         capabilities: CONSERVATIVE_PROVIDER_CAPABILITIES }) });
     const runId = run.id;

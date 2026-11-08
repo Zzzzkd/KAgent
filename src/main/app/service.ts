@@ -5,7 +5,7 @@ import { Workspace } from '../workspace/workspace';
 import { readGitBranch } from '../workspace/git-branch';
 import { SafeAppError, type AppService } from '../ipc/register';
 import { connectionHint } from './connection-hint';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SendMessageInput, Session, SessionModelInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
@@ -21,10 +21,12 @@ export interface ApplicationBackend {
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
   listSessionChanges(sessionId: string): Promise<unknown[]>;
+  getRecoverySummary(sessionId: string): Promise<{ runs: Array<{ runId: string; status: string; endedAt: string | null; changes: Array<{ changeId: string; relativePath: string; check: string }>; voidedApprovals: number; unknownVerifications: number }> }>;
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
   proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<{ status: string; guidance?: string; path?: string }>;
   getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
   listSessionChanges(sessionId: string): Promise<unknown[]>;
+  getRecoverySummary(sessionId: string): Promise<{ runs: Array<{ runId: string; status: string; endedAt: string | null; changes: Array<{ changeId: string; relativePath: string; check: string }>; voidedApprovals: number; unknownVerifications: number }> }>;
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
   proposeRevert(sessionId: string, changeId: string, publish: (event: { type: string; [key: string]: unknown }) => void): Promise<{ status: string; guidance?: string; path?: string }>;
   getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
@@ -40,7 +42,7 @@ export interface ApplicationBackend {
   listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
   readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage>;
   deleteSession(sessionId: string): Promise<void>;
-  sendMessage(sessionId: string, content: string, requestId: string, emit: (event: AppEvent) => void): Promise<void>;
+  sendMessage(sessionId: string, content: string, requestId: string, emit: (event: AppEvent) => void, parentRunId?: string): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(approvalId: string, approved: boolean, proposalVersion?: string): Promise<void>;
   respondToVerification(input: VerificationApprovalDecision): Promise<void>;
@@ -111,6 +113,7 @@ export class ApplicationService implements AppService {
   async readChangeDiff(sessionId: string, changeId: string) { return this.backend.readChangeDiff(sessionId, changeId); }
   async proposeRevert(sessionId: string, changeId: string) { return this.backend.proposeRevert(sessionId, changeId, event => this.emit(event as AppEvent)); }
   async getWorkspaceChanges(sessionId: string) { return this.backend.getWorkspaceChanges(sessionId); }
+  async getRecoverySummary(sessionId: string): Promise<RecoverySummary> { return this.backend.getRecoverySummary(sessionId) as Promise<RecoverySummary>; }
   async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
   async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }) { return this.backend.updateSessionMeta(input); }
   async listProjects() { return this.backend.listProjects(); }
@@ -188,7 +191,7 @@ export class ApplicationService implements AppService {
       throw new SafeAppError('连接测试失败。');
     }
   }
-  async sendMessage(input: SendMessageInput): Promise<void> { return this.backend.sendMessage(input.sessionId, input.content, input.requestId, this.emit); }
+  async sendMessage(input: SendMessageInput): Promise<void> { return this.backend.sendMessage(input.sessionId, input.content, input.requestId, this.emit, input.parentRunId); }
   async stopTask(sessionId: string): Promise<void> { return this.backend.stopTask(sessionId); }
   async respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void> {
     return this.backend.respondToApproval(input.approvalId, input.decision === 'approved', input.proposalVersion);

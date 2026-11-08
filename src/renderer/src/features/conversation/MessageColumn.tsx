@@ -16,7 +16,7 @@ import { RunTimelineView } from '../runs/RunTimeline'
 import { VerificationPanel } from '../verification/VerificationPanel'
 import { ReviewPanel } from '../review/ReviewPanel'
 import type { RunTimeline } from '../../state/run-events'
-import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../../shared/api'
+import type { ChangeDiffPage, RecoverySummary, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../../shared/api'
 
 export function messageLabel(message: LiveView): string {
   if (message.role === 'user') return message.state === 'failed' ? '你 · 发送失败' : message.state === 'pending' ? '你 · 正在发送' : '你'
@@ -40,6 +40,8 @@ export interface MessageColumnProps {
   onRevertChange: (changeId: string) => Promise<RevertOutcome>
   onRevertOutcome: (changeId: string, outcome: RevertOutcome) => void
   onLoadWorkspace: () => void
+  recovery: RecoverySummary | null
+  onContinueRun: (runId: string) => void
   visible: LiveView[]
   messagePhase: Phase
   contextAdjusted: boolean
@@ -69,6 +71,17 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div>
     </div>
     : <div className="message-column">
+      {props.recovery && props.recovery.runs.length > 0 && <div className="banner" role="status">
+        {props.recovery.runs.map(run => <div key={run.runId}>
+          <strong>上次运行未完成（{run.status === 'interrupted' ? '已中断' : '失败'}）。</strong>
+          {run.changes.length > 0 && <div>{run.changes.map(change => <div key={change.changeId}>{change.relativePath}：
+            {change.check === 'matches-after' ? '与写后一致（已应用）' : change.check === 'matches-before' ? '与写前一致（未应用）' : change.check === 'other' ? '存在其他改动' : '无法核对'}</div>)}</div>}
+          {run.voidedApprovals > 0 && <div>作废审批 {run.voidedApprovals} 项，不会自动重放。</div>}
+          {run.unknownVerifications > 0 && <div>未知验证结果 {run.unknownVerifications} 项。</div>}
+          <button type="button" onClick={() => props.onContinueRun(run.runId)}>核对后继续</button>
+          <span className="help"> 下一条发送的消息将关联该中断任务。</span>
+        </div>)}
+      </div>}
       {!props.canListMessages && <p className="help">消息历史接口尚未接入。</p>}
       <RunOutcomeCard sessionId={session.id} run={props.running ? undefined : props.run} readLog={props.readLog} />
       {props.runHistoryError && <div className="alert" role="alert">{props.runHistoryError}<button type="button" onClick={props.onRetryRunHistory}>重试</button></div>}

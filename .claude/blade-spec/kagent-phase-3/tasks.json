@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 9,
+ "completed": 10,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -353,12 +353,23 @@
     "P3-07",
     "P3-08"
    ],
-   "status": "pending",
+   "status": "completed",
    "files_created": [],
-   "files_modified": [],
+   "files_modified": [
+    "src/main/storage/run-store.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/shared/api.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    "tests/unit/app-shell.test.tsx"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T19:40:00+08:00",
+   "result": "中断核对与人工继续落地（§6.6）：getRecoverySummary 按 interrupted/failed 运行逐变更核对当前文件哈希并分类（与写前一致/与写后一致/存在其他改动/无法核对），汇总作废审批与未知验证计数——哈希只说明当前状态，不补造丢失的命令退出码；恢复横幅逐项展示并提供「核对后继续」。continueRun：sendMessage 新增 parentRunId（zod 可选 uuid），主进程校验父运行存在/归属/已终结才建档（parent_run_id 关联），旧运行保持不可变；旧审批在启动恢复时已置 unknown 不会重放；继续模式下一条发送即关联。挂载测试新增 1 例完整链路（横幅→核对后继续→下一条发送带 parentRunId）。全套 673 通过、类型检查与构建通过。",
    "planned_locations": [
     "recovery",
     "run-coordinator"

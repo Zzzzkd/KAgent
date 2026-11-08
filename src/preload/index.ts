@@ -32,6 +32,7 @@ const api: KAgentApi = {
   readChangeDiff: (sessionId, changeId) => ipcRenderer.invoke('kagent:readChangeDiff', { sessionId, changeId }),
   proposeRevert: (sessionId, changeId) => ipcRenderer.invoke('kagent:proposeRevert', { sessionId, changeId }),
   getWorkspaceChanges: sessionId => ipcRenderer.invoke('kagent:getWorkspaceChanges', sessionId),
+  getRecoverySummary: sessionId => ipcRenderer.invoke('kagent:getRecoverySummary', sessionId),
   getPreference: key => ipcRenderer.invoke('kagent:getPreference', key),
   setPreference: (key, value) => ipcRenderer.invoke('kagent:setPreference', { key, value }),
   sendMessage: input => ipcRenderer.invoke('kagent:sendMessage', input),

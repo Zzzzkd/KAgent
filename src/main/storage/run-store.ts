@@ -96,6 +96,16 @@ export class RunStore {
     })();
   }
 
+  getRun(runId: string): RunRecord | null {
+    const row = this.db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return { id: row.id as string, sessionId: row.session_id as string, requestId: row.request_id as string,
+      parentRunId: (row.parent_run_id as string | null) ?? null, status: row.status as RunRecord['status'],
+      modelProfileSnapshot: row.model_profile_snapshot as string, startedAt: row.started_at as string,
+      endedAt: (row.ended_at as string | null) ?? null, errorCode: (row.error_code as string | null) ?? null,
+      lastSeq: row.last_seq as number };
+  }
+
   /** Session ownership of a run, for read APIs to enforce before returning events. */
   ownerSession(runId: string): string | null {
     const row = this.db.prepare('SELECT session_id FROM runs WHERE id = ?').get(runId) as { session_id: string } | undefined;

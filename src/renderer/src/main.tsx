@@ -22,6 +22,7 @@ import {
 import { AppShell, type Approval } from './app/AppShell'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
 import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
+import type { RecoverySummary } from '../../shared/api'
 import './tokens.css'
 import './style.css'
 import './extra.css'
@@ -51,6 +52,8 @@ function App(): React.JSX.Element {
   const [sessionChanges, setSessionChanges] = useState<SessionChangeSummary[]>([])
   const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChanges | null>(null)
   const [revertOutcomes, setRevertOutcomes] = useState<Record<string, RevertOutcome>>({})
+  const [recovery, setRecovery] = useState<RecoverySummary | null>(null)
+  const [continueParent, setContinueParent] = useState<string | undefined>(undefined)
   const [toolActivities, setToolActivities] = useState<ToolActivities>({})
   const [contextAdjusted, setContextAdjusted] = useState<Record<string, boolean>>({})
   const [auditBySession, setAuditBySession] = useState<Record<string, AuditSummary>>({})
@@ -379,6 +382,10 @@ function App(): React.JSX.Element {
     let active = true
     void api.listSessionChanges!(selectedId).then(items => { if (active) setSessionChanges(items) }).catch(() => { if (active) setSessionChanges([]) })
     setWorkspaceChanges(null)
+    setContinueParent(undefined)
+    if (api?.getRecoverySummary) {
+      void api.getRecoverySummary!(selectedId).then(view => { if (active) setRecovery(view) }).catch(() => { if (active) setRecovery(null) })
+    } else if (active) setRecovery(null)
     return () => { active = false }
   }, [selectedId])
   const loadWorkspaceChanges = useCallback((): void => {
@@ -541,6 +548,10 @@ function App(): React.JSX.Element {
       refreshProjects()
     } catch (e) { setErrors((current) => setGlobalError(current, failure('归档状态更新失败。请重试。', e))) }
   }
+  const startContinueRun = useCallback((runId: string): void => {
+    setContinueParent(runId)
+    announce('已进入继续模式：下一条发送的消息将关联该中断任务。')
+  }, [announce])
   function editProfile(profile: ModelProfile): void {
     setEditingId(profile.id)
     setProfileForm({ name: profile.name, baseURL: profile.baseURL, model: profile.model })
@@ -667,7 +678,9 @@ function App(): React.JSX.Element {
     // Show the user's own message immediately, before the network or approval wait.
     setLiveBySession((current) => startTurn(current, session.id, requestId, content))
     dispatchDraft({ type: 'send', sessionId: session.id, original, clearedRevision, requestId })
-    try { await api.sendMessage({ sessionId: session.id, content, requestId }) } catch (e) {
+    const parentRunId = continueParent
+    setContinueParent(undefined)
+    try { await api.sendMessage({ sessionId: session.id, content, requestId, parentRunId }) } catch (e) {
       if (activeRequests.current[session.id] !== requestId) return
       delete activeRequests.current[session.id]
       setRunning((items) => ({ ...items, [session.id]: false })); setLiveBySession((current) => markUserFailed(current, session.id, requestId)); dispatchDraft({ type: 'failed', sessionId: session.id, requestId })
@@ -746,6 +759,8 @@ function App(): React.JSX.Element {
     onRevertChange={(changeId) => api!.proposeRevert!(selectedId ?? '', changeId)}
     onRevertOutcome={onRevertOutcome}
     onLoadWorkspace={loadWorkspaceChanges}
+    recovery={session ? recovery : null}
+    onContinueRun={startContinueRun}
     visible={visible}
     messagePhase={messagePhase}
     contextAdjusted={Boolean(session && contextAdjusted[session.id])}

@@ -18,7 +18,7 @@ import type { ExecutionResults } from '../execution-result'
 import type { ToolActivities } from '../tool-activity'
 import type { LiveView } from '../live-turn'
 import type { RunTimeline } from '../state/run-events'
-import type { ChangeDiffPage, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../shared/api'
+import type { ChangeDiffPage, RecoverySummary, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../shared/api'
 
 export type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 
@@ -63,6 +63,8 @@ export interface AppShellProps {
   onRevertChange: (changeId: string) => Promise<RevertOutcome>
   onRevertOutcome: (changeId: string, outcome: RevertOutcome) => void
   onLoadWorkspace: () => void
+  recovery: RecoverySummary | null
+  onContinueRun: (runId: string) => void
   visible: LiveView[]
   messagePhase: Phase
   contextAdjusted: boolean
@@ -175,6 +177,7 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
             changes={props.changes} workspace={props.workspace}
             onExpandChange={props.onExpandChange} onRevertChange={props.onRevertChange}
             onRevertOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace}
+            recovery={props.recovery} onContinueRun={props.onContinueRun}
             visible={props.visible} messagePhase={props.messagePhase} contextAdjusted={props.contextAdjusted}
             toolItems={props.toolItems} audit={props.audit} auditPhase={props.auditPhase} auditError={props.auditError}
             auditSyncError={props.auditSyncError} canRetryAuditSync={props.canRetryAuditSync} running={props.running}

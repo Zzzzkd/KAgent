@@ -96,7 +96,13 @@ export interface DraftView { text: string; revision: number }
 export interface SaveDraftInput { sessionId: string; text: string; /** null only when no draft exists yet. */ expectedRevision: number | null }
 
 export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown } | { type: 'audit_invalidated'; sessionId: string; requestId?: never };
-export interface SendMessageInput { sessionId: string; content: string; requestId: string }
+export interface SendMessageInput { sessionId: string; content: string; requestId: string;
+  /** Set when the user explicitly continues an interrupted run; the new run links to it. */
+  parentRunId?: string }
+export interface RecoveryChangeCheck { changeId: string; relativePath: string; check: 'matches-before' | 'matches-after' | 'other' | 'unreadable' }
+export interface RecoveryRunSummary { runId: string; status: string; endedAt: string | null;
+  changes: RecoveryChangeCheck[]; voidedApprovals: number; unknownVerifications: number }
+export interface RecoverySummary { runs: RecoveryRunSummary[] }
 export interface KAgentApi {
   listSessions(): Promise<Session[]>;
   /** Creates an unbound session. Attach a workspace later with setSessionWorkspace. */
@@ -132,6 +138,7 @@ export interface KAgentApi {
   /** Revert goes through the standard patch approval card; conflicts stop it. */
   proposeRevert(sessionId: string, changeId: string): Promise<RevertOutcome>;
   getWorkspaceChanges(sessionId: string): Promise<WorkspaceChanges>;
+  getRecoverySummary(sessionId: string): Promise<RecoverySummary>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
   getPreference(key: string): Promise<unknown>;

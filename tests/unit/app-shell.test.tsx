@@ -48,6 +48,12 @@ async function mountApp(): Promise<Harness> {
     respondToApproval: vi.fn(async () => {}),
     onEvent: vi.fn((callback: (event: AppEvent) => void) => { emit = callback; return () => {} }),
     listProjects: vi.fn(async () => [{ id: 'proj-1', displayName: '演示仓库', canonicalRoot: 'D:/demo', lastOpenedAt: null }]),
+    listSessionChanges: vi.fn(async () => []),
+    readChangeDiff: vi.fn(async () => ({ available: true, diff: '', kind: 'exact' })),
+    proposeRevert: vi.fn(async () => ({ status: 'rejected' })),
+    getWorkspaceChanges: vi.fn(async () => ({ available: false, reason: 'not-a-repository' })),
+    getRecoverySummary: vi.fn(async () => ({ runs: [{ runId: 'run-int', status: 'interrupted', endedAt: null,
+      changes: [{ changeId: 'c1', relativePath: 'src.txt', check: 'matches-after' }], voidedApprovals: 1, unknownVerifications: 0 }] })),
     searchSessions: vi.fn(async () => [session('s9', '搜索命中')]),
     updateSessionMeta: vi.fn(async (input: { sessionId: string; pinned?: boolean }) => session(input.sessionId, '演示任务', { pinnedAt: input.pinned ? '2026-11-08T01:00:00Z' : null })),
     takeAuditInvalidations: vi.fn(async () => ({ sessionIds: [], all: false })),
@@ -93,6 +99,31 @@ describe('AppShell composition (mounted App over the mock bridge)', () => {
     })
     expect(api.searchSessions).toHaveBeenCalledWith(expect.objectContaining({ query: '越界', scope: 'all' }))
     expect(element.textContent).toContain('搜索命中')
+  });
+
+  it('offers 核对后继续 and links the next send to the interrupted run', async () => {
+    const { element, api } = await mountApp()
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { for (let i = 0; i < 50 && !element.textContent.includes('上次运行未完成'); i++) await new Promise(resolve => setTimeout(resolve, 10)) })
+    expect(element.textContent).toContain('上次运行未完成')
+    expect(element.textContent).toContain('与写后一致（已应用）')
+    expect(element.textContent).toContain('作废审批 1 项')
+    const continueButton = Array.from(element.querySelectorAll('button')).find(button => button.textContent === '核对后继续')!
+    await act(async () => { continueButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    expect(element.textContent).toContain('已进入继续模式')
+    const textarea = element.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息内容"]')!
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(textarea, '继续完成任务')
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }))
+      await Promise.resolve()
+    })
+    const form = element.querySelector<HTMLFormElement>('form.composer')!
+    await act(async () => {
+      form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+      await Promise.resolve()
+    })
+    expect(api.sendMessage.mock.calls[0][0]).toMatchObject({ sessionId: 's1', parentRunId: 'run-int' })
   });
 
   it('creates a session through the sidebar and selects it', async () => {

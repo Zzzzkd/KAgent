@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, AuditSummary, BranchInfo, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
@@ -11,6 +11,7 @@ export interface AppService {
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
   readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
   listSessionChanges(sessionId: string): Promise<unknown[]>;
+  getRecoverySummary(sessionId: string): Promise<RecoverySummary>;
   readChangeDiff(sessionId: string, changeId: string): Promise<{ available: boolean; diff: string; kind: string }>;
   proposeRevert(sessionId: string, changeId: string): Promise<{ status: string; guidance?: string; path?: string }>;
   getWorkspaceChanges(sessionId: string): Promise<{ available: boolean; reason?: string; entries?: unknown[]; patch?: string; diffUnsupported?: string | null }>;
@@ -51,7 +52,7 @@ const modelProfile = z.object({
   apiKey: z.string().max(4096).optional(),
 }).strict();
 const sessionModel = z.object({ sessionId: id, profileId: id }).strict();
-const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id }).strict();
+const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id, parentRunId: id.optional() }).strict();
 const approval = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/), decision: z.enum(['approved', 'rejected']) }).strict();
 const verificationLog = z.object({ sessionId: id, runId: id, verificationId: id, offset: z.number().int().min(0).max(10 * 1024 * 1024) }).strict();
 const sessionCursor = z.object({ updatedAt: z.string().min(1).max(64), id }).strict();
@@ -110,6 +111,7 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:readChangeDiff': arg => service.readChangeDiff(id.parse(arg), changeId.parse(arg)),
     'kagent:proposeRevert': arg => service.proposeRevert(id.parse(arg), changeId.parse(arg)),
     'kagent:getWorkspaceChanges': arg => service.getWorkspaceChanges(id.parse(arg)),
+    'kagent:getRecoverySummary': arg => service.getRecoverySummary(id.parse(arg)),
     'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
