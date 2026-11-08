@@ -12,6 +12,8 @@ import { phaseHint, type Phase } from '../../load-phase'
 import type { ExecutionResults } from '../../execution-result'
 import type { ToolActivities } from '../../tool-activity'
 import type { LiveView } from '../../live-turn'
+import { RunTimelineView } from '../runs/RunTimeline'
+import type { RunTimeline } from '../../state/run-events'
 
 export function messageLabel(message: LiveView): string {
   if (message.role === 'user') return message.state === 'failed' ? '你 · 发送失败' : message.state === 'pending' ? '你 · 正在发送' : '你'
@@ -28,6 +30,7 @@ export interface MessageColumnProps {
   run: RunHistoryItem | undefined
   runHistoryError: string | undefined
   executionItems: ExecutionResults[string]
+  timelines: RunTimeline[]
   visible: LiveView[]
   messagePhase: Phase
   contextAdjusted: boolean
@@ -61,6 +64,7 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <RunOutcomeCard sessionId={session.id} run={props.running ? undefined : props.run} readLog={props.readLog} />
       {props.runHistoryError && <div className="alert" role="alert">{props.runHistoryError}<button type="button" onClick={props.onRetryRunHistory}>重试</button></div>}
       <ExecutionResultList items={props.executionItems} />
+      <RunTimelineView timelines={props.timelines} />
       {props.visible.length
         ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
           <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>

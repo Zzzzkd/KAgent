@@ -9,6 +9,7 @@ export interface AppService {
   searchSessions(input: SessionSearchInput): Promise<Session[]>;
   saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<{ text: string; revision: number } | null>;
+  readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }): Promise<{ events: unknown[]; lastSeq: number }>;
   getPreference(key: string): Promise<unknown>;
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(): Promise<Session>;
@@ -52,6 +53,7 @@ const sessionQuery = z.object({ cursor: sessionCursor.nullable().optional(), lim
 const sessionSearch = z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).optional(), scope: z.enum(['active', 'archived', 'all']).optional() }).strict();
 const saveDraftInput = z.object({ sessionId: id, text: z.string().max(64 * 1024), expectedRevision: z.number().int().min(1).nullable() }).strict();
 const preferenceKey = z.string().regex(/^[a-z0-9._-]{1,64}$/);
+const runEventsQuery = z.object({ sessionId: id, runId: id, afterSeq: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
   decision: z.enum(['approved', 'rejected']), scope: z.enum(['once', 'run']).optional() }).strict().refine(value =>
@@ -91,6 +93,7 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:saveDraft': arg => service.saveDraft(saveDraftInput.parse(arg)),
     'kagent:loadDraft': arg => service.loadDraft(id.parse(arg)),
     'kagent:getPreference': arg => service.getPreference(preferenceKey.parse(arg)),
+    'kagent:readRunEvents': arg => service.readRunEvents(runEventsQuery.parse(arg)),
     'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),

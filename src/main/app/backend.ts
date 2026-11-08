@@ -116,6 +116,13 @@ export class DesktopBackend implements ApplicationBackend {
       throw new SafeAppError('草稿保存失败：内容超过大小限制或输入无效。');
     }
   }
+  async readRunEvents(input: { sessionId: string; runId: string; afterSeq?: number; limit?: number }) {
+    this.ensureOpen();
+    if (!this.store.getSession(input.sessionId)) throw new SafeAppError('会话不存在。');
+    if (this.store.runs.ownerSession(input.runId) !== input.sessionId) throw new SafeAppError('会话不存在。');
+    const events = this.store.runs.listEvents(input.runId, input.afterSeq ?? 0, input.limit ?? 100);
+    return { events, lastSeq: events.at(-1)?.seq ?? input.afterSeq ?? 0 };
+  }
   async loadDraft(sessionId: string) {
     this.ensureOpen();
     if (!this.store.getSession(sessionId)) throw new SafeAppError('会话不存在。');

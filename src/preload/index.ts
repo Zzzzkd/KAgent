@@ -25,6 +25,7 @@ const api: KAgentApi = {
   searchSessions: input => ipcRenderer.invoke('kagent:searchSessions', input),
   saveDraft: input => ipcRenderer.invoke('kagent:saveDraft', input),
   loadDraft: sessionId => ipcRenderer.invoke('kagent:loadDraft', sessionId),
+  readRunEvents: input => ipcRenderer.invoke('kagent:readRunEvents', input),
   getPreference: key => ipcRenderer.invoke('kagent:getPreference', key),
   setPreference: (key, value) => ipcRenderer.invoke('kagent:setPreference', { key, value }),
   sendMessage: input => ipcRenderer.invoke('kagent:sendMessage', input),

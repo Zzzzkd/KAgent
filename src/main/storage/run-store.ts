@@ -96,6 +96,12 @@ export class RunStore {
     })();
   }
 
+  /** Session ownership of a run, for read APIs to enforce before returning events. */
+  ownerSession(runId: string): string | null {
+    const row = this.db.prepare('SELECT session_id FROM runs WHERE id = ?').get(runId) as { session_id: string } | undefined;
+    return row?.session_id ?? null;
+  }
+
   listEvents(runId: string, afterSeq = 0, limit = 100): RunEvent[] {
     if (!Number.isSafeInteger(afterSeq) || afterSeq < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid event cursor');
     const rows = this.db.prepare('SELECT bounded_payload AS payload, seq, schema_version AS version FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?')

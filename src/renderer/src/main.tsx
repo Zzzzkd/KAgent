@@ -20,6 +20,7 @@ import {
   type ErrorBoard, type Issue, type Pending,
 } from './action-state'
 import { AppShell, type Approval } from './app/AppShell'
+import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
 import './tokens.css'
 import './style.css'
 import './extra.css'
@@ -45,6 +46,7 @@ function App(): React.JSX.Element {
   const [runViews, setRunViews] = useState<Record<string, RunView>>({})
   const [runHistory, setRunHistory] = useState<Record<string, RunHistoryItem[]>>({})
   const [runHistoryErrors, setRunHistoryErrors] = useState<Record<string, string>>({})
+  const [runTimelines, setRunTimelines] = useState(emptyRunEvents)
   const [toolActivities, setToolActivities] = useState<ToolActivities>({})
   const [contextAdjusted, setContextAdjusted] = useState<Record<string, boolean>>({})
   const [auditBySession, setAuditBySession] = useState<Record<string, AuditSummary>>({})
@@ -214,6 +216,8 @@ function App(): React.JSX.Element {
     try { unsubscribe = api?.onEvent?.((event) => {
       // This notification is not tied to the active renderer task.
       if (handleAuditInvalidation(event, (id) => { if (api?.listAudit) loadAudit(id) })) return
+      // The timeline records every session's durable facts, live or in background.
+      setRunTimelines(current => applyLiveEvent(current, event))
       // Never let an older task mutate the current request's UI.
       if (!matchesActiveRequest(activeRequests.current, event)) return
       if (event.sessionId && typeof event.requestId === 'string') {
@@ -320,6 +324,22 @@ function App(): React.JSX.Element {
   }, [selectedId, running[selectedId ?? '']])
   useEffect(() => {
     if (selectedId) loadRunHistory(selectedId)
+  }, [selectedId])
+  // Reload each run's durable timeline; live entries are merged forward-only.
+  useEffect(() => {
+    if (!selectedId || !api?.readRunEvents || !api?.listRunHistory) return
+    let active = true
+    void (async () => {
+      const history = await api!.listRunHistory!(selectedId).catch(() => [])
+      for (const run of history) {
+        try {
+          const page = await api!.readRunEvents!({ sessionId: selectedId, runId: run.id })
+          if (!active) return
+          setRunTimelines(current => applySnapshot(current, selectedId, page.events))
+        } catch { /* a failed page leaves history partial; retry on next switch */ }
+      }
+    })()
+    return () => { active = false }
   }, [selectedId])
   // The branch chip refreshes on session switch, after binding (workspace dep), and at
   // each saved message below; deliberately no polling, matching the rest of the app.
@@ -636,6 +656,7 @@ function App(): React.JSX.Element {
     run={run}
     runHistoryError={session ? runHistoryErrors[session.id] : undefined}
     executionItems={session ? executionResults[session.id] ?? [] : []}
+    timelines={session ? sessionTimelines(runTimelines, session.id) : []}
     visible={visible}
     messagePhase={messagePhase}
     contextAdjusted={Boolean(session && contextAdjusted[session.id])}

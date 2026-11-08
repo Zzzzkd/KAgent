@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 5,
+ "completed": 6,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -193,12 +193,27 @@
    "depends_on": [
     "P3-04"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/renderer/src/state/run-events.ts",
+    "src/renderer/src/features/runs/RunTimeline.tsx",
+    "tests/unit/state/run-events.test.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/run-store.ts",
+    "src/shared/api.ts",
+    "src/main/app/backend.ts",
+    "src/main/app/service.ts",
+    "src/main/ipc/register.ts",
+    "src/preload/index.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/app/AppShell.tsx",
+    "src/renderer/src/features/conversation/MessageColumn.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T17:50:00+08:00",
+   "result": "统一运行时间线落地：state/run-events.ts 归并层——快照走严格 seq 连续（缺口/重复延迟不跳过，终态运行接受完整历史以支持重载），live 走身份键前向合并（晚到快照不回滚新事实）；readRunEvents 六层接线（store ownerSession 归属校验 → backend → service → zod IPC → preload → shared RunEvent 类型）。features/runs/RunTimeline 视图按 run 分组渲染（工具/审批/变更/验证/摘要/结束），App 事件流全量喂入（后台会话不丢），切会话自动加载快照。6 个 reducer 测试：乱序缺口、重复/异 run 幂等、切任务不丢、晚快照不回滚、live+快照交错幂等、已删会话剪除。全套 657 通过、类型检查与构建通过。",
    "planned_locations": [
     "runs",
     "state/run-events"

@@ -58,6 +58,12 @@ export interface SessionModelInput { sessionId: string; profileId: string }
 /** Display-only git state of the session's workspace; name is a branch name, or a short sha when detached. */
 export interface BranchInfo { name: string; detached: boolean }
 
+import type { RunEvent } from './agent-protocol';
+
+/** Durable run-event page: seq-validated at the store boundary. */
+export interface RunEventsPage { events: RunEvent[]; lastSeq: number }
+export interface RunEventsInput { sessionId: string; runId: string; afterSeq?: number; limit?: number }
+
 /** Stable keyset cursor — never an offset, so new sessions cannot skip pages. */
 export interface SessionCursor { updatedAt: string; id: string }
 export type SessionScope = 'active' | 'archived' | 'all';
@@ -98,6 +104,7 @@ export interface KAgentApi {
   /** Conflicting expectedRevision is rejected, never merged; the caller reloads. */
   saveDraft(input: SaveDraftInput): Promise<{ revision: number }>;
   loadDraft(sessionId: string): Promise<DraftView | null>;
+  readRunEvents(input: RunEventsInput): Promise<RunEventsPage>;
   getPreference(key: string): Promise<unknown>;
   setPreference(key: string, value: unknown): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<void>;

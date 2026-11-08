@@ -17,6 +17,7 @@ import type { Readiness } from '../model-readiness'
 import type { ExecutionResults } from '../execution-result'
 import type { ToolActivities } from '../tool-activity'
 import type { LiveView } from '../live-turn'
+import type { RunTimeline } from '../state/run-events'
 
 export type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 
@@ -49,6 +50,7 @@ export interface AppShellProps {
   run: RunHistoryItem | undefined
   runHistoryError: string | undefined
   executionItems: ExecutionResults[string]
+  timelines: RunTimeline[]
   visible: LiveView[]
   messagePhase: Phase
   contextAdjusted: boolean
@@ -155,6 +157,7 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         <div className="conversation" ref={props.conversationRef as React.RefObject<HTMLDivElement>} onScroll={props.onConversationScroll}>
           <MessageColumn session={session} canListMessages={props.canListMessages} canListAudit={props.canListAudit}
             readLog={props.readLog} run={props.run} runHistoryError={props.runHistoryError} executionItems={props.executionItems}
+            timelines={props.timelines}
             visible={props.visible} messagePhase={props.messagePhase} contextAdjusted={props.contextAdjusted}
             toolItems={props.toolItems} audit={props.audit} auditPhase={props.auditPhase} auditError={props.auditError}
             auditSyncError={props.auditSyncError} canRetryAuditSync={props.canRetryAuditSync} running={props.running}
