@@ -2,8 +2,8 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 1,
- "current_task": "P3-01",
+ "completed": 2,
+ "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
  "canonical_document": "../../../docs/第三阶段详细方案.md",
@@ -51,12 +51,19 @@
    "depends_on": [
     "P3-01"
    ],
-   "status": "pending",
-   "files_created": [],
-   "files_modified": [],
+   "status": "completed",
+   "files_created": [
+    "src/main/storage/project-store.ts"
+   ],
+   "files_modified": [
+    "src/main/storage/sqlite.ts",
+    "tests/unit/storage/sqlite.test.ts",
+    "tests/unit/storage/run-tool-store.test.ts",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T14:30:00+08:00",
+   "result": "schema v11：projects/workspaces 表（canonical_root UNIQUE 保证不重复项目）+ sessions 四列（project_id/workspace_id/pinned_at/archived_at）+ 索引。迁移幂等（user_version 回退重放不重复建表/列/归组）；迁移时按 realpathSync.native 规范根归组，运行时 createSession/bindWorkspace 同步归组；规范化失败保持未归组且原绑定不动（不丢数据、不换根）。旧审计与事实表未动。3 个新迁移回归测试；全套 634 通过、类型检查通过、版本断言同步 10→11。",
    "planned_locations": [
     "storage",
     "app/service"

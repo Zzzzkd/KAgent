@@ -6,6 +6,7 @@ import { RunStore } from './run-store';
 import { VerificationStore } from './verification-store';
 import { FileChangeStore } from './file-change-store';
 import { RunToolStore } from './run-tool-store';
+import { ProjectStore } from './project-store';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -34,7 +35,7 @@ export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancell
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 // A placeholder title means the session never produced a real name yet; addMessage and
 // bindWorkspace rename it, and migration v5 repairs bound sessions that kept one.
 const PLACEHOLDER_TITLES = new Set(['新会话', '纯聊天会话']);
@@ -64,6 +65,7 @@ export class SqliteStore {
   readonly verifications: VerificationStore;
   readonly fileChanges: FileChangeStore;
   readonly runTools: RunToolStore;
+  readonly projects: ProjectStore;
 
   constructor(path: string) {
     this.db = new Database(path);
@@ -75,6 +77,7 @@ export class SqliteStore {
       this.verifications = new VerificationStore(this.db);
       this.fileChanges = new FileChangeStore(this.db);
       this.runTools = new RunToolStore(this.db);
+      this.projects = new ProjectStore(this.db);
       this.fileChanges.clearExpired();
     } catch (error) {
       this.db.close();
@@ -207,6 +210,7 @@ export class SqliteStore {
       }
       if (version < 9) FileChangeStore.migrate(this.db);
       if (version < 10) RunToolStore.migrate(this.db);
+      if (version < 11) ProjectStore.migrate(this.db, new Date().toISOString());
     })();
   }
 
@@ -248,6 +252,9 @@ export class SqliteStore {
     const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, modelProfileId, createdAt: now, updatedAt: now };
     this.db.prepare('INSERT INTO sessions (id, title, workspace_path, model_profile_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(session.id, session.title, session.workspacePath, session.modelProfileId, session.createdAt, session.updatedAt);
+    // Created-directly bound sessions join their canonical project the same way
+    // bindWorkspace does; unresolvable paths stay ungrouped.
+    if (session.workspacePath) this.projects.attachWorkspace(session.id, session.workspacePath, now);
     return session;
   }
 
@@ -285,7 +292,12 @@ export class SqliteStore {
         .run(root, new Date().toISOString(), id, id, id).changes > 0;
       // A bound session is no longer chat-only: its placeholder title must go,
       // even when the first user message predates the bind.
-      if (bound) this.normalizeBoundTitle(id);
+      if (bound) {
+        this.normalizeBoundTitle(id);
+        // Group into the canonical project at bind time; a failed canonicalization
+        // leaves the session ungrouped and the binding itself still succeeds.
+        this.projects.attachWorkspace(id, root, new Date().toISOString());
+      }
       return bound;
     })();
   }

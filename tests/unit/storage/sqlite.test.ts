@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SqliteStore } from '../../../src/main/storage/sqlite';
@@ -155,7 +155,7 @@ describe('SQLite conversation storage', () => {
       expect(again.getSession(chat.id)?.title).toBe('纯聊天会话');
     } finally { again.close(); }
     const check = new Database(file, { readonly: true });
-    try { expect(check.pragma('user_version', { simple: true })).toBe(10); } finally { check.close(); }
+    try { expect(check.pragma('user_version', { simple: true })).toBe(11); } finally { check.close(); }
   });
 
   it('persists sessions, workspace and ordered messages across reopen', () => {
@@ -215,7 +215,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(10);
+    expect(check.pragma('user_version', { simple: true })).toBe(11);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -294,7 +294,7 @@ describe('SQLite conversation storage', () => {
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-      expect(check.pragma('user_version', { simple: true })).toBe(10);
+      expect(check.pragma('user_version', { simple: true })).toBe(11);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });
@@ -312,5 +312,79 @@ describe('SQLite conversation storage', () => {
     check.pragma('user_version = 99');
     check.close();
     expect(() => new SqliteStore(file)).toThrow('Unsupported database version: 99');
+  });
+
+  it('groups bound sessions into one project per canonical root without losing data', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kagent-proj-'));
+    directories.push(root);
+    const store = new SqliteStore(databasePath());
+    try {
+      const sameA = store.createSession({ title: '任务一', workspacePath: root });
+      // Different spelling of the same directory must canonicalize to one project.
+      const sameB = store.createSession({ title: '任务二', workspacePath: root.toUpperCase() });
+      const otherDir = mkdtempSync(join(tmpdir(), 'kagent-proj-'));
+      directories.push(otherDir);
+      const other = store.createSession({ title: '其他项目', workspacePath: otherDir });
+      const chat = store.createSession({ title: '纯聊天会话', workspacePath: '' });
+      const bogus = store.createSession({ title: '失效绑定', workspacePath: join(root, 'does-not-exist') });
+
+      const projects = store.projects.listProjects();
+      expect(projects).toHaveLength(2);
+      const first = store.projects.getProject(store.projects.getSessionMeta(sameA.id)!.projectId!);
+      expect(store.projects.getSessionMeta(sameB.id)?.projectId).toBe(first!.id);
+      expect(store.projects.getSessionMeta(sameB.id)?.workspaceId)
+        .toBe(store.projects.getSessionMeta(sameA.id)?.workspaceId);
+      expect(store.projects.getSessionMeta(chat.id)?.projectId).toBeNull();
+      // A failed canonicalization stays ungrouped with the original binding intact.
+      expect(store.projects.getSessionMeta(bogus.id)?.projectId).toBeNull();
+      expect(store.getSession(bogus.id)?.workspacePath).toBe(join(root, 'does-not-exist'));
+      const otherMeta = store.projects.getSessionMeta(other.id)!;
+      expect(otherMeta.projectId).not.toBeNull();
+      expect(projects.find(p => p.id === otherMeta.projectId)!.canonicalRoot.toLowerCase()).toBe(otherDir.toLowerCase());
+      expect(projects.find(p => p.id === first!.id)!.displayName).toBe(basename(root));
+    } finally { store.close(); }
+  });
+
+  it('never duplicates a project for the same root across restarts', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kagent-proj-'));
+    directories.push(root);
+    const path = databasePath();
+    const first = new SqliteStore(path);
+    const session = first.createSession({ title: '任务', workspacePath: root });
+    const original = first.projects.listProjects();
+    first.close();
+
+    const reopened = new SqliteStore(path);
+    try {
+      expect(reopened.projects.listProjects()).toHaveLength(1);
+      expect(reopened.projects.listProjects()[0].id).toBe(original[0].id);
+      expect(reopened.projects.getSessionMeta(session.id)?.projectId).toBe(original[0].id);
+      // ensureProject on an existing root returns the same project (unique root).
+      const ensured = reopened.projects.ensureProject(original[0].canonicalRoot, '重命名也返回原项目', new Date().toISOString());
+      expect(ensured.id).toBe(original[0].id);
+      expect(() => reopened.projects.renameProject(ensured.id, '  ')).toThrow();
+      reopened.projects.renameProject(ensured.id, '演示项目');
+      expect(reopened.projects.getProject(ensured.id)?.displayName).toBe('演示项目');
+    } finally { reopened.close(); }
+  });
+
+  it('pins and archives sessions without deleting facts', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kagent-proj-'));
+    directories.push(root);
+    const store = new SqliteStore(databasePath());
+    try {
+      const session = store.createSession({ title: '任务', workspacePath: root });
+      store.addMessage({ sessionId: session.id, role: 'user', content: '内容保留' });
+      const now = '2026-11-08T15:00:00.000Z';
+      expect(store.projects.getSessionMeta(session.id)?.pinnedAt).toBeNull();
+      store.projects.setSessionPinned(session.id, now);
+      store.projects.setSessionArchived(session.id, now);
+      expect(store.projects.getSessionMeta(session.id)).toMatchObject({ pinnedAt: now, archivedAt: now });
+      store.projects.setSessionPinned(session.id, null);
+      expect(store.projects.getSessionMeta(session.id)?.pinnedAt).toBeNull();
+      expect(store.projects.getSessionMeta(session.id)?.archivedAt).toBe(now);
+      expect(store.listMessages(session.id)).toHaveLength(1);
+      expect(() => store.projects.setSessionPinned('not-a-session', now)).toThrow();
+    } finally { store.close(); }
   });
 });
