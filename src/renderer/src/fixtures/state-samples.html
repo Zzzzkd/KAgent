@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- P3-01 低保真状态样例夹具（fixture）。自包含静态页，仅含标记为夹具的数据；
+     不接入任何真实 IPC。用途：P3-04 拆分与 P3-05~P3-08 的视觉参照、§12 截图比对基线。
+     布局：左项目/任务导航 · 中统一时间线 · 右变更审查抽屉 · 顶运行状态条；下方为 12 状态卡。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>KAgent 状态样例 · P3-01 夹具</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --line: #d9d9d4; --ink: #1f1f1d; --ink-2: #6b6b66;
+    --accent: #356bb8; --ok: #2c7a3f; --warn: #9a6b00; --bad: #b3423d; --chip: #ececea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--ink); background: var(--bg); }
+  h1 { font-size: 15px; margin: 0; }
+  .strip { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .chip { background: var(--chip); border-radius: 10px; padding: 1px 10px; font-size: 12px; color: var(--ink-2); }
+  .shell { display: grid; grid-template-columns: 240px 1fr 340px; min-height: 560px; }
+  nav, main, aside { background: var(--panel); border-right: 1px solid var(--line); padding: 12px; }
+  aside { border-right: 0; border-left: 1px solid var(--line); }
+  .group { color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 4px; }
+  .item { padding: 5px 8px; border-radius: 6px; display: flex; justify-content: space-between; gap: 6px; }
+  .item.active { background: #e8eff8; outline: 1px solid #c5d6ec; }
+  .item .meta { color: var(--ink-2); font-size: 11px; }
+  .run { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .run[data-state]::before { content: attr(data-state); float: right; font-size: 11px; color: var(--ink-2); }
+  .ev { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+  .ev .t { color: var(--ink-2); font-size: 11px; min-width: 52px; }
+  .ev .k { font-size: 11px; border-radius: 4px; padding: 0 6px; }
+  .k.tool { background: var(--chip); } .k.ok { background: #e2f0e6; color: var(--ok); }
+  .k.bad { background: #f6e4e3; color: var(--bad); } .k.warn { background: #f4ecd8; color: var(--warn); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 12px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .file { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; font-family: Consolas, monospace; font-size: 12px; }
+  .del { color: var(--bad); background: #f9ecea; } .add { color: var(--ok); background: #e9f4ec; }
+  .banner { border: 1px dashed var(--bad); background: #fdf1f0; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
+  /* 状态卡 */
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; min-height: 96px; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card .src { color: var(--ink-2); font-size: 11px; }
+  .card .act { margin-top: 6px; font-size: 12px; }
+  .skel { background: linear-gradient(90deg, #eee 25%, #f5f5f5 50%, #eee 75%); height: 10px; border-radius: 5px; margin: 5px 0; }
+</style>
+</head>
+<body>
+  <div class="strip">
+    <h1>KAgent</h1>
+    <span class="chip">项目：演示仓库</span><span class="chip">分支：main</span>
+    <span class="chip" data-fact="runs.status">运行中 · Run #3 · 验证 1/2</span>
+    <span style="flex:1"></span>
+    <span class="chip" data-fact="model">deepseek-flash · api.deepseek.com</span>
+    <button>停止</button>
+  </div>
+
+  <div class="shell">
+    <nav>
+      <div class="group">项目</div>
+      <div class="item active"><span>演示仓库</span><span class="meta">D:\demo</span></div>
+      <div class="item"><span>未分组</span></div>
+      <div class="group">任务（演示仓库）</div>
+      <div class="item active"><span>修复 clamp 越界</span><span class="meta">运行中</span></div>
+      <div class="item"><span>补充测试</span><span class="meta">已验证</span></div>
+      <div class="item"><span>文档润色</span><span class="meta">置顶</span></div>
+      <div class="group">已归档</div>
+      <div class="item"><span>旧任务</span></div>
+      <div class="group">操作</div>
+      <div class="item"><button>新建任务</button> <button>搜索</button></div>
+    </nav>
+
+    <main>
+      <div class="banner" data-fact="recoverInterrupted" data-state="中断核对示例">上次运行被中断：1 项修改已应用、1 项验证结果未知。旧审批已失效。<button class="primary">核对并继续</button> <button>仅查看</button></div>
+      <div class="run" data-state="Run #2 · 已验证">
+        <div class="ev"><span class="t">14:02</span><span>用户：修复 clamp 在越界时返回错误结果。</span></div>
+        <div class="ev"><span class="t">14:02</span><span class="k tool">read_file</span><span>src/solution.cjs</span></div>
+        <div class="ev"><span class="t">14:03</span><span class="k tool">propose_file_patch</span><span class="k ok">已批准</span><span>1 个文件</span></div>
+        <div class="ev"><span class="t">14:03</span><span class="k tool">run_verification</span><span class="k ok">passed</span><span>exit 0 · 4.2s · 指纹 9f2c…</span></div>
+      </div>
+      <div class="run" data-state="Run #3 · 待审批">
+        <div class="ev"><span class="t">14:10</span><span>用户：再把测试补上。</span></div>
+        <div class="ev"><span class="t">14:11</span><span class="k tool">propose_file_patch</span><span class="k warn">待审批</span><span>test/clamp.test.cjs</span></div>
+        <div class="ev"><span class="t">14:11</span><span><button class="primary">批准</button> <button>拒绝</button> <span class="meta">可先输入下一条草稿</span></span></div>
+      </div>
+    </main>
+
+    <aside>
+      <div class="group">变更审查 · Run #2（任务台账）</div>
+      <div class="file"><span class="meta">src/solution.cjs · 已应用 · 版本 9f2c…</span>
+        <div class="del">- Math.min(low, Math.max(high, value))</div>
+        <div class="add">+ Math.min(high, Math.max(low, value))</div>
+      </div>
+      <div class="file" data-fact="evidence 过期" data-state="过期示例"><span>旧变更 #12 · 元数据在案</span>
+        <span class="k warn">正文已过期（留存 7 天）· 不从当前文件补造</span>
+      </div>
+      <div class="group">验证</div>
+      <div class="file"><span>node:test · passed · exit 0</span><div class="meta">独立复验一致 · 日志 3.1KiB <button>查看</button></div></div>
+      <div class="group">工作区（Git，只读）</div>
+      <div class="meta">任务变更 2 个文件 · 工作区另有未提交改动（不属于本任务）</div>
+    </aside>
+  </div>
+
+  <div class="cards">
+    <div class="card" data-state="初始"><b>初始</b><span class="src">无会话/无项目</span><div class="act">新建任务 / 打开项目</div></div>
+    <div class="card" data-state="加载"><b>加载</b><span class="src">查询进行中</span><div class="skel"></div><div class="skel" style="width:70%"></div><div class="act">骨架占位，不显示旧数据</div></div>
+    <div class="card" data-state="空"><b>空</b><span class="src">查询成功 0 行</span><div class="act">引导创建 / 说明原因</div></div>
+    <div class="card" data-state="错误"><b>错误</b><span class="src">查询抛错</span><div class="act">重试 + 指向设置/日志</div></div>
+    <div class="card" data-state="运行"><b>运行</b><span class="src">runs.status</span><div class="act">可停止；草稿可写</div></div>
+    <div class="card" data-state="待审批"><b>待审批</b><span class="src">approval_pending</span><div class="act">批准/拒绝（proposalVersion）</div></div>
+    <div class="card" data-state="冲突"><b>冲突</b><span class="src">status=conflict</span><div class="act">展示两版 → 重新提案</div></div>
+    <div class="card" data-state="验证失败"><b>验证失败</b><span class="src">verification_runs</span><div class="act">查看失败证据</div></div>
+    <div class="card" data-state="停止"><b>停止</b><span class="src">cancelling→终态</span><div class="act">等真实结果；区分取消/回滚</div></div>
+    <div class="card" data-state="中断"><b>中断</b><span class="src">interrupted/unknown</span><div class="act">人工核对 → 新 run 继续</div></div>
+    <div class="card" data-state="恢复"><b>恢复</b><span class="src">迁移+recover</span><div class="act">三类清单；旧审批失效明示</div></div>
+    <div class="card" data-state="过期结果"><b>过期结果</b><span class="src">7 天留存</span><div class="act">元数据照常 + 过期徽标</div></div>
+  </div>
+</body>
+</html>
