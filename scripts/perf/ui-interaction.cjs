@@ -45,13 +45,26 @@ const fixture = () => {
   };
 };
 function stats(values) { const sorted = values.slice().sort((a,b) => a-b); return { count: values.length, median: Math.round(sorted[Math.floor(sorted.length * .5)]), p95: Math.round(sorted[Math.floor(sorted.length * .95)]) }; }
+// The budgets below are the fixed-machine budgets from the phase-three plan.
+// A shared CI runner is not that machine, so it may raise them to a regression
+// guard; the strict numbers stay the default everywhere else.
+const budget = (name, fallback) => {
+  const raw = process.env[name];
+  const value = raw === undefined ? fallback : Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+const budgets = {
+  historyFirstPaintMs: budget('KAGENT_INTERACTION_MAX_FIRST_PAINT_MS', 200),
+  panelToggleMs: budget('KAGENT_INTERACTION_MAX_PANEL_TOGGLE_MS', 200),
+  typingMs: budget('KAGENT_INTERACTION_MAX_TYPING_MS', 50)
+};
 (async () => {
   const browser = await chromium.launch({ ...(process.env.KAGENT_BROWSER_EXECUTABLE ? { executablePath: process.env.KAGENT_BROWSER_EXECUTABLE } : {}), headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.addInitScript(fixture);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const results = { environment: { browser: browser.version(), date: new Date().toISOString(), histories: 1000, changes: 100,
-    budgets: { historyFirstPaintMs: 200, panelToggleMs: 200, typingMs: 50 } }, cases: {} };
+    budgets } , cases: {} };
   try {
     // 历史首屏: reopening the 1000-message session — app ready → messages painted.
     // Warm up first (bundle parse and bootstrap are not part of the budget).
@@ -111,8 +124,8 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
     }
     results.cases.typing = stats(typing);
     results.cases.pageErrors = errors;
-    results.passed = results.cases.historyFirstPaint.p95 <= 200 && results.cases.panelToggle.p95 <= 200
-      && results.cases.typing.p95 <= 50 && errors.length === 0;
+    results.passed = results.cases.historyFirstPaint.p95 <= budgets.historyFirstPaintMs && results.cases.panelToggle.p95 <= budgets.panelToggleMs
+      && results.cases.typing.p95 <= budgets.typingMs && errors.length === 0;
   } finally { await browser.close(); }
   fs.writeFileSync(path.join(resultDirectory, 'interaction-results.json'), JSON.stringify(results, null, 2) + '\n');
   process.stdout.write(JSON.stringify({ passed: results.passed,

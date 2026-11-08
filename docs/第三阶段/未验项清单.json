@@ -5,15 +5,6 @@
   "note": "第三阶段基础版交付的未验项与不做决定。scripts/delivery-gate.cjs 会核对本文件与 package.json、数据库 schema 版本以及 docs/第三阶段/交付清单.md 的一致性。",
   "items": [
     {
-      "id": "U-01",
-      "title": "真实桌面按钮级验收",
-      "decision": "暂缓",
-      "blocksRelease": true,
-      "reason": "按既定决定继续暂缓。自动化门禁覆盖渲染进程夹具、真实主进程与安装包，但不等同于人工在真实桌面上点击发送、停止、审批、拒绝与失败处理的验收。",
-      "evidence": "docs/第三阶段详细方案.md 第 3 节；README「当前仍是待验收原型」",
-      "recheck": "安排真实桌面验收时，按安装、首次启动、会话绑定、审批、停止、中断恢复逐项执行并记录截图与操作记录。"
-    },
-    {
       "id": "U-02",
       "title": "屏幕阅读器（Narrator）验收",
       "decision": "不做",

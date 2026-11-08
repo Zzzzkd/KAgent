@@ -23,6 +23,7 @@
     "perf:ui": "node scripts/perf/ui-benchmark.cjs",
     "e2e:build": "node tests/e2e/build.cjs",
     "e2e:desktop": "node tests/e2e/desktop.cjs",
+    "e2e:acceptance": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-acceptance.ps1",
     "test:runtime": "tsc --noEmit -p tests/runtime/tsconfig.json && node tests/runtime/run.cjs",
     "native:node": "node scripts/verify-node-native.cjs",
     "native:electron": "node scripts/force-native-rebuild.cjs",
