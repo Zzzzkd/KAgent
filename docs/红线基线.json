@@ -1,0 +1,10 @@
+{
+  "file": "docs/红线规范.md",
+  "sha256": "61e961de33dd160e2ee0286e68c514a3fb199269974efdc0fb808b074fa2987a",
+  "clauseCount": 49,
+  "blockingUnverified": 5,
+  "updatedAt": "2026-11-08T22:45:00+08:00",
+  "reason": "首次建立红线规范文件",
+  "note": "红线规范.md 的内容变更必须同时更新本文件的 sha256、clauseCount 与 blockingUnverified，并在 docs/红线规范.md 第 10 节变更记录中登记原因与依据。未登记的改动会让交付门禁的 consistency 检查失败。",
+  "hashNormalization": "CRLF 与 LF 统一为 LF 后计算 SHA-256，与 checkout 换行无关"
+}

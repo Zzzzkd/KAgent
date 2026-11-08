@@ -19,6 +19,7 @@
  *   node scripts/delivery-gate.cjs --use-recorded [--results <file>]
  */
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -177,6 +178,67 @@ function readUnverifiedItems() {
   return { file, missing: false, data: JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 
+/**
+ * The red-line specification is immutable by decision: only the user may change
+ * it, and every change has to be recorded. The recorded content hash and the
+ * counts declared inside the file are checked here, so a clause cannot be
+ * dropped or relaxed without a visible, reviewable act.
+ */
+function checkRedLines() {
+  const problems = [];
+  const specFile = path.join(root, 'docs', '红线规范.md');
+  const baselineFile = path.join(root, 'docs', '红线基线.json');
+  if (!fs.existsSync(specFile)) {
+    problems.push('缺少 docs/红线规范.md');
+    return { problems, clauseCount: null, declaredBlocking: null };
+  }
+  if (!fs.existsSync(baselineFile)) {
+    problems.push('缺少 docs/红线基线.json');
+    return { problems, clauseCount: null, declaredBlocking: null };
+  }
+  const raw = fs.readFileSync(specFile);
+  const text = raw.toString('utf8');
+  const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
+  // Hash the normalized text, not the raw bytes: the repository does not pin
+  // line endings with .gitattributes, so a checkout may store CRLF or LF.
+  // The check must depend on the content only, never on the checkout.
+  const sha = crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
+  if (baseline.sha256 !== sha) {
+    problems.push(`红线规范.md 内容已变更但基线未更新（基线 ${baseline.sha256}，实际 ${sha}）；修改红线必须在第 10 节登记变更记录并同步 docs/红线基线.json`);
+  }
+  const clauses = [...text.matchAll(/^\| (R\d+) \|/gm)].map((match) => match[1]);
+  const expected = clauses.map((_, index) => `R${index + 1}`);
+  if (clauses.join(',') !== expected.join(',')) {
+    problems.push(`红线条款编号不连续或重复（实际 ${clauses.length} 条）`);
+  }
+  const declaredCount = Number((text.match(/^\| 红线条款总数 \| (\d+) \|/m) || [])[1]);
+  if (!Number.isInteger(declaredCount)) {
+    problems.push('红线规范.md 未声明「红线条款总数」');
+  } else if (declaredCount !== clauses.length) {
+    problems.push(`红线规范.md 声明 ${declaredCount} 条红线，实际 ${clauses.length} 条`);
+  }
+  const declaredBlocking = Number((text.match(/^\| 当前阻断发布的未验项 \| (\d+) \|/m) || [])[1]);
+  if (!Number.isInteger(declaredBlocking)) {
+    problems.push('红线规范.md 未声明「当前阻断发布的未验项」');
+  }
+  const requiredHeadings = [
+    '## 1. 发布与宣称红线',
+    '## 2. 安全与权限红线',
+    '## 3. Git 与工作区红线',
+    '## 4. 数据与迁移红线',
+    '## 5. 验收与测试红线',
+    '## 6. 性能与依赖红线',
+    '## 7. 视觉与可达性红线',
+    '## 8. 范围红线',
+    '## 9. 仓库与工程红线',
+    '## 10. 变更记录',
+  ];
+  for (const heading of requiredHeadings) {
+    if (!text.includes(heading)) problems.push(`红线规范.md 缺少章节「${heading}」`);
+  }
+  return { problems, clauseCount: clauses.length, declaredBlocking };
+}
+
 /** The version and unverified-item list must agree with the code and the document. */
 function checkConsistency() {
   const problems = [];
@@ -201,6 +263,14 @@ function checkConsistency() {
         if (!text.includes(item.id)) problems.push(`交付清单缺少未验项 ${item.id}`);
       }
       if (!text.includes(packageJson.version)) problems.push(`交付清单未记录当前应用版本 ${packageJson.version}`);
+    }
+  }
+  const redLines = checkRedLines();
+  problems.push(...redLines.problems);
+  if (Number.isInteger(redLines.declaredBlocking)) {
+    const blockingCount = (unverified.data?.items || []).filter((item) => item.blocksRelease).length;
+    if (redLines.declaredBlocking !== blockingCount) {
+      problems.push(`红线规范声明 ${redLines.declaredBlocking} 项阻断发布的未验项，未验项清单实际为 ${blockingCount} 项`);
     }
   }
   return { problems, schemaVersion, unverified };
