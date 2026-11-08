@@ -91,6 +91,7 @@ export function Composer(props: ComposerProps): React.JSX.Element {
     {props.shownSession && <ErrorNote issue={props.shownSession} className="composer-alert" onDismiss={props.onDismissSessionError} />}
     {props.readiness.kind !== 'ready' && <div ref={props.readinessRef as React.RefObject<HTMLDivElement>} tabIndex={-1} className={`composer-readiness${props.readinessNudge ? ' nudge' : ''}`} role="status"><span>{props.readiness.message}</span><button type="button" onClick={props.onOpenSettings}>去配置模型</button></div>}
     {session && props.sessionDraft.failed.map((original, index) => <div className="activity-result tone-failure" key={index}>发送失败的草稿（不会覆盖当前输入）：<pre className="activity-full">{original}</pre><button type="button" className="activity-expand" onClick={() => props.onRecoverDraft(index)}>加入当前草稿</button></div>)}
+    {session && props.running && props.draft.trim() && <p className="help" role="status">当前任务正在运行，这条草稿尚未发送；任务结束后由你决定是否发送。</p>}
     <form className="composer" onSubmit={(event) => props.onSend(event)}>
       <div className="composer-context">
         {session?.workspace

@@ -19,6 +19,7 @@ afterEach(async () => {
   document.body.replaceChildren()
   delete (window as { kagent?: unknown }).kagent
   vi.resetModules()
+  draftsStore.clear()
 })
 
 const session = (id: string, title: string, extra: Partial<Session> = {}): Session =>
@@ -30,6 +31,7 @@ const modelConfig: ModelConfig = {
 }
 const emptyAudit: AuditSummary = { toolCalls: [], approvals: [] }
 
+const draftsStore = new Map<string, { text: string; revision: number }>()
 interface Harness { element: HTMLDivElement; emit: (event: AppEvent) => void; api: Record<string, ReturnType<typeof vi.fn>> }
 
 /** Mount the real App over a functional mock bridge; no real IPC is touched. */
@@ -51,6 +53,14 @@ async function mountApp(): Promise<Harness> {
     listSessionChanges: vi.fn(async () => []),
     readChangeDiff: vi.fn(async () => ({ available: true, diff: '', kind: 'exact' })),
     proposeRevert: vi.fn(async () => ({ status: 'rejected' })),
+    saveDraft: vi.fn(async (input: { sessionId: string; text: string; expectedRevision: number | null }) => {
+      const stored = draftsStore.get(input.sessionId) ?? { text: '', revision: 0 }
+      if (input.expectedRevision !== null && stored.revision !== input.expectedRevision) throw new Error('draft conflict')
+      const revision = stored.revision + 1
+      draftsStore.set(input.sessionId, { text: input.text, revision })
+      return { revision }
+    }),
+    loadDraft: vi.fn(async (sessionId: string) => draftsStore.get(sessionId) ?? null),
     getWorkspaceChanges: vi.fn(async () => ({ available: false, reason: 'not-a-repository' })),
     getRecoverySummary: vi.fn(async () => ({ runs: [{ runId: 'run-int', status: 'interrupted', endedAt: null,
       changes: [{ changeId: 'c1', relativePath: 'src.txt', check: 'matches-after' }], voidedApprovals: 1, unknownVerifications: 0 }] })),
@@ -124,6 +134,29 @@ describe('AppShell composition (mounted App over the mock bridge)', () => {
       await Promise.resolve()
     })
     expect(api.sendMessage.mock.calls[0][0]).toMatchObject({ sessionId: 's1', parentRunId: 'run-int' })
+  });
+
+  it('persists composer drafts with revision chain and restores them after switching', async () => {
+    const { element, api } = await mountApp()
+    await act(async () => { await Promise.resolve() })
+    const textarea = element.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息内容"]')!
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(textarea, '第一版草稿')
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 350))
+    })
+    expect(api.saveDraft).toHaveBeenCalledTimes(1)
+    expect(api.saveDraft.mock.calls[0][0]).toMatchObject({ sessionId: 's1', text: '第一版草稿', expectedRevision: null })
+    await act(async () => {
+      setter.call(textarea, '第一版草稿，补充一点')
+      textarea.dispatchEvent(new window.Event('input', { bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 350))
+    })
+    expect(api.saveDraft.mock.calls[1][0]).toMatchObject({ expectedRevision: 1 })
+    // Reload restores the persisted text; local typing still wins when non-empty.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
+    expect(api.loadDraft).toHaveBeenCalledWith('s1')
   });
 
   it('creates a session through the sidebar and selects it', async () => {

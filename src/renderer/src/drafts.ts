@@ -6,6 +6,7 @@ export const getDraft = (drafts: Drafts, sessionId: string): SessionDraft => dra
 
 export type DraftAction =
   | { type: 'edit'; sessionId: string; text: string }
+  | { type: 'restore'; sessionId: string; text: string }
   | { type: 'send'; sessionId: string; original: string; clearedRevision: number; requestId: string }
   | { type: 'saved'; sessionId: string; requestId: string }
   | { type: 'task_result'; sessionId: string; requestId: string }
@@ -19,7 +20,12 @@ export function updateDrafts(drafts: Drafts, action: DraftAction): Drafts {
   }
   const draft = getDraft(drafts, action.sessionId)
   let next: SessionDraft
-  if (action.type === 'edit') next = { ...draft, text: action.text, revision: draft.revision + 1 }
+  if (action.type === 'restore') {
+    // Only an untouched draft is restored; local typing always wins.
+    if (draft.text !== '') return drafts
+    next = { ...draft, text: action.text }
+  }
+  else if (action.type === 'edit') next = { ...draft, text: action.text, revision: draft.revision + 1 }
   else if (action.type === 'send') next = { ...draft, text: '', revision: draft.revision + 1, pending: { original: action.original, clearedRevision: action.clearedRevision, requestId: action.requestId }, retryUncertain: false }
   else if (action.type === 'saved') {
     if (!action.requestId || draft.pending?.requestId !== action.requestId) return drafts

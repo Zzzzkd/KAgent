@@ -6,7 +6,7 @@ import { updateToolActivities, type ToolActivities } from './tool-activity'
 import { updateExecutionResults, type ExecutionResults } from './execution-result'
 import { advanceRunView, type RunView } from './run-view'
 import { createAuditSyncController, handleAuditInvalidation } from './audit-refresh'
-import { getDraft, updateDrafts } from './drafts'
+import { getDraft, updateDrafts, type Drafts } from './drafts'
 import { matchesActiveRequest, type ActiveRequests } from './request-gate'
 import { createMessageLoader } from './message-loader'
 import { appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn, visibleMessages, type LiveTurns } from './live-turn'
@@ -65,6 +65,21 @@ function App(): React.JSX.Element {
   const [running, setRunning] = useState<Record<string, boolean>>({})
   const activeRequests = useRef<ActiveRequests>({})
   const [drafts, dispatchDraft] = useReducer(updateDrafts, {})
+  // Persisted-draft revisions per session; null means no stored draft yet.
+  const persistedRevisions = useRef<Record<string, number | null>>({})
+  const draftsRef = useRef<Drafts>({})
+  draftsRef.current = drafts
+  const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const persistDraft = useCallback((sessionId: string, text: string): void => {
+    if (!api?.saveDraft || !api?.loadDraft) return
+    if (text.length > 64 * 1024) return
+    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current)
+    draftSaveTimer.current = setTimeout(() => {
+      void api.saveDraft!({ sessionId, text, expectedRevision: persistedRevisions.current[sessionId] ?? null })
+        .then(({ revision }) => { persistedRevisions.current[sessionId] = revision })
+        .catch(() => { /* keep editing in memory; a conflict means another window saved later */ })
+    }, 300)
+  }, [])
   const sessionDraft = getDraft(drafts, selectedId ?? '')
   const draft = sessionDraft.text
   const [modelConfig, setModelConfig] = useState<ModelConfig | null>(null)
@@ -194,6 +209,12 @@ function App(): React.JSX.Element {
     updateFollow(jumpToLatest())
     scrollToBottom()
   }
+  // Debounced persistence of the composer draft for the selected session.
+  useEffect(() => {
+    if (!selectedId) return
+    persistDraft(selectedId, getDraft(draftsRef.current, selectedId).text)
+    return () => { if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current) }
+  }, [selectedId, draft, persistDraft])
   function loadMessages(id: string): void {
     if (!api?.listMessages) return
     setMessagePhases((current) => withPhase(current, id, 'loading'))
@@ -293,6 +314,7 @@ function App(): React.JSX.Element {
       }
       if (event.type === 'message_saved' && event.sessionId && typeof event.requestId === 'string') {
         dispatchDraft({ type: 'saved', sessionId: event.sessionId, requestId: event.requestId })
+        persistDraft(event.sessionId, '')
         if (typeof event.messageId === 'string') setLiveBySession(current => confirmUser(current, event.sessionId, event.requestId as string, event.messageId as string))
         void refreshSessions()
         if (api?.getSessionBranch) void branchLoader.load(event.sessionId)
@@ -383,6 +405,13 @@ function App(): React.JSX.Element {
     void api.listSessionChanges!(selectedId).then(items => { if (active) setSessionChanges(items) }).catch(() => { if (active) setSessionChanges([]) })
     setWorkspaceChanges(null)
     setContinueParent(undefined)
+    if (api?.loadDraft) {
+      void api.loadDraft!(selectedId).then(draft => {
+        if (!active) return
+        persistedRevisions.current[selectedId] = draft ? draft.revision : null
+        if (draft?.text) dispatchDraft({ type: 'restore', sessionId: selectedId, text: draft.text })
+      }).catch(() => {})
+    }
     if (api?.getRecoverySummary) {
       void api.getRecoverySummary!(selectedId).then(view => { if (active) setRecovery(view) }).catch(() => { if (active) setRecovery(null) })
     } else if (active) setRecovery(null)

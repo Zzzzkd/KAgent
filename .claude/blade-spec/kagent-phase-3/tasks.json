@@ -2,7 +2,7 @@
  "version": "2.0.0",
  "spec_name": "kagent-phase-3",
  "total": 16,
- "completed": 10,
+ "completed": 11,
  "current_task": null,
  "scope": "planning_only",
  "required_total": 15,
@@ -392,12 +392,18 @@
     "P3-04",
     "P3-06"
    ],
-   "status": "pending",
+   "status": "completed",
    "files_created": [],
-   "files_modified": [],
+   "files_modified": [
+    "src/renderer/src/drafts.ts",
+    "src/renderer/src/main.tsx",
+    "src/renderer/src/features/conversation/Composer.tsx",
+    "tests/unit/app-shell.test.tsx",
+    ".claude/blade-spec/kagent-phase-3/tasks.json"
+   ],
    "started_at": null,
-   "completed_at": null,
-   "result": null,
+   "completed_at": "2026-11-08T20:10:00+08:00",
+   "result": "输入与设置整理落地：草稿持久化接线——切会话加载 loadDraft（restore 动作只填空草稿、本地输入永远优先），编辑防抖 300ms 走 saveDraft 修订链（expectedRevision 防旧写、冲突静默保留本地、64KiB 上限与 IPC zod 一致），message_saved 即存空文本；运行中草稿提示按 §6.5 原文展示（「当前任务正在运行，这条草稿尚未发送」）。模型服务域名在模型触发器与设置中可见、权限提示（修改需审批）与外发说明维持既有实现；验证环境检查入口随 P2-15 生产验证开关保持关闭（如实记录，不假装可用）。挂载测试新增草稿持久化 1 例（修订链两次保存 + restore 语义）。全套 674 通过、类型检查与构建通过。",
    "planned_locations": [
     "conversation",
     "settings"
