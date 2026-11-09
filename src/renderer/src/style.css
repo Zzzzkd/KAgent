@@ -52,99 +52,213 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 
 /* ---- Sidebar ------------------------------------------------------------ */
-.brand {
+/* Left rail: brand + rail icons, primary actions, search, project tree,
+   local-only status. The rail reads like the reference app: one column of
+   quiet icon affordances above a file-like tree. */
+.sidebar {
+  width: var(--sidebar-width);
+  flex: none;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  overflow: hidden;
+}
+
+/* Collapsed: only the icon rail stays. Hidden controls leave the tab
+   sequence with them, because display:none removes them from focus order. */
+.sidebar.collapsed { width: var(--sidebar-collapsed-width); align-items: center; }
+.sidebar.collapsed .nav-label,
+.sidebar.collapsed .scope-pill,
+.sidebar.collapsed .side-search,
+.sidebar.collapsed .tree-head,
+.sidebar.collapsed .session-list,
+.sidebar.collapsed .user-name { display: none; }
+.sidebar.collapsed .rail { flex-direction: column; height: auto; gap: var(--space-2); }
+
+.rail {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  margin: 0 var(--space-1) var(--space-6);
+  gap: var(--space-1);
+  min-height: var(--rail-height);
+  padding: 0 var(--space-1);
+  margin-bottom: var(--space-2);
 }
 
 .brand-mark {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
+  width: var(--rail-icon-size);
+  height: var(--rail-icon-size);
+  border-radius: var(--rail-icon-radius);
   color: var(--text-inverse);
   background: var(--accent);
-  font-size: var(--fs-5);
+  font-size: var(--fs-3);
   font-weight: 700;
   flex: none;
 }
 
-.brand strong {
-  display: block;
-  font-size: 15px;
-  letter-spacing: -0.2px;
-  color: var(--text-heading);
-}
-
-.brand small {
-  display: block;
-  font-size: var(--fs-1);
+.rail-button {
+  width: var(--rail-icon-size);
+  height: var(--rail-icon-size);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--rail-icon-radius);
+  background: transparent;
   color: var(--text-3);
-  margin-top: 2px;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.new-session {
-  border: 1px solid var(--accent-border);
-  background: var(--btn-secondary-bg);
-  color: var(--accent-text);
-  border-radius: var(--radius-md);
-  height: 40px;
-  text-align: left;
-  padding: 0 var(--space-3);
-  font-weight: 600;
-  font-size: var(--fs-2);
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+.rail-button:hover { background: var(--bg-rail-hover); color: var(--text-1); }
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 var(--space-1);
 }
 
-.new-session:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.new-session span {
-  font-size: 17px;
-  vertical-align: -1px;
-  margin-right: var(--space-1);
-}
-
-.sidebar-heading {
-  font-size: var(--fs-1);
-  letter-spacing: 0.06em;
-  color: var(--text-3);
-  font-weight: 700;
-  margin: var(--space-6) var(--space-2) var(--space-2);
-}
-
-.sidebar-heading span { float: right; letter-spacing: 0; }
-
-.session-list { overflow: auto; flex: 1; }
-
-.session-item {
+.nav-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: 100%;
+  height: var(--nav-item-height);
+  padding: 0 var(--space-2);
   border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 10px;
-  color: var(--text-2);
   border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
   font-size: var(--fs-2);
+  text-align: left;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.session-item.selected {
-  background: var(--bg-selected);
-  color: var(--accent-text);
-  font-weight: 600;
-  box-shadow: inset 2px 0 var(--accent);
+.nav-item:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.nav-icon { display: inline-flex; flex: none; color: var(--text-3); }
+.nav-item:hover:not(:disabled) .nav-icon { color: var(--text-2); }
+.nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.scope-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-1) 0;
+  padding: 0 var(--space-3);
+  height: 26px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  flex: none;
 }
 
-.session-icon { font-size: 15px; color: var(--text-3); flex: none; }
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) var(--space-1) 0;
+  padding: 0 var(--space-3);
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-3);
+  flex: none;
+}
+
+.side-search .session-search {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-1);
+}
+
+.side-search .session-search::placeholder { color: var(--text-placeholder); }
+
+.tree-head {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--text-3);
+  padding: var(--space-4) var(--space-2) var(--space-1);
+  flex: none;
+}
+
+.session-list { overflow: auto; flex: 1; min-height: 0; }
+
+.tree-group { margin-bottom: 2px; }
+
+.tree-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: var(--tree-row-height);
+  padding: 0 var(--space-2) 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-2);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.tree-group-head:hover { background: var(--bg-hover); color: var(--text-1); }
+.tree-chevron, .tree-icon { display: inline-flex; flex: none; color: var(--text-3); }
+.tree-label { font-weight: 500; }
+.tree-count { margin-left: auto; font-size: var(--fs-1); color: var(--text-placeholder); }
+.tree-children { padding-left: var(--tree-indent); }
+
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tree-row-height);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.session-item:hover { background: var(--bg-hover); }
+.session-item.selected { background: var(--bg-selected); color: var(--accent-text); }
+.session-item.archived { opacity: 0.7; }
+
+.session-actions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  /* Kept visible (never display:none) so the row actions stay reachable by
+     keyboard; they only fade back when the row is not in focus. */
+  opacity: 0.4;
+  transition: opacity var(--transition-fast);
+}
+
+.session-item:hover .session-actions,
+.session-item:focus-within .session-actions { opacity: 1; }
+
+.row-action {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.row-action:hover:not(:disabled) { background: var(--bg-rail-hover); color: var(--text-1); }
+.row-action.danger:hover:not(:disabled) { color: var(--danger-text); }
 
 .truncate {
   overflow: hidden;
@@ -156,13 +270,60 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .empty-list {
   font-size: var(--fs-1);
   color: var(--text-3);
-  padding: 0 10px;
+  padding: 0 var(--space-2);
 }
 
 .sidebar-bottom {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
+  flex: none;
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
 }
+
+/* The settings entry sits next to the local user, bottom right of the rail. */
+.settings-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--nav-item-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-2);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.settings-link:hover { background: var(--bg-hover); color: var(--text-1); }
+.settings-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+.user-avatar {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-1);
+  font-weight: 700;
+}
+
+.user-name { font-size: var(--fs-1); color: var(--text-2); }
 
 .connection {
   font-size: var(--fs-1);
@@ -186,39 +347,33 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .status-dot.connected { background: var(--success-border); }
 .running-dot { background: var(--accent); }
 
-.settings-link {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  border-radius: var(--radius-md);
-  text-align: left;
-  padding: 10px var(--space-2);
-  color: var(--text-2);
-  font-size: var(--fs-2);
-  transition: background var(--transition-fast);
-}
-
-.settings-link:hover,
-.session-item:hover { background: var(--bg-hover); }
-.session-item.selected:hover { background: var(--bg-selected); }
-
-.settings-link > span:first-child {
-  font-size: var(--fs-4);
-  margin-right: var(--space-2);
-}
-
 .arrow { float: right; font-size: 18px; }
 
 /* ---- Topbar ------------------------------------------------------------- */
 .topbar {
   height: var(--topbar-height);
   flex: none;
-  border-bottom: 1px solid var(--border);
-  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+/* The window has no native title bar: the header is the drag region, and the
+   strip the platform draws the window controls in is kept clear. The
+   fallback keeps the header usable when the overlay is unavailable. */
+.topbar {
+  -webkit-app-region: drag;
+  padding-right: calc(var(--space-4) + (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
+
+.topbar button,
+.topbar input,
+.topbar a,
+.session-menu {
+  -webkit-app-region: no-drag;
 }
 
 /* P1-5: a long session title yields instead of pushing the header actions out
@@ -226,21 +381,65 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
    (the longest unbreakable word) wins and space-between overflows. */
 .topbar > div:first-child { min-width: 0; }
 
-.top-label {
-  font-size: var(--fs-1);
-  color: var(--text-3);
-  margin-bottom: var(--space-1);
+.topbar-title { position: relative; min-width: 0; }
+
+.title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-heading);
+  font-size: var(--fs-3);
+  font-weight: 600;
+  transition: background var(--transition-fast);
 }
 
-.topbar h1 {
-  font-size: var(--fs-4);
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-heading);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.title-button:hover { background: var(--bg-hover); }
+.topbar-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-caret { display: inline-flex; flex: none; color: var(--text-3); }
+
+/* Session switcher opened from the title. */
+.session-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(340px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
 }
+
+.session-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-2);
+  text-align: left;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.session-menu-item:hover { background: var(--bg-hover); color: var(--text-1); }
+.session-menu-item.selected { background: var(--bg-selected); color: var(--accent-text); }
+.session-menu-empty { margin: 0; padding: var(--space-3); font-size: var(--fs-1); color: var(--text-3); }
 
 .header-actions { display: flex; align-items: center; gap: var(--space-3); }
 .privacy {
@@ -249,6 +448,16 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   font-size: var(--fs-1);
   white-space: nowrap;
 }
+
+/* Section headers inside the conversation column. */
+.panel-head {
+  font-size: var(--fs-1);
+  font-weight: 600;
+  color: var(--text-3);
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+.panel-head span { color: var(--text-placeholder); margin-left: var(--space-1); }
 
 /* ---- Banners ------------------------------------------------------------ */
 .integration-banner {
@@ -357,39 +566,21 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .message-column {
   width: min(var(--content-width), 100%);
   margin: 0 auto;
-  padding: var(--space-6);
+  padding: var(--space-6) var(--space-6) var(--space-8);
 }
 
+/* Assistant turns are plain blocks: no avatar, no bubble, full column width.
+   The user's own turn stays a right-aligned bubble. */
 .message {
-  display: flex;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--message-gap);
 }
 
-.avatar {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-md);
-  display: grid;
-  place-items: center;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-weight: 700;
-  font-size: var(--fs-2);
-}
-
-.message.user .avatar {
-  background: var(--bg-inset);
-  color: var(--text-2);
-}
-
-.message-body { min-width: 0; flex: 1; }
+.message-body { min-width: 0; }
 
 .message-label {
   font-weight: 600;
   font-size: var(--fs-1);
-  margin: 2px 0 var(--space-2);
+  margin: 0 0 var(--space-1);
   color: var(--text-3);
 }
 
@@ -412,20 +603,44 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 
 /* User messages: right-aligned neutral bubble. Role classes already exist in
    main.tsx, so this is pure CSS - no JSX changes needed. */
-.message.user { flex-direction: row-reverse; }
+.message.user { display: flex; justify-content: flex-end; }
 .message.user .message-body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  max-width: var(--user-bubble-max);
 }
 .message.user .message-content {
-  max-width: 88%;
   background: var(--bg-bubble);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--message-radius) var(--message-radius) var(--radius-sm) var(--message-radius);
   padding: var(--space-3) var(--space-4);
   color: var(--text-1);
 }
+
+/* Quiet action row under a settled reply: copy + time. */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.message-action {
+  width: var(--action-row-height);
+  height: var(--action-row-height);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.message-action:hover { background: var(--bg-hover); color: var(--text-1); }
+.message-time { font-size: var(--fs-1); color: var(--text-placeholder); }
 
 .working {
   font-size: var(--fs-1);
@@ -447,7 +662,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   align-self: center;
   padding: 0 var(--space-6) var(--space-4);
 }
-
 /* Floats above the composer without taking layout space, so a long approval
    card or the message list is never pushed out of view. */
 .jump-latest {
@@ -499,44 +713,34 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 .composer-readiness button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* One rounded card: light context strip on top, textarea, quiet toolbar.
-   No overflow:hidden here - the model menu has to open outside the card. */
+/* One rounded card: the input grows with the draft, a quiet toolbar carries
+   the workspace context, the permission note, the model picker and the send
+   button. No overflow:hidden here - the model menu has to open outside. */
 .composer {
   border: 1px solid var(--border);
   border-radius: var(--composer-radius);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
   background: var(--bg-surface);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .composer:focus-within {
-  border-color: var(--accent);
+  border-color: var(--accent-border);
   box-shadow: var(--shadow-md);
-}
-
-.composer-context {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-height: var(--composer-context-height);
-  padding: 0 var(--space-4);
-  background: var(--composer-context-bg);
-  border-bottom: 1px solid var(--border-subtle);
-  border-radius: calc(var(--composer-radius) - 1px) calc(var(--composer-radius) - 1px) 0 0;
-  font-size: var(--fs-2);
-  color: var(--text-2);
 }
 
 .context-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   min-width: 0;
+  max-width: 220px;
   padding: 0;
   border: 0;
   background: none;
-  color: inherit;
+  color: var(--text-3);
   font: inherit;
+  font-size: var(--fs-1);
   white-space: nowrap;
 }
 
@@ -558,17 +762,17 @@ button.context-chip:disabled { cursor: not-allowed; }
   border: 0;
   outline: 0;
   font-size: var(--fs-3);
-  line-height: 1.6;
+  line-height: 1.7;
   color: var(--text-1);
   background: transparent;
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
   /* P1-5: the draft box grows with the draft instead of scrolling inside a
      fixed 64px hole. `field-sizing` is native layout (Chromium 123+, and this
      app ships Electron 35 / Chromium 134), so growing costs no JS and no
      forced synchronous reflow per keystroke. The cap keeps a long draft from
      eating the conversation; past it the textarea scrolls as before. */
   field-sizing: content;
-  min-height: 64px;
+  min-height: 72px;
   max-height: min(240px, 34vh);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -594,7 +798,7 @@ button.context-chip:disabled { cursor: not-allowed; }
   min-width: 0;
 }
 
-.composer-actions { flex: none; margin-left: auto; }
+.composer-actions { flex: none; margin-left: auto; gap: var(--space-2); }
 
 .composer-add {
   width: var(--composer-send-size);
@@ -604,7 +808,7 @@ button.context-chip:disabled { cursor: not-allowed; }
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 50%;
   background: none;
   color: var(--text-2);
   transition: background var(--transition-fast), color var(--transition-fast);
@@ -623,6 +827,14 @@ button.context-chip:disabled { cursor: not-allowed; }
 }
 
 .permission-chip > svg { flex: none; }
+
+/* The disclaimer sits under the card, centred, like the reference app. */
+.composer-disclaimer {
+  margin: var(--space-3) 0 0;
+  text-align: center;
+  font-size: var(--fs-1);
+  color: var(--text-placeholder);
+}
 
 .composer-model { position: relative; display: inline-flex; align-items: center; min-width: 0; }
 
@@ -859,8 +1071,7 @@ button.context-chip:disabled { cursor: not-allowed; }
   white-space: pre;
 }
 
-.approval-actions,
-.modal-actions {
+.approval-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -869,108 +1080,8 @@ button.context-chip:disabled { cursor: not-allowed; }
 
 .approval-actions .primary { min-width: 116px; }
 
-/* ---- Modal -------------------------------------------------------------- */
-/* The backdrop is fixed but z-index:auto paints at level 0. Without an explicit
-   layer it falls BELOW .composer-wrap (z-index 5), so the input card covers the
-   dialog. Keep the dialog above every in-app surface: backdrop 1000, and never
-   give ordinary chrome a root-level z-index that reaches it. */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: var(--overlay);
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
-}
-
-.modal {
-  width: min(470px, 100%);
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  /* Only .modal-body scrolls. Clipping here keeps all four corners rounded and
-     keeps the scrollbar away from the frame, so the close button stays in the
-     top-right instead of being pushed left by the scrollbar width. */
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  padding: var(--space-6);
-}
-
-.modal-title { display: flex; justify-content: space-between; flex: none; }
-
-.modal-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-}
-.modal-title h2 { font-size: var(--fs-5); margin: var(--space-2) 0; font-weight: 600; }
-.modal-title p:not(.eyebrow) { font-size: var(--fs-1); color: var(--text-3); }
-
-.close {
-  align-self: flex-start;
-  flex: none;
-  background: var(--bg-inset);
-  border: 0;
-  border-radius: var(--radius-md);
-  font-size: var(--fs-5);
-  color: var(--text-2);
-  width: 30px;
-  height: 30px;
-  line-height: 1;
-  transition: background var(--transition-fast);
-}
-
-.close:hover { background: var(--bg-hover); }
-.modal form { margin-top: var(--space-6); }
-
-.modal label {
-  display: block;
-  font-size: var(--fs-2);
-  font-weight: 600;
-  color: var(--text-2);
-  margin: var(--space-3) 0;
-}
-
-.modal input {
-  display: block;
-  width: 100%;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-md);
-  padding: 10px;
-  margin-top: var(--space-2);
-  outline: 0;
-  color: var(--input-fg);
-  background: var(--input-bg);
-  font-size: var(--fs-3);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.modal input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-
-.settings-warning {
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  font-size: var(--fs-1);
-  line-height: 1.6;
-  padding: 10px;
-  border-radius: var(--radius-md);
-  margin-top: var(--space-4);
-}
-
 .help { font-size: var(--fs-1); line-height: 1.6; color: var(--text-3); }
 .success { font-size: var(--fs-1); color: var(--success-text); }
-.modal-actions { margin-top: var(--space-6); }
 
 /* ---- States ------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
@@ -983,17 +1094,20 @@ button.context-chip:disabled { cursor: not-allowed; }
 }
 
 @media (max-width: 900px) {
-  .sidebar { width: 200px; }
-  .topbar { padding: 0 var(--space-4); }
+  .sidebar { width: 210px; }
+  /* The window controls stay reserved at every width: the platform draws them
+     over the header, so the padding cannot fall back to the plain value. */
+  .topbar { padding: 0 calc(var(--space-4) + (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); }
   .privacy { display: none; }
   .composer-wrap { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .message-column { padding-left: var(--space-4); padding-right: var(--space-4); }
 }
-
 
 /* Narrow windows (incl. 200% zoom): core actions stay reachable. */
 @media (max-width: 700px) {
-  .sidebar { width: 200px; }
-  .message { padding-left: var(--space-4); padding-right: var(--space-4); }
+  .sidebar { width: 184px; }
+  .message-column { padding-left: var(--space-3); padding-right: var(--space-3); }
   .composer-wrap { padding-left: var(--space-3); padding-right: var(--space-3); }
   .model-trigger-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scope-pill, .user-name { display: none; }
 }

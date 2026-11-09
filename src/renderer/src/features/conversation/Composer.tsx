@@ -87,6 +87,7 @@ export function Composer(props: ComposerProps): React.JSX.Element {
     await props.onChangeSessionModel(profileId)
     modelTriggerRef.current?.focus()
   }
+  const binding = isPending(props.pending, actionKey.sessionBind(session?.id ?? ''))
   return <div className="composer-wrap">
     {!props.follow.following && <button type="button" className="jump-latest" onClick={props.onGoToLatest}>{props.follow.hasNew ? '↓ 有新内容 · 回到最新' : '↓ 回到最新'}</button>}
     {props.shownSession && <ErrorNote issue={props.shownSession} className="composer-alert" onDismiss={props.onDismissSessionError} />}
@@ -94,24 +95,21 @@ export function Composer(props: ComposerProps): React.JSX.Element {
     {session && props.sessionDraft.failed.map((original, index) => <div className="activity-result tone-failure" key={index}>发送失败的草稿（不会覆盖当前输入）：<pre className="activity-full">{original}</pre><button type="button" className="activity-expand" onClick={() => props.onRecoverDraft(index)}>加入当前草稿</button></div>)}
     {session && props.running && props.draft.trim() && <p className="help" role="status">当前任务正在运行，这条草稿尚未发送；任务结束后由你决定是否发送。</p>}
     <form className="composer" onSubmit={(event) => props.onSend(event)}>
-      <div className="composer-context">
-        {session?.workspace
-          ? <span className="context-chip" title={session.workspace}><Icon name="folder" /><span className="truncate">{props.workspaceName}</span></span>
-          : <button type="button" className="context-chip context-chip-action" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-busy={isPending(props.pending, actionKey.sessionBind(session?.id ?? ''))} title="绑定后文件内容可能发送至当前模型服务；修改需逐次审批"><Icon name="folder" /><span>{isPending(props.pending, actionKey.sessionBind(session?.id ?? '')) ? '绑定中…' : '未绑定工作区'}</span></button>}
-        {props.branchInfo && <span className="context-chip" title={props.branchInfo.detached ? `分离 HEAD · ${props.branchInfo.name}` : `当前分支：${props.branchInfo.name}`}><Icon name="branch" /><span className="truncate">{props.branchInfo.name}</span></span>}
-        <span className="context-chip" title="当前会话"><Icon name="message" /><span className="truncate">{session?.title || '开始新会话'}</span></span>
-      </div>
-      <textarea value={props.draft} onChange={(event) => props.onDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event.nativeEvent)) { event.preventDefault(); props.onSend(event) } }} disabled={!session || !props.canSendMessage} placeholder={session ? '描述你的任务…' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
+      <textarea value={props.draft} onChange={(event) => props.onDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event.nativeEvent)) { event.preventDefault(); props.onSend(event) } }} disabled={!session || !props.canSendMessage} placeholder={session ? '问任何问题' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
       <div className="composer-footer">
         <div className="composer-tools">
           <button type="button" className="composer-add" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-label="添加工作区" title={session?.workspace ? `已绑定：${session.workspace}` : '添加工作区（一次性绑定）'}><Icon name="plus" size={16} /></button>
-          <span className="permission-chip" title="文件修改始终需要你逐次批准；未绑定工作区时没有任何文件工具"><Icon name="shield" />修改需审批</span>
+          {session?.workspace
+            ? <span className="context-chip" title={session.workspace}><Icon name="folder" size={14} /><span className="truncate">{props.workspaceName}</span></span>
+            : <button type="button" className="context-chip context-chip-action" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-busy={binding} title="绑定后文件内容可能发送至当前模型服务；修改需逐次审批"><Icon name="folder" size={14} /><span>{binding ? '绑定中…' : '未绑定工作区'}</span></button>}
+          {props.branchInfo && <span className="context-chip" title={props.branchInfo.detached ? `分离 HEAD · ${props.branchInfo.name}` : `当前分支：${props.branchInfo.name}`}><Icon name="branch" size={14} /><span className="truncate">{props.branchInfo.name}</span></span>}
+          <span className="permission-chip" title="文件修改始终需要你逐次批准；未绑定工作区时没有任何文件工具"><Icon name="shield" size={14} />修改需审批</span>
         </div>
         <div className="composer-actions">
           <div className="composer-model">
             <button type="button" ref={modelTriggerRef} className="model-trigger" aria-label="本会话使用的模型" aria-haspopup="listbox" aria-expanded={modelMenuOpen} onClick={() => { if (!props.modelProfiles.length) { props.onOpenSettings(); return } setModelMenuOpen((open) => !open) }} disabled={!session || isPending(props.pending, actionKey.sessionModel(session?.id ?? '')) || (props.modelProfiles.length > 0 && !props.canSetSessionModel)} title={props.activeProfile ? `${props.activeProfile.name} · ${props.activeProfile.model}` : '本会话使用的模型'}>
               <span className="model-trigger-label">{props.activeProfile ? `${props.activeProfile.name} · ${props.activeProfile.model}` : props.modelProfiles.length ? '选择模型…' : '尚未配置模型'}</span>
-              <Icon name="chevron" />
+              <Icon name="chevron" size={13} />
             </button>
             {modelMenuOpen && <div className="model-menu" role="listbox" aria-label="本会话使用的模型" ref={modelMenuRef} onKeyDown={onModelMenuKeyDown}>
               {props.modelProfiles.length ? props.modelProfiles.map((item) => <button type="button" role="option" aria-selected={item.id === props.activeProfileId} className={`model-option ${item.id === props.activeProfileId ? 'selected' : ''}`} key={item.id} onClick={() => void chooseModel(item.id)}><span className="model-option-main"><strong>{item.name}</strong><small>{item.model} · {hostOf(item.baseURL)}</small></span>{item.id === props.activeProfileId ? <span className="model-option-check"><Icon name="check" /></span> : !item.hasApiKey ? <span className="model-option-warn">缺少密钥</span> : null}</button>) : <p className="model-menu-empty">尚未配置模型，请在「模型设置」中添加。</p>}
@@ -123,5 +121,6 @@ export function Composer(props: ComposerProps): React.JSX.Element {
         </div>
       </div>
     </form>
+    <p className="composer-disclaimer">内容由 AI 生成，请仔细核实；文件修改需逐次批准。</p>
   </div>
 }

@@ -100,7 +100,7 @@ export interface VerificationPanelProps {
 export function VerificationPanel(props: VerificationPanelProps): React.JSX.Element | null {
   if (!props.verifications.length) return null
   return <section className="verification-panel" aria-label="验证记录">
-    <div className="sidebar-heading">验证 <span>{props.verifications.length}</span></div>
+    <div className="panel-head">验证 <span>{props.verifications.length}</span></div>
     {props.verifications.map(verification => <VerificationCard key={verification.id}
       sessionId={props.sessionId} runId={props.runId} verification={verification} readLog={props.readLog} />)}
   </section>

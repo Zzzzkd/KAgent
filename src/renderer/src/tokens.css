@@ -66,6 +66,9 @@
   --bg-hover: var(--p-gray-100);
   --bg-selected: var(--p-blue-50);
   --bg-bubble: var(--p-gray-100);
+  /* Raised surfaces (cards that float above the page) */
+  --bg-raised: var(--p-white);
+  --bg-rail-hover: var(--p-gray-200);
 
   --text-1: var(--p-gray-900);
   --text-heading: var(--p-gray-800);
@@ -119,11 +122,9 @@
   --input-border: var(--border-strong);
   --input-fg: var(--text-1);
 
-  /* Composer card (context strip + quiet model picker + round send button) */
-  --composer-radius: 20px;
-  --composer-context-height: 40px;
-  --composer-context-bg: var(--bg-subtle);
-  --composer-send-size: 30px;
+  /* Composer card (quiet model picker + round send button) */
+  --composer-radius: 18px;
+  --composer-send-size: 32px;
   --composer-send-bg: var(--text-heading);
   --composer-send-bg-hover: var(--p-gray-900);
   --composer-send-fg: var(--text-inverse);
@@ -133,10 +134,29 @@
   --code-border: var(--border);
   --code-fg: var(--text-heading);
 
-  --topbar-height: 56px;
-  --sidebar-width: 244px;
-  --content-width: 760px;
-  --composer-width: 820px;
+  /* --- Navigation rail + project tree ------------------------------------ */
+  --rail-height: 44px;
+  --rail-icon-size: 28px;
+  --rail-icon-radius: 8px;
+  --nav-item-height: 32px;
+  --nav-icon-size: 16px;
+  --tree-head-height: 26px;
+  --tree-row-height: 30px;
+  --tree-indent: 14px;
+  --tree-branch-width: 1px;
+  --tree-branch-color: var(--border);
+
+  /* --- Message column ----------------------------------------------------- */
+  --message-gap: var(--space-6);
+  --message-radius: 14px;
+  --user-bubble-max: 78%;
+  --action-row-height: 26px;
+
+  --topbar-height: 52px;
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 60px;
+  --content-width: 820px;
+  --composer-width: 880px;
 
   /* --- Scales: type / space / radius / elevation / motion ----------------- */
   /* Local system fonts only: the renderer CSP is default-src 'self', so
@@ -191,6 +211,8 @@
     --bg-hover: var(--p-gray-800);
     --bg-selected: var(--p-blue-dim);
     --bg-bubble: var(--p-gray-800);
+    --bg-raised: var(--p-gray-850);
+    --bg-rail-hover: var(--p-gray-800);
 
     --text-1: var(--p-gray-100);
     --text-heading: var(--p-gray-200);

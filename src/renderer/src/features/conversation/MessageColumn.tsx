@@ -5,6 +5,8 @@ import { ToolActivityList } from '../../tool-activity'
 import { RunOutcomeCard } from '../../run-view'
 import { Markdown } from '../../markdown-view'
 import { ErrorNote } from '../../error-note'
+import { Icon } from '../../components/icons'
+import { copyText } from '../../clipboard'
 import { type Issue } from '../../action-state'
 import { auditStatus } from '../../audit-status'
 import { auditTone, toneClass } from '../../status-tone'
@@ -23,6 +25,18 @@ export function messageLabel(message: LiveView): string {
   if (message.role === 'assistant') return message.state === 'streaming' ? 'KAgent · 正在回复'
     : message.state === 'unpersisted' ? 'KAgent · 本次输出未保存到历史' : 'KAgent'
   return message.role === 'tool' ? '工具记录' : '系统'
+}
+
+/** A settled turn needs no visible speaker line; only live states are announced. */
+function needsVisibleLabel(message: LiveView): boolean {
+  return message.state !== 'saved'
+}
+
+function clockTime(value: string): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 export interface MessageColumnProps {
@@ -54,6 +68,7 @@ export interface MessageColumnProps {
   canRetryAuditSync: boolean
   running: boolean
   onCopyLink: (ok: boolean) => void
+  onCopyMessage: (ok: boolean) => void
   onRetryMessages: () => void
   onRetryRunHistory: () => void
   onRetryAuditSync: () => void
@@ -89,15 +104,16 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <ExecutionResultList items={props.executionItems} />
       <RunTimelineView timelines={props.timelines} />
       <VerificationPanel sessionId={session.id} runId={props.run?.id} verifications={props.run?.verifications ?? []} readLog={props.readLog} />
-      <ReviewPanel sessionId={session.id} hasWorkspace={Boolean(session.workspace)} changes={props.changes}
-        workspace={props.workspace} onExpandChange={props.onExpandChange} onRevert={props.onRevertChange}
-        onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} managed={props.managed} />
       {props.visible.length
         ? <>{props.visible.map((message) => <article className={`message ${message.role} live-${message.state}`} key={message.id}>
-          <div className="avatar">{message.role === 'user' ? '你' : message.role === 'assistant' ? 'K' : 'i'}</div>
           <div className="message-body">
-            <div className="message-label">{messageLabel(message)}</div>
+            <div className={needsVisibleLabel(message) ? 'message-label' : 'message-label sr-only'}>{messageLabel(message)}</div>
             <div className="message-content">{message.role === 'assistant' ? <Markdown text={message.content} onCopyLink={props.onCopyLink} /> : message.content}</div>
+            {message.role === 'assistant' && message.state === 'saved' && <div className="message-actions">
+              <button type="button" className="message-action" aria-label="复制这条回复" title="复制这条回复"
+                onClick={() => { void copyText(message.content).then(props.onCopyMessage) }}><Icon name="copy" size={14} /></button>
+              {clockTime(message.createdAt) && <time className="message-time" dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>}
+            </div>}
           </div>
         </article>)}
           <details className="tech message-tech"><summary>技术详情 · 模型文本</summary><p className="help">助手文本由模型生成，未经执行验证；工具调用与审批结果来自执行事件。本页的工具记录与执行结果只保留本次打开期间，重启后以审计记录为准。</p></details></>
@@ -107,6 +123,11 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
             ? <div className="alert" role="alert"><div className="alert-body"><p>消息加载失败。请点击「重试」；若持续失败，请重新打开该会话。</p></div><button type="button" className="alert-action" onClick={props.onRetryMessages} aria-label="重试加载消息">重试</button></div>
             : <div className="empty-conversation"><div className="welcome-icon small">✳</div><h2>准备好开始了吗？</h2><p>描述你的目标，KAgent 将在此显示会话内容。</p></div>}
       <>{props.contextAdjusted && <p className="help context-notice" role="status">已整理本次任务较早的读取内容；完整工具结果仍可在本地展开。</p>}<ToolActivityList items={props.toolItems} /></>
+      {/* The review ledger follows the conversation, like the file cards of the
+          reference app: the answer first, then the evidence to check. */}
+      <ReviewPanel sessionId={session.id} hasWorkspace={Boolean(session.workspace)} changes={props.changes}
+        workspace={props.workspace} onExpandChange={props.onExpandChange} onRevert={props.onRevertChange}
+        onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} managed={props.managed} />
       <section aria-label="历史审计摘要">
         {props.auditSyncError && <div className="audit-sync"><ErrorNote issue={props.auditSyncError} />{props.canRetryAuditSync && <button type="button" className="empty-retry" onClick={props.onRetryAuditSync}>重试同步</button>}</div>}
         {props.auditError && <ErrorNote issue={props.auditError} />}

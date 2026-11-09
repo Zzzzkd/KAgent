@@ -1,17 +1,18 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { Session, VerificationApprovalDecision, VerificationApprovalView, RunHistoryItem } from '../../../shared/api'
 import { ApprovalDiff, ApprovalIdentity, type ApprovalContent } from '../approval-diff'
 import { RunStatusBar, VerificationApprovalCard, type RunView } from '../run-view'
 import { ErrorNote } from '../error-note'
+import { Icon } from '../components/icons'
 import { cycleRegion } from '../a11y/regions'
 import { type Issue } from '../action-state'
-import { SessionSidebar, type ProjectSummary } from '../features/projects/SessionSidebar'
+import { AppSidebar, type ProjectSummary } from '../features/navigation/AppSidebar'
+import { SessionMenu } from '../features/navigation/SessionMenu'
 import { MessageColumn } from '../features/conversation/MessageColumn'
 import { Composer } from '../features/conversation/Composer'
-import { ModelSettings } from '../features/settings/ModelSettings'
 import { type Pending } from '../action-state'
 import type { Phase } from '../load-phase'
-import type { AuditSummary, ModelConfig, ModelProfile } from '../../../shared/api'
+import type { AuditSummary, ModelProfile } from '../../../shared/api'
 import type { FollowState } from '../scroll-follow'
 import type { SessionDraft } from '../drafts'
 import type { Readiness } from '../model-readiness'
@@ -24,8 +25,9 @@ import type { ChangeDiffPage, RecoverySummary, RevertOutcome, SessionChangeSumma
 export type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 
 export interface AppShellProps {
-  announcement: { text: string; seq: number }
   connected: boolean
+  /** True while the settings page covers the workspace: the shell goes inert. */
+  settingsOpen: boolean
   // Sidebar
   sessions: Session[]
   projects: ProjectSummary[]
@@ -78,6 +80,7 @@ export interface AppShellProps {
   canRetryAuditSync: boolean
   running: boolean
   onCopyLink: (ok: boolean) => void
+  onCopyMessage: (ok: boolean) => void
   onRetryMessages: () => void
   onRetryRunHistory: () => void
   onRetryAuditSync: () => void
@@ -115,49 +118,26 @@ export interface AppShellProps {
   onGoToLatest: () => void
   onDismissSessionError: () => void
   onChangeSessionModel: (profileId: string) => Promise<void>
-  // Settings modal
-  settingsOpen: boolean
-  settingsDialogRef: React.Ref<HTMLElement>
-  editingProfile: ModelProfile | undefined
-  modelConfig: ModelConfig | null
-  editingId: string | null
-  profileForm: { name: string; baseURL: string; model: string }
-  profileKey: string
-  clearProfileKey: boolean
-  formErrors: Record<string, string>
-  keyPlaceholder: string
-  notice: string
-  shownSettings: Issue | null
-  modelsPhase: Phase
-  modelsError: string
-  savingProfile: boolean
-  loadingSettings: boolean
-  profileLocked: boolean
-  canListModels: boolean
-  canSaveModel: boolean
-  canTestModel: boolean
-  canSetDefaultModel: boolean
-  canDeleteModel: boolean
-  onEditProfile: (profile: ModelProfile) => void
-  onNewProfile: () => void
-  onFormChange: (form: { name: string; baseURL: string; model: string }) => void
-  onKeyChange: (key: string) => void
-  onClearKeyToggle: (checked: boolean) => void
-  onSaveProfile: (event: React.FormEvent) => void
-  onTestProfile: () => void
-  onSetDefaultProfile: () => void
-  onDeleteProfile: () => void
-  onDismissSettingsError: () => void
-  onRetryLoadSettings: () => void
-  onCloseSettings: () => void
 }
 
 /** Layout and region routing only: every region renders facts passed down by App. */
 export function AppShell(props: AppShellProps): React.JSX.Element {
   const { session } = props
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const title = session?.title || '开始使用 KAgent'
+  // The settings page covers the workspace. The shell stays mounted so the
+  // entry that opened it survives, but it goes inert: neither the keyboard nor
+  // the mouse may reach what is behind the page.
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!shell) return
+    if (props.settingsOpen) shell.setAttribute('inert', '')
+    else shell.removeAttribute('inert')
+  }, [props.settingsOpen])
   return <>
-    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={props.announcement.seq}>{props.announcement.text}</span></div>
-    <div className="app-shell" onKeyDown={event => {
+    <div className="app-shell" ref={shellRef} aria-hidden={props.settingsOpen ? 'true' : undefined} onKeyDown={event => {
       if (event.key !== 'F6') return
       event.preventDefault()
       const regions = [
@@ -165,20 +145,29 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         props.conversationRef.current,
         document.querySelector<HTMLElement>('textarea[aria-label="消息内容"]'),
         document.querySelector<HTMLElement>('.approval-body'),
-      ].filter((region): region is HTMLElement => Boolean(region))
+      ].filter((region): region is HTMLElement => Boolean(region) && !region!.closest('[hidden]'))
       const target = cycleRegion(regions, document.activeElement, event.shiftKey)
       target?.focus()
     }}>
-      <SessionSidebar sessions={props.sessions} projects={props.projects} query={props.query}
-        selectedId={props.selectedId} sessionsPhase={props.sessionsPhase}
-        pending={props.pending} canCreate={props.canCreateSession} canDelete={props.canDeleteSession}
+      <AppSidebar sessions={props.sessions} projects={props.projects} query={props.query}
+        selectedId={props.selectedId} sessionsPhase={props.sessionsPhase} pending={props.pending}
+        connected={props.connected} canCreate={props.canCreateSession} canDelete={props.canDeleteSession}
+        collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed(current => !current)}
         onSelect={props.onSelectSession} onNew={props.onNewSession} onDelete={props.onDeleteSession}
         onRetrySessions={props.onRetrySessions} onOpenSettings={props.onOpenSettings}
         onQueryChange={props.onQueryChange} onPin={props.onPinSession} onArchive={props.onArchiveSession} />
       <main className="main-panel">
-        <header className="topbar">
-          <div><div className="top-label">当前会话</div><h1 title={session?.title || '开始使用 KAgent'}>{session?.title || '开始使用 KAgent'}</h1></div>
-          <div className="header-actions"><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div>
+        <header className="topbar" data-window-drag>
+          <div className="topbar-title" data-window-no-drag>
+            <button type="button" className="title-button" aria-haspopup="listbox" aria-expanded={menuOpen}
+              title={title} onClick={() => setMenuOpen(current => !current)}>
+              <span className="topbar-title-text">{title}</span>
+              <span className="title-caret"><Icon name="chevron" size={13} /></span>
+            </button>
+            {menuOpen && <SessionMenu sessions={props.sessions.filter(item => !item.archivedAt)}
+              selectedId={props.selectedId} onSelect={props.onSelectSession} onClose={() => setMenuOpen(false)} />}
+          </div>
+          <div className="header-actions" data-window-no-drag><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div>
         </header>
         <RunStatusBar view={props.runView} />
         {!props.connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}
@@ -194,7 +183,8 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
             visible={props.visible} messagePhase={props.messagePhase} contextAdjusted={props.contextAdjusted}
             toolItems={props.toolItems} audit={props.audit} auditPhase={props.auditPhase} auditError={props.auditError}
             auditSyncError={props.auditSyncError} canRetryAuditSync={props.canRetryAuditSync} running={props.running}
-            onCopyLink={props.onCopyLink} onRetryMessages={props.onRetryMessages} onRetryRunHistory={props.onRetryRunHistory}
+            onCopyLink={props.onCopyLink} onCopyMessage={props.onCopyMessage}
+            onRetryMessages={props.onRetryMessages} onRetryRunHistory={props.onRetryRunHistory}
             onRetryAuditSync={props.onRetryAuditSync} />
         </div>
         {props.approval && props.approval.sessionId === props.selectedId && <section className="approval" aria-label="文件修改审批">
@@ -220,19 +210,6 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
           onGoToLatest={props.onGoToLatest} onDismissSessionError={props.onDismissSessionError}
           onOpenSettings={props.onOpenSettings} onChangeSessionModel={props.onChangeSessionModel} />
       </main>
-      {props.settingsOpen && <ModelSettings dialogRef={props.settingsDialogRef} editingProfile={props.editingProfile}
-        modelConfig={props.modelConfig} modelProfiles={props.modelProfiles} editingId={props.editingId}
-        profileForm={props.profileForm} profileKey={props.profileKey} clearProfileKey={props.clearProfileKey}
-        formErrors={props.formErrors} keyPlaceholder={props.keyPlaceholder} notice={props.notice}
-        shownSettings={props.shownSettings} modelsPhase={props.modelsPhase} modelsError={props.modelsError}
-        savingProfile={props.savingProfile} loadingSettings={props.loadingSettings} profileLocked={props.profileLocked}
-        pending={props.pending} canListModels={props.canListModels} canSaveModel={props.canSaveModel}
-        canTestModel={props.canTestModel} canSetDefaultModel={props.canSetDefaultModel} canDeleteModel={props.canDeleteModel}
-        onEditProfile={props.onEditProfile} onNewProfile={props.onNewProfile} onFormChange={props.onFormChange}
-        onKeyChange={props.onKeyChange} onClearKeyToggle={props.onClearKeyToggle} onSave={props.onSaveProfile}
-        onTest={props.onTestProfile} onSetDefault={props.onSetDefaultProfile} onDelete={props.onDeleteProfile}
-        onDismissSettingsError={props.onDismissSettingsError} onRetryLoad={props.onRetryLoadSettings}
-        onClose={props.onCloseSettings} />}
     </div>
   </>
 }

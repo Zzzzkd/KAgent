@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, safeStorage } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SqliteStore } from './storage/sqlite';
@@ -7,6 +7,8 @@ import { DesktopBackend } from './app/backend';
 import { ApplicationService } from './app/service';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets } from './app/model-config';
 import { publishEvent, registerIpc } from './ipc/register';
+import { installWindowChrome, overlayColors } from './app/window-shell';
+import { windowChromeOptions } from './app/window-chrome';
 import { createProductVerificationSetup } from './execution/product-verification';
 
 export interface ApplicationOptions {
@@ -35,11 +37,16 @@ function createWindow(): void {
       // dialog 90vh). The <=900px CSS breakpoint and `verify-p1-layout.cjs` both
       // assume this floor — lowering it needs a new layout pass, not just a number.
       width: 1100, height: 760, minWidth: 800, minHeight: 600, show: false,
+      // No native title bar: the renderer draws the header, the platform keeps
+      // the window controls in the top right corner.
+      ...windowChromeOptions(overlayColors()),
       webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
     const currentWindow = window;
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
+    // The chrome is chrome: a failure here must never keep the window closed.
+    try { installWindowChrome(window); } catch { /* the app starts with the default window */ }
     const dev = process.env.ELECTRON_RENDERER_URL;
     const url = dev ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
     const userData = app.getPath('userData');

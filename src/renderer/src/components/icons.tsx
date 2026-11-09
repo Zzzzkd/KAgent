@@ -1,7 +1,11 @@
 import React from 'react'
 
 /* Inline SVG icons: no icon package, no font request (renderer CSP is 'self'). */
-export type IconName = 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
+export type IconName =
+  | 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
+  | 'search' | 'settings' | 'panel' | 'lock' | 'chevron-right' | 'copy' | 'clock' | 'globe'
+  | 'remote' | 'bell' | 'user' | 'file' | 'trash' | 'pin' | 'archive' | 'mic' | 'share'
+  | 'arrow-left' | 'cube' | 'refresh' | 'more' | 'edit' | 'eye' | 'eye-off'
 const iconShapes: Record<IconName, React.ReactNode> = {
   folder: <path d="M2 4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2v6.1a1.5 1.5 0 0 1-1.5 1.5H3.5A1.5 1.5 0 0 1 2 12.3z" />,
   branch: <><circle cx="4.5" cy="3.6" r="1.7" /><circle cx="4.5" cy="12.4" r="1.7" /><circle cx="11.5" cy="3.6" r="1.7" /><path d="M4.5 5.3v5.4M11.5 5.3v1.2a3.2 3.2 0 0 1-3.2 3.2H6.2" /></>,
@@ -9,9 +13,33 @@ const iconShapes: Record<IconName, React.ReactNode> = {
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
   shield: <><path d="M8 1.9 13.1 3.7v4c0 3.1-2 5.4-5.1 6.4-3.1-1-5.1-3.3-5.1-6.4v-4z" /><path d="m6 8 1.5 1.5L10.2 6.8" /></>,
   chevron: <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />,
+  'chevron-right': <path d="m6.2 3.8 4.2 4.2-4.2 4.2" />,
   check: <path d="m3.2 8.4 3.2 3.2 6.4-6.4" />,
   'arrow-up': <path d="M8 12.6V3.6M4.4 7.2 8 3.6l3.6 3.6" />,
   stop: <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.2" />,
+  search: <><circle cx="7.1" cy="7.1" r="4.1" /><path d="m10.2 10.2 3.1 3.1" /></>,
+  settings: <><circle cx="8" cy="8" r="2.1" /><path d="M8 1.9v1.6M8 12.5v1.6M1.9 8h1.6M12.5 8h1.6M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" /></>,
+  panel: <><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" /><path d="M6.4 3.2v9.6" /></>,
+  lock: <><rect x="3.4" y="7" width="9.2" height="6.4" rx="1.4" /><path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0V7" /></>,
+  copy: <><rect x="5.4" y="5.4" width="8" height="8" rx="1.4" /><path d="M10.6 5.4V4a1.4 1.4 0 0 0-1.4-1.4H4a1.4 1.4 0 0 0-1.4 1.4v5.2A1.4 1.4 0 0 0 4 10.6h1.4" /></>,
+  clock: <><circle cx="8" cy="8" r="5.4" /><path d="M8 5.2V8l2 1.4" /></>,
+  globe: <><circle cx="8" cy="8" r="5.4" /><path d="M2.6 8h10.8M8 2.6a8 8 0 0 1 0 10.8 8 8 0 0 1 0-10.8z" /></>,
+  remote: <><circle cx="8" cy="8" r="2.1" /><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 11.4a4.8 4.8 0 0 0 0-6.8M2.4 2.4a8 8 0 0 0 0 11.2M13.6 13.6a8 8 0 0 0 0-11.2" /></>,
+  bell: <><path d="M4.2 11.2h7.6l-.9-1.4V7.1a2.9 2.9 0 0 0-5.8 0v2.7z" /><path d="M6.7 13a1.4 1.4 0 0 0 2.6 0" /></>,
+  user: <><circle cx="8" cy="5.4" r="2.6" /><path d="M3.4 13.2a4.6 4.6 0 0 1 9.2 0" /></>,
+  file: <><path d="M4 2.6h4.6l3.4 3.4v7.4H4z" /><path d="M8.6 2.6V6h3.4" /></>,
+  trash: <><path d="M3.4 4.6h9.2M6.4 4.6V3.2h3.2v1.4M4.6 4.6l.6 8.2h5.6l.6-8.2" /></>,
+  pin: <><path d="M9.4 2.6 13.4 6.6l-2 .6-2.6 2.6.4 2.2-1.1 1.1-3.4-3.4-3.2 3.2 3.2-3.2-3.4-3.4 1.1-1.1 2.2.4L6.8 4.6z" /></>,
+  archive: <><rect x="2.6" y="3.2" width="10.8" height="3" rx="1" /><path d="M4 6.2v6.2h8V6.2M6.6 8.6h2.8" /></>,
+  mic: <><rect x="6" y="2.4" width="4" height="6.6" rx="2" /><path d="M4.4 7.6a3.6 3.6 0 0 0 7.2 0M8 11.2v2.4" /></>,
+  share: <><circle cx="12" cy="3.8" r="1.9" /><circle cx="4" cy="8" r="1.9" /><circle cx="12" cy="12.2" r="1.9" /><path d="m5.7 7.1 4.6-2.4M5.7 8.9l4.6 2.4" /></>,
+  'arrow-left': <path d="M12.8 8H3.2M7.4 3.6 3 8l4.4 4.4" />,
+  cube: <><path d="M8 1.9 14 5v6l-6 3.1L2 11V5z" /><path d="M2 5l6 3.1L14 5M8 8.1v6" /></>,
+  refresh: <><path d="M13.4 7.2a5.5 5.5 0 1 0-.5 3.6" /><path d="M13.6 2.8v4.4H9.2" /></>,
+  more: <><circle cx="3.4" cy="8" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="12.6" cy="8" r="1.1" /></>,
+  edit: <><path d="M11.2 2.8 13.2 4.8 5.6 12.4l-2.8.8.8-2.8z" /><path d="m9.8 4.2 2 2" /></>,
+  eye: <><path d="M1.9 8S4.3 4.2 8 4.2 14.1 8 14.1 8 11.7 11.8 8 11.8 1.9 8 1.9 8z" /><circle cx="8" cy="8" r="1.8" /></>,
+  'eye-off': <><path d="M6.2 4.6A6.3 6.3 0 0 1 8 4.2c3.7 0 6.1 3.8 6.1 3.8a11 11 0 0 1-2 2.4M4.4 5.6A11.3 11.3 0 0 0 1.9 8s2.4 3.8 6.1 3.8c.8 0 1.5-.2 2.2-.4" /><path d="M2.6 2.6l10.8 10.8" /></>,
 }
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }): React.JSX.Element {

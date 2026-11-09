@@ -5,10 +5,13 @@ const state = vi.hoisted(() => ({
   failStore: false, failBackend: false, failRegister: false, failLoad: false, failWindow: false,
   errorBox: vi.fn(), messageBox: vi.fn(), unregister: vi.fn(), quit: vi.fn(), exit: vi.fn(), register: vi.fn(),
   lock: vi.fn(() => true), ready: vi.fn(() => Promise.resolve()), backendClose: vi.fn(() => Promise.resolve()), publish: vi.fn(),
+  setMenu: vi.fn(),
 }));
 vi.mock('electron', () => ({
-  app: { requestSingleInstanceLock: state.lock, whenReady: state.ready, on: (name: string, fn: () => void) => { state.handlers[name] = fn; }, getPath: () => 'test-data', getAppPath: () => 'test-app', isPackaged: false, quit: state.quit, exit: state.exit },
+  app: { requestSingleInstanceLock: state.lock, whenReady: state.ready, on: (name: string, fn: () => void) => { state.handlers[name] = fn; }, getPath: () => 'test-data', getAppPath: () => 'test-app', isPackaged: false, quit: state.quit, exit: state.exit, getVersion: () => '0.0.0-test' },
   safeStorage: {}, dialog: { showErrorBox: state.errorBox, showMessageBox: state.messageBox },
+  Menu: { setApplicationMenu: state.setMenu, buildFromTemplate: (template: unknown) => template },
+  nativeTheme: { shouldUseDarkColors: false, on: vi.fn(), off: vi.fn() },
   BrowserWindow: class {
     static getAllWindows() { return state.windows.filter(w => !w.destroyed); }
     webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn() };
@@ -42,10 +45,22 @@ beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks(); state.errorBox.mockReset(); state.messageBox.mockReset(); state.lock.mockReset().mockReturnValue(true); state.ready.mockReset().mockResolvedValue(undefined); state.backendClose.mockReset().mockResolvedValue(undefined);
   state.windows = []; state.handlers = {}; state.stores = []; state.backends = [];
   state.failStore = false; state.failBackend = false; state.failRegister = false; state.failLoad = false; state.failWindow = false;
+  state.setMenu.mockReset();
 });
 async function start() { await import('../../src/main/index'); await Promise.resolve(); }
 
 describe('startup failure handling', () => {
+  it('opens the window without a native title bar and without an application menu', async () => {
+    await start();
+    // The application draws its own header; the platform keeps the window
+    // controls in the top right corner.
+    const options = state.windows[0].options as Record<string, unknown>;
+    expect(options.titleBarStyle).toBe('hidden');
+    expect(options.titleBarOverlay).toBeDefined();
+    // The built-in menu is English on every platform and duplicates what the
+    // interface already offers, so it is removed rather than translated.
+    expect(state.setMenu).toHaveBeenCalledWith(null);
+  });
   it('imports the application factory without opening storage, windows, IPC or a lock', async () => {
     const { startApplication } = await import('../../src/main/application');
     expect(state.lock).not.toHaveBeenCalled();

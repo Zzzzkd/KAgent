@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import type { ApplyBackPreview, ChangeDiffPage, ManagedWorkspaceView, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../../shared/api'
+import { Icon } from '../../components/icons'
 
 const STATUS_TEXT: Record<string, string> = {
   pending: '待审批', applied: '已应用', rejected: '已拒绝', cancelled: '已取消', conflict: '冲突', failed: '失败', unknown: '未知',
@@ -36,6 +37,7 @@ function ChangeRow(props: {
   return <div className="activity-result">
     <details onToggle={event => { if ((event.target as HTMLDetailsElement).open) void expand() }}>
       <summary>
+        <Icon name="file" size={14} />
         <strong>{change.relativePath}</strong> · {change.operation === 'create' ? '新建' : '修改'} · {STATUS_TEXT[change.status] ?? change.status}
         {change.evidenceAvailable ? '' : ' · 正文已过期'}
       </summary>
@@ -86,7 +88,7 @@ export function ReviewPanel(props: ReviewPanelProps): React.JSX.Element {
     props.managed?.onLoad()
   }
   return <section className="review-panel" aria-label="改动审查">
-    <div className="sidebar-heading">改动审查</div>
+    <div className="panel-head">改动审查</div>
     <div className="review-tabs">
       <button type="button" className={tab === 'task' ? 'selected' : ''} onClick={() => setTab('task')}>本次任务改动</button>
       <button type="button" className={tab === 'workspace' ? 'selected' : ''} onClick={loadWorkspace}>工作区全部改动</button>

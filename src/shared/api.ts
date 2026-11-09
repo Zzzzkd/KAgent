@@ -139,6 +139,8 @@ export interface ApplyBackOutcome {
   guidance: string;
 }
 
+/** The window commands the interface can ask the main process to run. */
+export type WindowCommand = 'toggle_fullscreen' | 'toggle_devtools' | 'zoom_in' | 'zoom_out' | 'zoom_reset' | 'about';
 export interface KAgentApi {
   listSessions(): Promise<Session[]>;
   /** Creates an unbound session. Attach a workspace later with setSessionWorkspace. */
@@ -192,5 +194,9 @@ export interface KAgentApi {
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void>;
   respondToVerification(input: VerificationApprovalDecision): Promise<void>;
+  /** Runs a command against the window itself: zoom, full screen, developer tools. */
+  runWindowCommand(command: WindowCommand): Promise<void>;
+  /** The running application version, shown in the about box. */
+  getAppVersion(): Promise<string>;
   onEvent(callback: (event: AppEvent) => void): () => void;
 }

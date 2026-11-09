@@ -45,6 +45,8 @@ const api: KAgentApi = {
   stopTask: sessionId => ipcRenderer.invoke('kagent:stopTask', sessionId),
   respondToApproval: input => ipcRenderer.invoke('kagent:respondToApproval', input),
   respondToVerification: input => ipcRenderer.invoke('kagent:respondToVerification', input),
+  runWindowCommand: command => ipcRenderer.invoke('kagent:runWindowCommand', command),
+  getAppVersion: () => ipcRenderer.invoke('kagent:getAppVersion'),
   onEvent: callback => {
     if (typeof callback !== 'function') throw new TypeError('callback must be a function');
     const listener = (_event: Electron.IpcRendererEvent, value: AppEvent): void => callback(value);

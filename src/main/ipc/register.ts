@@ -1,6 +1,8 @@
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
+import { runWindowCommand } from '../app/window-shell';
 import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import { publishEvent } from '../app/events';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
@@ -72,6 +74,8 @@ const updateSessionMeta = z.object({ sessionId: id, title: z.string().trim().min
 const changeId = z.string().regex(/^[a-f0-9]{64}$/);
 const runEventsQuery = z.object({ sessionId: id, runId: id, afterSeq: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
+// The renderer may only ask for the window commands the interface offers.
+const windowCommand = z.enum(['toggle_fullscreen', 'toggle_devtools', 'zoom_in', 'zoom_out', 'zoom_reset', 'about']);
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
   decision: z.enum(['approved', 'rejected']), scope: z.enum(['once', 'run']).optional() }).strict().refine(value =>
     value.decision === 'approved' ? value.scope !== undefined : value.scope === undefined);
@@ -129,6 +133,8 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
     'kagent:respondToApproval': arg => service.respondToApproval(approval.parse(arg)),
     'kagent:respondToVerification': arg => service.respondToVerification(verificationDecision.parse(arg)),
+    'kagent:runWindowCommand': arg => { runWindowCommand(window, windowCommand.parse(arg)); },
+    'kagent:getAppVersion': () => app.getVersion(),
   };
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, async (event, arg) => {
@@ -145,6 +151,4 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
 }
 
 export class SafeAppError extends Error {}
-export function publishEvent(window: BrowserWindow, event: AppEvent): void {
-  if (!window.isDestroyed()) window.webContents.send('kagent:event', event);
-}
+export { publishEvent } from '../app/events';

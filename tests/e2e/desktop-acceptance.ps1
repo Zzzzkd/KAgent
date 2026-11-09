@@ -71,11 +71,12 @@ Show-KAgentWindow -Window $window
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
 
 try {
-  # 0. Leave no dialog open: a leftover modal hides the sidebar controls.
+  # 0. Leave no settings page open: it replaces the workspace and hides the
+  #    sidebar controls the later steps need.
   $leftover = Find-KAgentElement -Window $window -Name $labels.closeSettings -ControlType 'Button' -TimeoutMs 1500
   if ($leftover) { Invoke-KAgentElement -Element $leftover | Out-Null; Start-Sleep -Milliseconds 600 }
 
-  # 1. Save a model profile through the real settings dialog.
+  # 1. Save a model profile through the real settings page.
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.settings -ControlType 'Button' -TimeoutMs 20000) | Out-Null
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.newProfile -ControlType 'Button' -TimeoutMs 15000) | Out-Null
   Set-KAgentValue -Element (Wait-KAgentElement -Window $window -Name $labels.profileName -ControlType 'Edit' -TimeoutMs 10000) -Value 'Loopback Fixture'

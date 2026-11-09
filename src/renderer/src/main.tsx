@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
 import type { ApprovalContent } from './approval-diff'
@@ -13,13 +13,17 @@ import { appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, se
 import { contentArrived, isAtBottom, jumpToLatest, scrollObserved, type FollowState } from './scroll-follow'
 import { modelReadiness, validateProfileInput } from './model-readiness'
 import { withPhase, phaseOf, type Phase, type Phases } from './load-phase'
-import { FOCUSABLE_SELECTOR, isDismissKey, isTabKey, tabTarget } from './dialog-focus'
 import {
   actionKey, dropSessionErrors, errorView, isPending, issue, noErrors,
   setApprovalError, setGlobalError, setPending as markPending, setSessionError, setSettingsError,
   type ErrorBoard, type Issue, type Pending,
 } from './action-state'
 import { AppShell, type Approval } from './app/AppShell'
+import { SettingsPage, type SettingsSection } from './features/settings/SettingsPage'
+import { ModelSettingsSection } from './features/settings/ModelSettingsSection'
+import { GeneralSection } from './features/settings/GeneralSection'
+import { ShortcutsSection } from './features/settings/ShortcutsSection'
+import { ArchiveSection } from './features/settings/ArchiveSection'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
 import { pruneMessageCache } from './state/session-cache'
 import type { ApplyBackPreview, ChangeDiffPage, ManagedWorkspaceView, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
@@ -27,6 +31,7 @@ import type { RecoverySummary } from '../../shared/api'
 import './tokens.css'
 import './style.css'
 import './extra.css'
+import './settings.css'
 
 type Bridge = Partial<KAgentApi>
 declare global { interface Window { kagent?: Bridge } }
@@ -100,8 +105,19 @@ function App(): React.JSX.Element {
   const [profileKey, setProfileKey] = useState('')
   const [clearProfileKey, setClearProfileKey] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const settingsDialogRef = useRef<HTMLElement>(null)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('models')
+  // The version the about box reports.
+  const [appVersion, setAppVersion] = useState('')
+  // The event subscription is long-lived, so anything it calls must not close
+  // over a stale settingsOpen; this ref always carries the current value.
+  const settingsOpenRef = useRef(false)
+  useEffect(() => { settingsOpenRef.current = settingsOpen }, [settingsOpen])
   const settingsOpenerRef = useRef<HTMLElement | null>(null)
+  // Archived tasks live on this machine; the settings page lists them.
+  const [archived, setArchived] = useState<Session[]>([])
+  const [archivePhase, setArchivePhase] = useState<Phase>('loading')
+  const [archiveError, setArchiveError] = useState('')
+  const [archiveBusy, setArchiveBusy] = useState(false)
   // P1-2: one flag per action and one slot per surface. Nothing here is global:
   // a model test must not disable the composer, and a settings failure must not
   // be announced a second time behind the dialog.
@@ -117,6 +133,10 @@ function App(): React.JSX.Element {
   // and a model-supplied URL should not reach the OS browser unexamined.
   const handleLinkCopied = useCallback((ok: boolean): void => {
     announce(ok ? '链接已复制，可粘贴到浏览器打开。' : '复制链接失败，请手动选择链接文本。')
+  }, [announce])
+  // Copying a reply is local-only: the text never leaves the app.
+  const handleMessageCopied = useCallback((ok: boolean): void => {
+    announce(ok ? '回复已复制到剪贴板。' : '复制失败，请手动选择文本。')
   }, [announce])
   const [notice, setNotice] = useState('')
   // P0-7: an empty list is not the same as "not loaded yet".
@@ -255,9 +275,19 @@ function App(): React.JSX.Element {
     let active = true
     if (!api?.listSessions) setSessionsPhase('error')
     else api.listSessions().then((items) => { if (active) { setSessions(items); setSelectedId((current) => current ?? items[0]?.id); setSessionsPhase('ready') } }).catch((e: unknown) => { if (active) { setSessionsPhase('error'); setErrors((current) => setGlobalError(current, failure('加载会话失败。请点击「重试加载会话」。', e))) } })
+    // The version is only needed in the about box, so a failure stays quiet.
+    api?.getAppVersion?.().then((version) => { if (active) setAppVersion(version) }).catch(() => { /* The box falls back to the name only. */ })
     let unsubscribe: (() => void) | undefined
     let auditSync: ReturnType<typeof createAuditSyncController> | undefined
     try { unsubscribe = api?.onEvent?.((event) => {
+      // The application menu owns no session: it only asks the renderer to
+      // repeat an action the user can also click in the window.
+      if (event.type === 'menu_command') {
+        const command = (event as { command?: unknown }).command
+        if (command === 'new_session') void newSession()
+        else if (command === 'open_settings') void openSettings()
+        return
+      }
       // This notification is not tied to the active renderer task.
       if (handleAuditInvalidation(event, (id) => { if (api?.listAudit) loadAudit(id) })) return
       // The timeline records every session's durable facts, live or in background.
@@ -518,61 +548,14 @@ function App(): React.JSX.Element {
   }, [query])
   useEffect(() => { if (readiness.kind === 'ready') setReadinessNudge(false) }, [readiness.kind])
   useEffect(() => () => { if (followRaf.current !== null) cancelAnimationFrame(followRaf.current) }, [])
-  // P1-1: the settings sheet behaves like a real dialog — focus moves inside,
-  // Tab stays inside, Escape closes, and the rest of the app is inert so
-  // neither the keyboard nor the mouse can reach it. On close focus returns to
-  // whatever opened the dialog; if that control is gone, focus is left alone
-  // rather than dropped on <body>.
-  useLayoutEffect(() => {
-    if (!settingsOpen) return
-    const dialog = settingsDialogRef.current
-    if (!dialog) return
-    // Narrowed copy: the hoisted key handler below is not narrowed by `dialog`.
-    const panel: HTMLElement = dialog
-    const backdrop = dialog.parentElement
-    const siblings = backdrop?.parentElement
-      ? (Array.from(backdrop.parentElement.children).filter((node) => node !== backdrop) as HTMLElement[])
-      : []
-    for (const node of siblings) node.setAttribute('inert', '')
-
-    const focusables = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-      .filter((node) => !node.hasAttribute('disabled') && node.tabIndex !== -1)
-    const first = focusables()[0]
-    ;(first ?? panel).focus()
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (isDismissKey(event.key, event.isComposing)) {
-        event.preventDefault()
-        setSettingsOpen(false)
-        return
-      }
-      if (!isTabKey(event.key)) return
-      const items = focusables()
-      const next = tabTarget(items.indexOf(document.activeElement as HTMLElement), items.length, event.shiftKey)
-      // Always handle Tab: letting it through would move focus into the inert
-      // background and strand the dialog open but unreachable.
-      event.preventDefault()
-      if (next === null) panel.focus()
-      else items[next]?.focus()
-    }
-    // A pending action disables the button that was just clicked, and Chromium
-    // blurs a disabled control to <body>. The trap has to survive that: listen
-    // on the document (capture, so nothing inside can swallow Escape) and pull
-    // focus back whenever it lands outside the panel.
-    function onFocusIn(event: FocusEvent): void {
-      if (panel.contains(event.target as Node)) return
-      panel.focus()
-    }
-    document.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('focusin', onFocusIn, true)
-
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true)
-      document.removeEventListener('focusin', onFocusIn, true)
-      for (const node of siblings) node.removeAttribute('inert')
-      const trigger = settingsOpenerRef.current
-      if (trigger && document.contains(trigger)) trigger.focus()
-    }
+  // P1-1: the settings page covers the workspace, so the app behind it goes
+  // inert. Focus still has to be managed: it moves into the page when it
+  // opens and returns to whatever opened it when the user goes back. If that
+  // control is gone, focus is left alone rather than dropped on <body>.
+  useEffect(() => {
+    if (settingsOpen) return
+    const trigger = settingsOpenerRef.current
+    if (trigger && document.contains(trigger)) trigger.focus()
   }, [settingsOpen])
   // Streaming text changes this key on every delta; scrollToBottom coalesces
   // the resulting layout reads into one rAF instead of one read per token.
@@ -669,13 +652,15 @@ function App(): React.JSX.Element {
     catch (e) { setSessionsPhase('error'); setErrors((current) => setGlobalError(current, failure('加载会话失败。请点击「重试加载会话」。', e))) }
   }
   async function openSettings(): Promise<void> {
-    // Remember what opened the dialog so closing can return focus there. The
-    // in-dialog retry button calls this again while open; keep the original.
-    if (!settingsOpen) {
+    // Remember what opened the page so going back can return focus there. The
+    // in-page retry button calls this again while open; keep the original.
+    if (!settingsOpenRef.current) {
       const trigger = document.activeElement
       settingsOpenerRef.current = trigger instanceof HTMLElement ? trigger : null
     }
-    setSettingsOpen(true); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
+    // Every entry point opens the model section: it is what the composer link
+    // and the application menu both promise. Other sections load on demand.
+    setSettingsOpen(true); setSettingsSection('models'); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
     if (!api?.listModels) { setModelsPhase('error'); setModelsError('模型配置接口未接入，无法加载配置。'); return }
     setPending((current) => markPending(current, actionKey.settingsLoad, true)); setModelsPhase('loading')
     try {
@@ -685,9 +670,18 @@ function App(): React.JSX.Element {
       if (first) editProfile(first); else newProfile()
     } catch (e) {
       setModelsPhase('error'); setModelsError('读取模型配置失败，请重试。')
-      // The dialog has its own inline message for this; do not repeat it in the main panel.
+      // The settings page has its own inline message for this; do not repeat it in the main panel.
       setErrors((current) => setSettingsError(current, failure('读取模型配置失败。请重试；若持续失败，请重启应用。', e)))
     } finally { setPending((current) => markPending(current, actionKey.settingsLoad, false)) }
+  }
+  function closeSettings(): void {
+    setSettingsOpen(false)
+  }
+  function addModel(baseURL: string): void {
+    // A second model on the same provider: the address is reused, the key is not.
+    setEditingId(null)
+    setProfileForm({ name: '', baseURL, model: '' })
+    setProfileKey(''); setClearProfileKey(false); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
   }
   async function saveProfile(event: React.FormEvent): Promise<void> {
     event.preventDefault(); if (!api?.saveModel) return
@@ -718,38 +712,70 @@ function App(): React.JSX.Element {
     } catch (e) { setErrors((current) => setSettingsError(current, failure('保存配置失败。请检查填写内容后重试。', e))) }
     finally { setPending((current) => markPending(current, actionKey.settingsSave, false)) }
   }
-  async function testProfile(): Promise<void> {
-    if (!api?.testModel || !editingProfile) return
-    const key = actionKey.settingsTest(editingProfile.id)
+  async function testProfile(profile: ModelProfile): Promise<void> {
+    if (!api?.testModel) return
+    const key = actionKey.settingsTest(profile.id)
     setPending((current) => markPending(current, key, true))
     setErrors((current) => setSettingsError(current, null)); setNotice('')
-    try { await api.testModel(editingProfile.id); setNotice(`“${editingProfile.name}”连接测试成功。`) }
+    try { await api.testModel(profile.id); setNotice(`“${profile.name}”连接测试成功。`) }
     catch (e) { setErrors((current) => setSettingsError(current, failure('连接测试失败。请检查 API 地址、模型名称与 API Key。', e))) }
     finally { setPending((current) => markPending(current, key, false)) }
   }
-  async function setDefaultProfile(): Promise<void> {
-    if (!api?.setDefaultModel || !editingProfile) return
-    const key = actionKey.settingsDefault(editingProfile.id)
+  async function setDefaultProfile(profile: ModelProfile): Promise<void> {
+    if (!api?.setDefaultModel) return
+    const key = actionKey.settingsDefault(profile.id)
     setPending((current) => markPending(current, key, true))
     setErrors((current) => setSettingsError(current, null)); setNotice('')
-    try { setModelConfig(await api.setDefaultModel(editingProfile.id)); setNotice(`已将“${editingProfile.name}”设为新会话的默认模型；已有会话保持自己的选择。`) }
+    try { setModelConfig(await api.setDefaultModel(profile.id)); setNotice(`已将“${profile.name}”设为新会话的默认模型；已有会话保持自己的选择。`) }
     catch (e) { setErrors((current) => setSettingsError(current, failure('设置默认模型失败。请重试。', e))) }
     finally { setPending((current) => markPending(current, key, false)) }
   }
-  async function deleteProfile(): Promise<void> {
-    if (!api?.deleteModel || !editingProfile) return
-    if (!window.confirm(`删除模型配置“${editingProfile.name}”？使用该配置的会话将改为使用默认模型。`)) return
-    const key = actionKey.settingsDelete(editingProfile.id)
+  async function deleteProfile(profile: ModelProfile): Promise<void> {
+    if (!api?.deleteModel) return
+    if (!window.confirm(`删除模型配置“${profile.name}”？使用该配置的会话将改为使用默认模型。`)) return
+    const key = actionKey.settingsDelete(profile.id)
     setPending((current) => markPending(current, key, true))
     setErrors((current) => setSettingsError(current, null)); setNotice('')
     try {
-      const next = await api.deleteModel(editingProfile.id)
+      const next = await api.deleteModel(profile.id)
       setModelConfig(next); await refreshSessions()
       const first = next.profiles.find((item) => item.id === next.defaultProfileId) ?? next.profiles[0]
       if (first) editProfile(first); else newProfile()
       setNotice('模型配置已删除。')
     } catch (e) { setErrors((current) => setSettingsError(current, failure('删除配置失败。请重试。', e))) }
     finally { setPending((current) => markPending(current, key, false)) }
+  }
+  async function loadArchived(): Promise<void> {
+    if (!api?.listSessionsPage) { setArchivePhase('error'); setArchiveError('归档列表接口未接入。'); return }
+    setArchivePhase('loading')
+    try {
+      const page = await api.listSessionsPage({ scope: 'archived', limit: 100 })
+      setArchived(page.items); setArchivePhase('ready'); setArchiveError('')
+    } catch (e) {
+      setArchivePhase('error'); setArchiveError('归档列表加载失败，请重试。')
+      setErrors((current) => setSettingsError(current, failure('加载归档任务失败。请重试。', e)))
+    }
+  }
+  async function restoreArchived(item: Session): Promise<void> {
+    if (!api?.updateSessionMeta) return
+    setArchiveBusy(true)
+    try {
+      await api.updateSessionMeta({ sessionId: item.id, archived: false })
+      await loadArchived(); await refreshSessions()
+      announce(`已恢复“${item.title || '未命名会话'}”。`)
+    } catch (e) { setErrors((current) => setSettingsError(current, failure('恢复归档任务失败。请重试。', e))) }
+    finally { setArchiveBusy(false) }
+  }
+  async function deleteArchived(item: Session): Promise<void> {
+    if (!api?.deleteSession) return
+    if (!window.confirm(`永久删除“${item.title || '未命名会话'}”？该任务的消息与记录都会一起删除，无法恢复。`)) return
+    setArchiveBusy(true)
+    try {
+      await api.deleteSession(item.id)
+      await loadArchived(); await refreshSessions()
+      announce(`已删除“${item.title || '未命名会话'}”。`)
+    } catch (e) { setErrors((current) => setSettingsError(current, failure('删除归档任务失败。请重试。', e))) }
+    finally { setArchiveBusy(false) }
   }
   async function changeSessionModel(profileId: string): Promise<void> {
     if (!session || !api?.setSessionModel || !profileId) return
@@ -821,9 +847,11 @@ function App(): React.JSX.Element {
   }
   const run = session && !running[session.id] ? runHistory[session.id]?.[0] : undefined
   const onVerificationDecision = api?.respondToVerification ? decideVerification : undefined
-  return <AppShell
-    announcement={announcement}
+  return <>
+    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><span key={announcement.seq}>{announcement.text}</span></div>
+    <AppShell
     connected={connected}
+    settingsOpen={settingsOpen}
     sessions={query.trim() && searchResults ? searchResults : sessions}
     projects={projects}
     query={query}
@@ -884,6 +912,7 @@ function App(): React.JSX.Element {
     canRetryAuditSync={Boolean(api?.onEvent && api.takeAuditInvalidations && api.listAudit && api.listSessions)}
     running={Boolean(session && running[session.id])}
     onCopyLink={handleLinkCopied}
+    onCopyMessage={handleMessageCopied}
     onRetryMessages={() => { if (session) loadMessages(session.id) }}
     onRetryRunHistory={() => { if (session) loadRunHistory(session.id) }}
     onRetryAuditSync={() => setAuditSyncRetry((value) => value + 1)}
@@ -918,41 +947,37 @@ function App(): React.JSX.Element {
     onGoToLatest={goToLatest}
     onDismissSessionError={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))}
     onChangeSessionModel={(profileId) => changeSessionModel(profileId)}
-    settingsOpen={settingsOpen}
-    settingsDialogRef={settingsDialogRef}
-    editingProfile={editingProfile}
-    modelConfig={modelConfig}
-    editingId={editingId}
-    profileForm={profileForm}
-    profileKey={profileKey}
-    clearProfileKey={clearProfileKey}
-    formErrors={formErrors}
-    keyPlaceholder={keyPlaceholder}
-    notice={notice}
-    shownSettings={shown.settings}
-    modelsPhase={modelsPhase}
-    modelsError={modelsError}
-    savingProfile={savingProfile}
-    loadingSettings={loadingSettings}
-    profileLocked={profileLocked}
-    canListModels={Boolean(api?.listModels)}
-    canSaveModel={Boolean(api?.saveModel)}
-    canTestModel={Boolean(api?.testModel)}
-    canSetDefaultModel={Boolean(api?.setDefaultModel)}
-    canDeleteModel={Boolean(api?.deleteModel)}
-    onEditProfile={editProfile}
-    onNewProfile={newProfile}
-    onFormChange={setProfileForm}
-    onKeyChange={(key) => { setProfileKey(key); setClearProfileKey(false) }}
-    onClearKeyToggle={(checked) => { setClearProfileKey(checked); if (checked) setProfileKey('') }}
-    onSaveProfile={(event) => void saveProfile(event)}
-    onTestProfile={() => void testProfile()}
-    onSetDefaultProfile={() => void setDefaultProfile()}
-    onDeleteProfile={() => void deleteProfile()}
-    onDismissSettingsError={() => setErrors((current) => setSettingsError(current, null))}
-    onRetryLoadSettings={() => void openSettings()}
-    onCloseSettings={() => setSettingsOpen(false)}
   />
+    {settingsOpen && <div className="settings-overlay">
+      <SettingsPage section={settingsSection} onSectionChange={(section) => {
+        setSettingsSection(section)
+        if (section === 'archive') void loadArchived()
+      }} onBack={closeSettings}>
+        {settingsSection === 'models' && <ModelSettingsSection
+          modelConfig={modelConfig} modelProfiles={modelProfiles} editingProfile={editingProfile} editingId={editingId}
+          profileForm={profileForm} profileKey={profileKey} clearProfileKey={clearProfileKey} formErrors={formErrors}
+          keyPlaceholder={keyPlaceholder} notice={notice} shownSettings={shown.settings} modelsPhase={modelsPhase}
+          modelsError={modelsError} savingProfile={savingProfile} loadingSettings={loadingSettings} profileLocked={profileLocked}
+          pending={pending} canListModels={Boolean(api?.listModels)} canSaveModel={Boolean(api?.saveModel)}
+          canTestModel={Boolean(api?.testModel)} canSetDefaultModel={Boolean(api?.setDefaultModel)} canDeleteModel={Boolean(api?.deleteModel)}
+          onEditProfile={editProfile} onNewProfile={newProfile} onAddModel={addModel} onFormChange={setProfileForm}
+          onKeyChange={(key) => { setProfileKey(key); setClearProfileKey(false) }}
+          onClearKeyToggle={(checked) => { setClearProfileKey(checked); if (checked) setProfileKey('') }}
+          onSaveProfile={(event) => void saveProfile(event)}
+          onTestProfile={(profile) => void testProfile(profile)}
+          onSetDefaultProfile={(profile) => void setDefaultProfile(profile)}
+          onDeleteProfile={(profile) => void deleteProfile(profile)}
+          onDismissSettingsError={() => setErrors((current) => setSettingsError(current, null))}
+          onRetryLoad={() => void openSettings()} />}
+        {settingsSection === 'general' && <GeneralSection connected={connected} modelConfig={modelConfig} profileCount={modelProfiles.length} />}
+        {settingsSection === 'shortcuts' && <ShortcutsSection version={appVersion}
+          onWindowCommand={(command) => { void api?.runWindowCommand?.(command) }} />}
+        {settingsSection === 'archive' && <ArchiveSection sessions={archived} phase={archivePhase} error={archiveError}
+          busy={archiveBusy} onReload={() => void loadArchived()}
+          onRestore={(item) => void restoreArchived(item)} onDelete={(item) => void deleteArchived(item)} />}
+      </SettingsPage>
+    </div>}
+  </>
 }
 // Tests import App directly; the production bootstrap only runs when #root exists.
 export { App };

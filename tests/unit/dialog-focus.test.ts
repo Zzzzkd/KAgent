@@ -57,31 +57,38 @@ describe('focusable selector', () => {
   });
 });
 
-// The maths above is only useful if the dialog actually uses it. Guard the
+// The maths above is only useful if a control really uses it. Guard the
 // wiring, the same way ui-layering.test.ts guards the CSS contract.
-describe('settings dialog wiring', () => {
-  // Markup guards point at the modal component; focus-trap logic stayed in the
-  // composition root (main.tsx) where the dialog open state lives.
-  const settingsTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/features/settings/ModelSettings.tsx', import.meta.url)), 'utf8');
+describe('settings page focus wiring', () => {
+  // Markup guards point at the settings components; focus handling stayed in
+  // the composition root (main.tsx) where the open state lives.
+  const pageTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/features/settings/SettingsPage.tsx', import.meta.url)), 'utf8');
+  const modelTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/features/settings/ModelSettingsSection.tsx', import.meta.url)), 'utf8');
   const mainTsx = readFileSync(fileURLToPath(new URL('../../src/renderer/src/main.tsx', import.meta.url)), 'utf8');
 
-  it('renders a modal dialog with an addressable container', () => {
-    expect(settingsTsx).toContain('role="dialog"');
-    expect(settingsTsx).toContain('aria-modal="true"');
-    expect(settingsTsx).toContain('ref={props.dialogRef}');
-    expect(settingsTsx).toContain('aria-labelledby="settings-title"');
+  it('is a page, not a dialog: no modal semantics and no focus trap', () => {
+    expect(pageTsx).not.toContain('role="dialog"');
+    expect(pageTsx).not.toContain('aria-modal');
+    expect(pageTsx).toContain('className="settings-page"');
+    // The page takes focus when it opens, so the keyboard starts inside it.
+    expect(pageTsx).toContain('root.focus()');
   });
 
-  it('traps Tab, closes on Escape and restores focus', () => {
-    expect(mainTsx).toContain('tabTarget(');
-    expect(mainTsx).toContain('isDismissKey(');
-    expect(mainTsx).toContain("setAttribute('inert', '')");
-    expect(mainTsx).toContain("removeAttribute('inert')");
+  it('keeps Tab inside the overflow menu and closes it with Escape', () => {
+    expect(modelTsx).toContain('tabTarget(');
+    expect(modelTsx).toContain('isDismissKey(');
+    expect(modelTsx).toContain('isTabKey(');
+  });
+
+  it('returns focus to the opener when the page closes', () => {
     expect(mainTsx).toContain('settingsOpenerRef.current');
     expect(mainTsx).toContain('document.contains(trigger)');
   });
 
-  it('keeps the opener when the in-dialog retry reopens the dialog', () => {
-    expect(mainTsx).toContain('if (!settingsOpen) {');
+  it('keeps the opener when the in-page retry reloads the page', () => {
+    // The guard reads the live value through a ref. The application menu opens
+    // the page from a long-lived event subscription, whose closure would
+    // otherwise carry a stale settingsOpen and overwrite the original opener.
+    expect(mainTsx).toContain('if (!settingsOpenRef.current) {');
   });
 });

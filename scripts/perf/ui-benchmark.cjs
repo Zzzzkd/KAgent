@@ -46,11 +46,11 @@ function stats(values) { const sorted = values.slice().sort((a,b) => a-b); retur
       await page.waitForFunction(() => window.__audit.request !== null);
       const afterSend = await page.evaluate(() => ({ userVisible: [...document.querySelectorAll('.message.user')].some(el => el.textContent.includes('new user question')), scrollTop: document.querySelector('.conversation').scrollTop, scrollHeight: document.querySelector('.conversation').scrollHeight }));
       await page.evaluate(() => window.__audit.emit({ type: 'text', text: 'ALPHA' }));
-      await page.getByRole('button', { name: '▤ Session b' }).click();
+      await page.getByRole('button', { name: 'Session b', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.session-item.selected').textContent.includes('Session b'));
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.evaluate(() => window.__audit.emit({ type: 'text', text: 'MIDDLE' }));
-      await page.getByRole('button', { name: '▤ Session a' }).click();
+      await page.getByRole('button', { name: 'Session a', exact: true }).click();
       await page.waitForFunction(() => document.querySelector('.session-item.selected').textContent.includes('Session a'));
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.evaluate(() => window.__audit.emit({ type: 'text', text: 'OMEGA' }));

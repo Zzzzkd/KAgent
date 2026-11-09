@@ -39,15 +39,18 @@ let app, server;
   delete env.NODE_OPTIONS; delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_RENDERER_URL; delete env.NODE_TLS_REJECT_UNAUTHORIZED;
   app = await electron.launch({ executablePath: path.resolve('dist/win-unpacked/KAgent.exe'), env, timeout: 30000 });
   const page = await app.firstWindow(); page.setDefaultTimeout(15000);
-  await page.getByRole('button', { name: /模型设置/ }).click();
+  await page.getByRole('button', { name: '设置' }).click();
+  await page.getByRole('button', { name: '＋ 添加供应商' }).click();
+  await page.getByLabel('配置名称').fill('Loopback Fixture');
   await page.getByLabel('模型名称').fill('mock-model');
   await page.getByLabel('API 地址').fill(`https://127.0.0.1:${server.address().port}`);
   await page.getByLabel('API Key').fill('test-only-fake-key');
-  await page.getByRole('button', { name: '保存设置' }).click();
-  await page.getByText('模型设置已保存。').waitFor();
-  await page.getByRole('button', { name: '测试已保存的连接' }).click();
-  await page.getByText('连接测试成功（使用已保存的设置）。').waitFor();
-  await page.getByRole('button', { name: '关闭设置' }).click();
+  await page.getByRole('button', { name: '保存配置' }).click();
+  await page.getByText('模型配置已保存。').waitFor();
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '测试此配置' }).click();
+  await page.getByText('连接测试成功。').waitFor();
+  await page.getByRole('button', { name: '返回工作区' }).click();
   await page.getByRole('button', { name: /新建会话/ }).click();
   try { await page.getByText(workspace, { exact: true }).first().waitFor(); } catch (e) { console.error('UI:', await page.locator('body').innerText()); throw e; }
   for (const approve of [false, true]) {
