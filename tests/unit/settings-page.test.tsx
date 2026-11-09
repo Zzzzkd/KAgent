@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 const session = (id: string, title: string, extra: Partial<Session> = {}): Session =>
-  ({ id, title, workspace: '', mode: 'chat', createdAt: '2026-11-08T00:00:00Z', updatedAt: '2026-11-08T00:00:00Z', ...extra })
+  ({ id, title, workspace: '', mode: 'chat', createdAt: '2026-11-08T00:00:00Z', updatedAt: '2026-11-08T00:00:00Z', approvalMode: 'ask', ...extra })
 const emptyAudit: AuditSummary = { toolCalls: [], approvals: [] }
 const modelConfig: ModelConfig = {
   profiles: [{ id: 'p1', name: 'DeepSeek', baseURL: 'https://api.deepseek.com', model: 'deepseek-flash', hasApiKey: true, keyStatus: 'available' }],

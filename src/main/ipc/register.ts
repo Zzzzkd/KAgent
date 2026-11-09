@@ -1,7 +1,7 @@
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { runWindowCommand } from '../app/window-shell';
-import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SetSessionApprovalModeInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import { publishEvent } from '../app/events';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
@@ -44,6 +44,7 @@ export interface AppService {
   setDefaultModel(profileId: string): Promise<ModelConfig>;
   testModel(profileId: string): Promise<void>;
   setSessionModel(input: SessionModelInput): Promise<Session>;
+  setSessionApprovalMode(input: SetSessionApprovalModeInput): Promise<Session>;
   sendMessage(input: SendMessageInput): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void>;
@@ -60,6 +61,8 @@ const modelProfile = z.object({
   apiKey: z.string().max(4096).optional(),
 }).strict();
 const sessionModel = z.object({ sessionId: id, profileId: id }).strict();
+const approvalMode = z.enum(['ask', 'smart', 'full']);
+const sessionApprovalMode = z.object({ sessionId: id, mode: approvalMode }).strict();
 const message = z.object({ sessionId: id, content: z.string().trim().min(1).max(100_000), requestId: id, parentRunId: id.optional() }).strict();
 const approval = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/), decision: z.enum(['approved', 'rejected']) }).strict();
 const verificationLog = z.object({ sessionId: id, runId: id, verificationId: id, offset: z.number().int().min(0).max(10 * 1024 * 1024) }).strict();
@@ -109,6 +112,7 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:setDefaultModel': arg => service.setDefaultModel(id.parse(arg)),
     'kagent:testModel': arg => service.testModel(id.parse(arg)),
     'kagent:setSessionModel': arg => service.setSessionModel(sessionModel.parse(arg)),
+    'kagent:setSessionApprovalMode': arg => service.setSessionApprovalMode(sessionApprovalMode.parse(arg)),
     'kagent:listSessionsPage': arg => service.listSessionsPage(sessionQuery.parse(arg)),
     'kagent:searchSessions': arg => service.searchSessions(sessionSearch.parse(arg)),
     'kagent:saveDraft': arg => service.saveDraft(saveDraftInput.parse(arg)),

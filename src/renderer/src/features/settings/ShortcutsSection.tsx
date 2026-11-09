@@ -92,6 +92,6 @@ export function ShortcutsSection(props: ShortcutsSectionProps): React.JSX.Elemen
       </dl>
     </div>
 
-    <p className="settings-note">KAgent {props.version} · 本地优先的桌面 Agent：会话与文件都保存在本机，文件修改需要逐次批准。</p>
+    <p className="settings-note">KAgent {props.version} · 本地优先的桌面 Agent：会话与文件都保存在本机，文件修改默认逐次批准，可在会话内切换审批模式。</p>
   </section>
 }

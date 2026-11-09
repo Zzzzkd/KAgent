@@ -29,6 +29,9 @@ export type RunEvent = RunEventBase & (
   | { type: 'tool_started'; toolCallId: string; name: string; permission: ToolPermission }
   | { type: 'tool_finished'; toolCallId: string; status: 'succeeded' | 'failed' | 'cancelled' | 'unknown' }
   | { type: 'approval_pending'; approvalId: string; proposalVersion: string; permission: Exclude<ToolPermission, 'read'> }
+  /** A deterministic policy auto-approved the request; this is never a user decision. */
+  | { type: 'approval_auto'; approvalId: string; proposalVersion: string; permission: Exclude<ToolPermission, 'read'>;
+      mode: 'smart' | 'full'; policy: 'low_risk' | 'full_access' }
   | { type: 'approval_resolved'; approvalId: string; decision: 'approved' | 'rejected' | 'cancelled' }
   | { type: 'change_finished'; changeId: string; status: ChangeApplyStatus }
   | { type: 'verification_finished'; verificationId: string; status: VerificationStatus; fingerprint: string }

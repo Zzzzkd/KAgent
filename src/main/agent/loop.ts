@@ -33,7 +33,9 @@ export interface AgentOptions {
   maxToolSteps?: number;
   onEvent?: (event: AgentEvent) => void;
   /** Must obtain explicit approval and return the actual execution result, or a rejection/error result. On cancellation it must settle only after any in-flight side effects have stopped. */
-  approveTool?: (tool: AgentTool, args: any, signal: AbortSignal) => Promise<ToolResult>;
+  approveTool?: (tool: AgentTool, args: any, signal: AbortSignal, callId?: string) => Promise<ToolResult>;
+  /** Trusted, deterministic check: a true result means the approval gate will auto-approve, so no user-facing "awaiting" state is emitted. */
+  autoDecision?: (tool: AgentTool, args: unknown) => boolean;
   capabilities?: ProviderCapabilities;
   /** Stop after a completed tool result without leaving an unpaired tool call. */
   stopAfterToolResult?: (event: Extract<AgentEvent, { type: 'tool_result' }>) => AgentResult['error'] | undefined;
@@ -236,9 +238,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
             if (needsApproval(validatedTool)) {
               if (!options.approveTool) result = failure('approval_required', 'Approval is unavailable.');
               else {
-                emit({ type: 'awaiting_approval', id: call.id, name: call.name });
+                if (options.autoDecision?.(validatedTool, args) !== true)
+                  emit({ type: 'awaiting_approval', id: call.id, name: call.name });
                 // Approval may include an in-flight write: do not report cancellation until it settles.
-                const approved = await options.approveTool(validatedTool, args, signal);
+                // The call id lets the caller find the audit record even when no
+                // "awaiting approval" event was emitted for an auto-approved call.
+                const approved = await options.approveTool(validatedTool, args, signal, call.id);
                 check(signal);
                 if (!approved || typeof approved !== 'object' || (approved.ok !== true && approved.ok !== false) || (approved.ok === false && (!approved.error || typeof approved.error.code !== 'string' || typeof approved.error.message !== 'string'))) {
                   result = failure('invalid_approval_result', 'Approval returned an invalid result.');

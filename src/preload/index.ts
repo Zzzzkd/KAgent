@@ -21,6 +21,7 @@ const api: KAgentApi = {
   setDefaultModel: profileId => ipcRenderer.invoke('kagent:setDefaultModel', profileId),
   testModel: profileId => ipcRenderer.invoke('kagent:testModel', profileId),
   setSessionModel: input => ipcRenderer.invoke('kagent:setSessionModel', input),
+  setSessionApprovalMode: input => ipcRenderer.invoke('kagent:setSessionApprovalMode', input),
   listSessionsPage: input => ipcRenderer.invoke('kagent:listSessionsPage', input),
   searchSessions: input => ipcRenderer.invoke('kagent:searchSessions', input),
   saveDraft: input => ipcRenderer.invoke('kagent:saveDraft', input),

@@ -110,6 +110,7 @@ export interface AppShellProps {
   canSendMessage: boolean
   canStop: boolean
   canSetSessionModel: boolean
+  canSetApprovalMode: boolean
   onDraftChange: (text: string) => void
   onRecoverDraft: (index: number) => void
   onSend: (event: React.FormEvent) => void
@@ -118,6 +119,7 @@ export interface AppShellProps {
   onGoToLatest: () => void
   onDismissSessionError: () => void
   onChangeSessionModel: (profileId: string) => Promise<void>
+  onChangeApprovalMode: (mode: import('../../../shared/api').ApprovalMode) => Promise<void>
 }
 
 /** Layout and region routing only: every region renders facts passed down by App. */
@@ -167,7 +169,10 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
             {menuOpen && <SessionMenu sessions={props.sessions.filter(item => !item.archivedAt)}
               selectedId={props.selectedId} onSelect={props.onSelectSession} onClose={() => setMenuOpen(false)} />}
           </div>
-          <div className="header-actions" data-window-no-drag><span className="privacy">{session ? (session.workspace ? '◈ 工作区文件 · 修改需审批' : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div>
+          <div className="header-actions" data-window-no-drag><span className={`privacy${session?.workspace && session.approvalMode === 'full' ? ' privacy-warning' : ''}`}>{session ? (session.workspace
+            ? session.approvalMode === 'full' ? '◈ 工作区文件 · 始终授权（自动写入）'
+              : session.approvalMode === 'smart' ? '◈ 工作区文件 · 智能授权' : '◈ 工作区文件 · 修改需审批'
+            : '◈ 未绑定工作区 · 无文件工具') : '◈ 记录保存在本机'}</span></div>
         </header>
         <RunStatusBar view={props.runView} />
         {!props.connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}
@@ -205,10 +210,13 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
           running={props.running} branchInfo={props.branchInfo} workspaceName={props.workspaceName}
           modelProfiles={props.modelProfiles} activeProfile={props.activeProfile} activeProfileId={props.activeProfileId}
           shownSession={props.shownSession} canBindWorkspace={props.canBindWorkspace} canSendMessage={props.canSendMessage}
-          canStop={props.canStop} canSetSessionModel={props.canSetSessionModel} onDraftChange={props.onDraftChange}
+          canStop={props.canStop} canSetSessionModel={props.canSetSessionModel}
+          approvalMode={props.session?.approvalMode ?? 'ask'} canSetApprovalMode={props.canSetApprovalMode}
+          onDraftChange={props.onDraftChange}
           onRecoverDraft={props.onRecoverDraft} onSend={props.onSend} onStop={props.onStop} onBindWorkspace={props.onBindWorkspace}
           onGoToLatest={props.onGoToLatest} onDismissSessionError={props.onDismissSessionError}
-          onOpenSettings={props.onOpenSettings} onChangeSessionModel={props.onChangeSessionModel} />
+          onOpenSettings={props.onOpenSettings} onChangeSessionModel={props.onChangeSessionModel}
+          onChangeApprovalMode={props.onChangeApprovalMode} />
       </main>
     </div>
   </>

@@ -65,6 +65,7 @@ function durableEntry(event: RunEvent): TimelineEntry | null {
     case 'tool_started': return { ...base, key: 'tool:' + event.toolCallId, kind: 'tool', name: event.name, status: 'running' };
     case 'tool_finished': return { ...base, key: 'tool:' + event.toolCallId, kind: 'tool', status: event.status };
     case 'approval_pending': return { ...base, key: 'approval:' + event.approvalId, kind: 'approval', status: 'pending' };
+    case 'approval_auto': return { ...base, key: 'approval-auto:' + event.approvalId, kind: 'approval', status: event.policy };
     case 'approval_resolved': return { ...base, key: 'approval:' + event.approvalId, kind: 'approval', status: event.decision };
     case 'change_finished': return { ...base, key: 'change:' + event.changeId, kind: 'change', status: event.status };
     case 'verification_finished': return { ...base, key: 'verification:' + event.verificationId, kind: 'verification', status: event.status };
@@ -124,6 +125,11 @@ function liveEntry(event: AppEvent): TimelineEntry | null {
     case 'approval': {
       const proposal = event.proposal as { id?: unknown } | undefined;
       return proposal && typeof proposal.id === 'string' ? { seq: null, key: 'approval:' + proposal.id, kind: 'approval', status: 'pending' } : null;
+    }
+    case 'approval_auto': {
+      const proposal = event.proposal as { id?: unknown } | undefined;
+      return proposal && typeof proposal.id === 'string'
+        ? { seq: null, key: 'approval-auto:' + proposal.id, kind: 'approval', status: String(event.policy ?? 'full_access') } : null;
     }
     case 'approval_result': {
       const proposal = event.proposal as { id?: unknown; status?: unknown } | undefined;

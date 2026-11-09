@@ -38,6 +38,7 @@ export const actionKey = {
   sessionDelete: (sessionId: string): string => `session.delete:${sessionId}`,
   sessionBind: (sessionId: string): string => `session.bind:${sessionId}`,
   sessionModel: (sessionId: string): string => `session.model:${sessionId}`,
+  sessionApprovalMode: (sessionId: string): string => `session.approval:${sessionId}`,
   messageSend: (sessionId: string): string => `message.send:${sessionId}`,
   taskStop: (sessionId: string): string => `task.stop:${sessionId}`,
   approvalDecide: (sessionId: string): string => `approval.decide:${sessionId}`,

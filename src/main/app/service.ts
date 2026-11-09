@@ -5,7 +5,7 @@ import { Workspace } from '../workspace/workspace';
 import { readGitBranch } from '../workspace/git-branch';
 import { SafeAppError, type AppService } from '../ipc/register';
 import { connectionHint } from './connection-hint';
-import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { ApprovalMode, AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
@@ -42,6 +42,7 @@ export interface ApplicationBackend {
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
   setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
+  setSessionApprovalMode(sessionId: string, mode: ApprovalMode): Promise<Session>;
   bindSessionWorkspace(sessionId: string, root: string): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
@@ -73,6 +74,9 @@ export class ApplicationService implements AppService {
   async setSessionModel(input: SessionModelInput): Promise<Session> {
     if (!this.models().hasProfile(input.profileId)) throw new SafeAppError('所选模型配置不存在，请刷新设置后重试。');
     return this.backend.setSessionModelProfile(input.sessionId, input.profileId);
+  }
+  async setSessionApprovalMode(input: { sessionId: string; mode: ApprovalMode }): Promise<Session> {
+    return this.backend.setSessionApprovalMode(input.sessionId, input.mode);
   }
   async testModel(profileId: string): Promise<void> {
     const resolved = this.models().resolve(profileId);

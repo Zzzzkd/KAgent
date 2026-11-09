@@ -81,6 +81,25 @@ describe('run timeline reducer (P3-06)', () => {
     expect(timeline.entries.find(entry => entry.key === 'approval:a9')?.status).toBe('approved');
   });
 
+  it('records a policy auto-approval separately from the later real result', () => {
+    let state = emptyRunEvents();
+    state = applySnapshot(state, sessionId, [durable('run_started', 1, { requestId: 'r1' }),
+      durable('approval_auto', 2, { approvalId: 'a1', proposalVersion: 'p', permission: 'file_write',
+        mode: 'smart', policy: 'low_risk' })]);
+    state = applySnapshot(state, sessionId, [durable('approval_resolved', 3, { approvalId: 'a1', decision: 'approved' })]);
+    let timeline = sessionTimelines(state, sessionId)[0];
+    // The auto decision keeps its own row; the real outcome stays a separate fact.
+    expect(timeline.entries.map(entry => entry.key)).toEqual(['approval-auto:a1', 'approval:a1']);
+    expect(timeline.entries[0].status).toBe('low_risk');
+    expect(timeline.entries[1].status).toBe('approved');
+    // The live wire event maps onto the same durable identity.
+    state = applyLiveEvent(state, wire('approval_auto', { permission: 'file_write', mode: 'full',
+      policy: 'full_access', proposal: { id: 'a2' } }));
+    timeline = sessionTimelines(state, sessionId)[0];
+    expect(timeline.entries.filter(entry => entry.key === 'approval-auto:a2')).toHaveLength(1);
+    expect(timeline.entries.at(-1)?.status).toBe('full_access');
+  })
+
   it('prunes deleted sessions without touching others', () => {
     let state = emptyRunEvents();
     state = applyLiveEvent(state, wire('tool_start', { id: 'c1', name: 'read_file' }));

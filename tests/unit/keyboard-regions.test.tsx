@@ -49,7 +49,7 @@ describe('keyboard regions and IME (P3-14)', () => {
     const draftsStore = new Map<string, { text: string; revision: number }>()
     let sent: unknown = undefined
     window.kagent = {
-      listSessions: async () => [{ id: 's1', title: '演示任务', workspace: '', mode: 'chat', createdAt: '', updatedAt: '' }],
+      listSessions: async () => [{ id: 's1', title: '演示任务', workspace: '', mode: 'chat', createdAt: '', updatedAt: '', approvalMode: 'ask' }],
       listMessages: async () => [], listAudit: async () => ({ toolCalls: [], approvals: [] }),
       listRunHistory: async () => [], listProjects: async () => [],
       listModels: async () => ({ profiles: [{ id: 'm', name: 'Mock', baseURL: 'https://mock.example/v1', model: 'mock-model', hasApiKey: true, keyStatus: 'available' }], defaultProfileId: 'm', storageMode: 'memory-only', configStatus: 'valid' }),

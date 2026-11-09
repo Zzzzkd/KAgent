@@ -155,7 +155,7 @@ describe('SQLite conversation storage', () => {
       expect(again.getSession(chat.id)?.title).toBe('纯聊天会话');
     } finally { again.close(); }
     const check = new Database(file, { readonly: true });
-    try { expect(check.pragma('user_version', { simple: true })).toBe(13); } finally { check.close(); }
+    try { expect(check.pragma('user_version', { simple: true })).toBe(14); } finally { check.close(); }
   });
 
   it('persists sessions, workspace and ordered messages across reopen', () => {
@@ -215,7 +215,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(13);
+    expect(check.pragma('user_version', { simple: true })).toBe(14);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -264,7 +264,8 @@ describe('SQLite conversation storage', () => {
         tool_call_id TEXT NOT NULL REFERENCES tool_calls_v2(id) ON DELETE CASCADE,
         operation TEXT NOT NULL CHECK (operation IN ('create', 'modify')),
         status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed')), created_at TEXT NOT NULL);
-      INSERT INTO approvals_v2 SELECT * FROM approvals ORDER BY rowid;
+      INSERT INTO approvals_v2 (id, session_id, tool_call_id, operation, status, created_at)
+        SELECT id, session_id, tool_call_id, operation, status, created_at FROM approvals ORDER BY rowid;
       DROP TABLE approvals; DROP TABLE tool_calls;
       ALTER TABLE tool_calls_v2 RENAME TO tool_calls; ALTER TABLE approvals_v2 RENAME TO approvals;
       CREATE INDEX tool_calls_session_id ON tool_calls(session_id); CREATE INDEX approvals_session_id ON approvals(session_id);
@@ -294,7 +295,7 @@ describe('SQLite conversation storage', () => {
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-      expect(check.pragma('user_version', { simple: true })).toBe(13);
+      expect(check.pragma('user_version', { simple: true })).toBe(14);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });

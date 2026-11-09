@@ -81,7 +81,7 @@ export function runWindowCommand(window: BrowserWindow, command: WindowCommand):
       dialog.showMessageBox({
         type: 'info', title: '关于 KAgent',
         message: `KAgent ${app.getVersion()}`,
-        detail: '本地优先的桌面 Agent：会话与文件都保存在本机，文件修改需要逐次批准。'
+        detail: '本地优先的桌面 Agent：会话与文件都保存在本机，文件修改默认逐次批准，可在会话内切换审批模式。'
       });
       return;
     default:

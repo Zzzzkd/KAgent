@@ -8,6 +8,7 @@ import { FileChangeStore } from './file-change-store';
 import { RunToolStore } from './run-tool-store';
 import { ProjectStore } from './project-store';
 import { ManagedWorktreeStore } from './managed-worktree-store';
+import type { ApprovalMode } from '../../shared/api';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -15,6 +16,7 @@ export interface Session {
   title: string;
   workspacePath: string;
   modelProfileId: string | null;
+  approvalMode: ApprovalMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,9 +36,15 @@ export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propo
 export type AuditToolStatus = 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown';
 export interface ToolCallRecord { id: string; sessionId: string; name: AuditToolName; status: AuditToolStatus; createdAt: string }
-export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus; createdAt: string }
+export type ApprovalDecisionSource = 'user' | 'policy';
+export type ApprovalPolicyCode = 'low_risk' | 'full_access';
+export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus;
+  decidedBy: ApprovalDecisionSource; policyCode: ApprovalPolicyCode | null; createdAt: string }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
+const approvalModes = new Set<ApprovalMode>(['ask', 'smart', 'full']);
+const decisionSources = new Set<ApprovalDecisionSource>(['user', 'policy']);
+const policyCodes = new Set<ApprovalPolicyCode>(['low_risk', 'full_access']);
 const MAX_DRAFT_BYTES = 64 * 1024;
 const MAX_PREFERENCE_BYTES = 4096;
 const PREFERENCE_KEY = /^[a-z0-9._-]{1,64}$/;
@@ -166,7 +174,8 @@ export class SqliteStore {
             status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown')),
             created_at TEXT NOT NULL
           );
-          INSERT INTO approvals_v3 SELECT * FROM approvals ORDER BY rowid;
+          INSERT INTO approvals_v3 (id, session_id, tool_call_id, operation, status, created_at)
+            SELECT id, session_id, tool_call_id, operation, status, created_at FROM approvals ORDER BY rowid;
           DROP TABLE approvals;
           DROP TABLE tool_calls;
           ALTER TABLE tool_calls_v3 RENAME TO tool_calls;
@@ -210,7 +219,10 @@ export class SqliteStore {
             status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown')),
             created_at TEXT NOT NULL
           );
-          INSERT INTO approvals_v8 SELECT * FROM approvals ORDER BY rowid;
+          -- Explicit columns: a later schema adds source columns, and a replayed
+          -- migration from a rolled-back user_version must not copy them here.
+          INSERT INTO approvals_v8 (id, session_id, tool_call_id, operation, status, created_at)
+            SELECT id, session_id, tool_call_id, operation, status, created_at FROM approvals ORDER BY rowid;
           DROP TABLE approvals;
           DROP TABLE tool_calls;
           ALTER TABLE tool_calls_v8 RENAME TO tool_calls;
@@ -238,6 +250,21 @@ export class SqliteStore {
         `);
       }
       if (version < 13) ManagedWorktreeStore.migrate(this.db);
+      if (version < 14) {
+        const sessionColumns = this.db.pragma('table_info(sessions)') as { name: string }[];
+        if (!sessionColumns.some(column => column.name === 'approval_mode')) {
+          this.db.exec("ALTER TABLE sessions ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'ask' CHECK (approval_mode IN ('ask', 'smart', 'full'));");
+        }
+        const approvalColumns = this.db.pragma('table_info(approvals)') as { name: string }[];
+        if (!approvalColumns.some(column => column.name === 'decided_by')) {
+          this.db.exec("ALTER TABLE approvals ADD COLUMN decided_by TEXT NOT NULL DEFAULT 'user' CHECK (decided_by IN ('user', 'policy'));");
+        }
+        if (!approvalColumns.some(column => column.name === 'policy_code')) {
+          this.db.exec("ALTER TABLE approvals ADD COLUMN policy_code TEXT CHECK (policy_code IS NULL OR policy_code IN ('low_risk', 'full_access'));");
+        }
+        VerificationStore.migrateApprovalAudit(this.db);
+        this.db.exec('PRAGMA user_version = 14;');
+      }
     })();
   }
 
@@ -276,9 +303,10 @@ export class SqliteStore {
     const modelProfileId = input.modelProfileId ?? null;
     if (modelProfileId !== null && !uuid.test(modelProfileId)) throw new TypeError('Invalid modelProfileId');
     const now = new Date().toISOString();
-    const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, modelProfileId, createdAt: now, updatedAt: now };
-    this.db.prepare('INSERT INTO sessions (id, title, workspace_path, model_profile_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(session.id, session.title, session.workspacePath, session.modelProfileId, session.createdAt, session.updatedAt);
+    const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, modelProfileId,
+      approvalMode: 'ask', createdAt: now, updatedAt: now };
+    this.db.prepare('INSERT INTO sessions (id, title, workspace_path, model_profile_id, approval_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(session.id, session.title, session.workspacePath, session.modelProfileId, session.approvalMode, session.createdAt, session.updatedAt);
     // Created-directly bound sessions join their canonical project the same way
     // bindWorkspace does; unresolvable paths stay ungrouped.
     if (session.workspacePath) this.projects.attachWorkspace(session.id, session.workspacePath, now);
@@ -287,12 +315,12 @@ export class SqliteStore {
 
   getSession(id: string): Session | undefined {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
+      approval_mode AS approvalMode, created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
   }
 
   listSessions(): Session[] {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
+      approval_mode AS approvalMode, project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
   }
 
@@ -320,7 +348,7 @@ export class SqliteStore {
       params.push(input.cursor.updatedAt, input.cursor.updatedAt, input.cursor.id);
     }
     const rows = this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
+      approval_mode AS approvalMode, project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE ${where}
       ORDER BY updated_at DESC, id DESC LIMIT ?`).all(...params, input.limit + 1) as Session[];
     const more = rows.length > input.limit;
@@ -340,7 +368,7 @@ export class SqliteStore {
     const archivedClause = scope === 'active' ? 'archived_at IS NULL' : scope === 'archived' ? 'archived_at IS NOT NULL' : '1=1';
     const like = '%' + query.replace(/[\\%_]/g, ch => '\\' + ch) + '%';
     return this.db.prepare(`SELECT s.id, s.title, s.workspace_path AS workspacePath, s.model_profile_id AS modelProfileId,
-      s.project_id AS projectId, s.pinned_at AS pinnedAt, s.archived_at AS archivedAt,
+      s.approval_mode AS approvalMode, s.project_id AS projectId, s.pinned_at AS pinnedAt, s.archived_at AS archivedAt,
       s.created_at AS createdAt, s.updated_at AS updatedAt FROM sessions s
       WHERE ${archivedClause.replace(/archived_at/g, 's.archived_at')}
       AND (s.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m
@@ -395,6 +423,12 @@ export class SqliteStore {
   setSessionModelProfile(id: string, profileId: string | null): boolean {
     if (profileId !== null && (typeof profileId !== 'string' || !uuid.test(profileId))) throw new TypeError('Invalid profileId');
     return this.db.prepare('UPDATE sessions SET model_profile_id = ? WHERE id = ?').run(profileId, id).changes > 0;
+  }
+
+  /** Session-scoped approval policy; the renderer supplies an enum, never a path or command. */
+  setSessionApprovalMode(id: string, mode: ApprovalMode): boolean {
+    if (!uuid.test(id) || !approvalModes.has(mode)) throw new TypeError('Invalid approval mode');
+    return this.db.prepare('UPDATE sessions SET approval_mode = ? WHERE id = ?').run(mode, id).changes > 0;
   }
 
   /** Removing a profile detaches its sessions instead of silently retargeting them. */
@@ -465,12 +499,19 @@ export class SqliteStore {
     if (!this.db.prepare("UPDATE tool_calls SET status = ? WHERE id = ? AND status = 'started'").run(input.status, input.id).changes) throw new Error('Tool call not pending');
   }
 
-  addApproval(input: { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify' }): ApprovalRecord {
-    validateInput(input, ['id', 'sessionId', 'toolCallId', 'operation']);
+  addApproval(input: { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify';
+    decidedBy?: ApprovalDecisionSource; policyCode?: ApprovalPolicyCode | null }): ApprovalRecord {
+    validateInput(input, ['id', 'sessionId', 'toolCallId', 'operation', 'decidedBy', 'policyCode'], [], ['decidedBy', 'policyCode']);
     if (![input.id, input.sessionId, input.toolCallId].every(id => uuid.test(id)) || !['create', 'modify'].includes(input.operation)) throw new TypeError('Invalid audit input');
-    const record: ApprovalRecord = { ...input, status: 'pending', createdAt: new Date().toISOString() };
+    const decidedBy = input.decidedBy ?? 'user';
+    const policyCode = input.policyCode ?? null;
+    if (!decisionSources.has(decidedBy) || (policyCode !== null && !policyCodes.has(policyCode)) ||
+        (decidedBy === 'policy') !== (policyCode !== null)) throw new TypeError('Invalid approval source');
+    const record: ApprovalRecord = { id: input.id, sessionId: input.sessionId, toolCallId: input.toolCallId,
+      operation: input.operation, status: 'pending', decidedBy, policyCode, createdAt: new Date().toISOString() };
     if (!this.db.prepare('SELECT 1 FROM tool_calls WHERE id = ? AND session_id = ?').get(input.toolCallId, input.sessionId)) throw new Error('Tool call not found');
-    this.db.prepare('INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?)').run(record.id, record.sessionId, record.toolCallId, record.operation, record.status, record.createdAt);
+    this.db.prepare('INSERT INTO approvals (id,session_id,tool_call_id,operation,status,decided_by,policy_code,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(record.id, record.sessionId, record.toolCallId, record.operation, record.status, record.decidedBy, record.policyCode, record.createdAt);
     return record;
   }
 
@@ -497,7 +538,7 @@ export class SqliteStore {
   }
 
   listApprovals(sessionId: string): ApprovalRecord[] {
-    return this.db.prepare('SELECT id, session_id AS sessionId, tool_call_id AS toolCallId, operation, status, created_at AS createdAt FROM approvals WHERE session_id = ? ORDER BY rowid').all(sessionId) as ApprovalRecord[];
+    return this.db.prepare('SELECT id, session_id AS sessionId, tool_call_id AS toolCallId, operation, status, decided_by AS decidedBy, policy_code AS policyCode, created_at AS createdAt FROM approvals WHERE session_id = ? ORDER BY rowid').all(sessionId) as ApprovalRecord[];
   }
 
   close(): void { this.db.close(); }

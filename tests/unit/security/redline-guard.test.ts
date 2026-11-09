@@ -59,7 +59,7 @@ describe('红线规范不可修改守卫', () => {
     {
       name: '改写条款措辞',
       expect: '基线未更新',
-      apply: (text) => text.replace('文件修改必须经用户逐次批准后才能写入；未批准不写。', '文件修改可在必要时自动写入。'),
+      apply: (text) => text.replace('文件修改必须获得用户授权：默认「主动询问」模式下每次写入前单独批准；', '文件修改可在必要时自动写入。'),
     },
     {
       name: '删除一条条款',
@@ -125,7 +125,7 @@ describe('红线规范不可修改守卫', () => {
     const before = readFileSync(join(repoRoot, specRelative));
     const root = scratchRepository();
     const specFile = join(root, specRelative);
-    writeFileSync(specFile, readFileSync(specFile, 'utf8').replace('文件修改必须经用户逐次批准后才能写入；未批准不写。', '被改写。'), 'utf8');
+    writeFileSync(specFile, readFileSync(specFile, 'utf8').replace('文件修改必须获得用户授权：默认「主动询问」模式下每次写入前单独批准；', '被改写。'), 'utf8');
     runConsistency(root);
     expect(existsSync(join(repoRoot, specRelative))).toBe(true);
     expect(readFileSync(join(repoRoot, specRelative)).equals(before)).toBe(true);

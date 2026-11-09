@@ -98,6 +98,28 @@ describe('audit IPC', () => {
       expect(setSessionWorkspace).toHaveBeenCalledTimes(1);
     } finally { dispose(); }
   });
+  it('accepts only a session id and a fixed approval mode', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const setSessionApprovalMode = vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000001' });
+    const dispose = registerIpc(window, frame.url, { setSessionApprovalMode } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:setSessionApprovalMode')!;
+      const event = { sender: contents, senderFrame: frame };
+      const id = '00000000-0000-4000-8000-000000000001';
+      for (const mode of ['ask', 'smart', 'full']) {
+        await invoke(event, { sessionId: id, mode });
+        expect(setSessionApprovalMode).toHaveBeenLastCalledWith({ sessionId: id, mode });
+      }
+      // No path, command or extra field may cross this boundary.
+      for (const bad of [{ sessionId: id, mode: 'always' }, { sessionId: id, mode: 'full', path: 'C:\\work' },
+        { sessionId: 'bad', mode: 'full' }, { mode: 'full' }, { sessionId: id }, 'full', 1, undefined]) {
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      }
+      expect(setSessionApprovalMode).toHaveBeenCalledTimes(3);
+    } finally { dispose(); }
+  });
   it('accepts only version-bound verification decisions and bounded log reads', async () => {
     const frame = { url: 'file:///app/index.html' };
     const contents = { mainFrame: frame };

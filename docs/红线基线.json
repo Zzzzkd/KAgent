@@ -1,10 +1,10 @@
 {
   "file": "docs/红线规范.md",
-  "sha256": "c296c1c234f18c40650af1f87182b1f0653cfc3c2ad0a7e3e009934c244fc8f1",
+  "sha256": "3b6ea1998a1b21d54a05e946c5dbe2bff61170a9a0ca14d9963b5678b96da4f1",
   "clauseCount": 49,
   "blockingUnverified": 5,
-  "updatedAt": "2026-11-08T22:45:00+08:00",
-  "reason": "首次建立红线规范文件",
+  "updatedAt": "2026-11-09T00:00:00+08:00",
+  "reason": "R7 改为三档审批模式并登记第 10 节变更记录",
   "note": "红线规范.md 的内容变更必须同时更新本文件的 sha256、clauseCount 与 blockingUnverified，并在 docs/红线规范.md 第 10 节变更记录中登记原因与依据。未登记的改动会让交付门禁的 consistency 检查失败。",
   "hashNormalization": "CRLF 与 LF 统一为 LF 后计算 SHA-256，与 checkout 换行无关"
 }

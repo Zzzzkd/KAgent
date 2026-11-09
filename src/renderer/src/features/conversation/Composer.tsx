@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import type { BranchInfo, ModelProfile, Session } from '../../../../shared/api'
+import type { ApprovalMode, BranchInfo, ModelProfile, Session } from '../../../../shared/api'
 import { Icon } from '../../components/icons'
+import { ApprovalModeMenu } from './ApprovalModeMenu'
 import { ErrorNote } from '../../error-note'
 import { type Issue } from '../../action-state'
 import { actionKey, isPending, type Pending } from '../../action-state'
@@ -31,6 +32,8 @@ export interface ComposerProps {
   canSendMessage: boolean
   canStop: boolean
   canSetSessionModel: boolean
+  approvalMode: ApprovalMode
+  canSetApprovalMode: boolean
   onDraftChange: (text: string) => void
   onRecoverDraft: (index: number) => void
   onSend: (event: React.FormEvent) => void
@@ -40,6 +43,7 @@ export interface ComposerProps {
   onDismissSessionError: () => void
   onOpenSettings: () => void
   onChangeSessionModel: (profileId: string) => Promise<void>
+  onChangeApprovalMode: (mode: ApprovalMode) => Promise<void>
 }
 
 /** Input area: jump button, readiness strip, failed drafts, composer form, model menu. */
@@ -94,6 +98,11 @@ export function Composer(props: ComposerProps): React.JSX.Element {
     {props.readiness.kind !== 'ready' && <div ref={props.readinessRef as React.RefObject<HTMLDivElement>} tabIndex={-1} className={`composer-readiness${props.readinessNudge ? ' nudge' : ''}`} role="status"><span>{props.readiness.message}</span><button type="button" onClick={props.onOpenSettings}>去配置模型</button></div>}
     {session && props.sessionDraft.failed.map((original, index) => <div className="activity-result tone-failure" key={index}>发送失败的草稿（不会覆盖当前输入）：<pre className="activity-full">{original}</pre><button type="button" className="activity-expand" onClick={() => props.onRecoverDraft(index)}>加入当前草稿</button></div>)}
     {session && props.running && props.draft.trim() && <p className="help" role="status">当前任务正在运行，这条草稿尚未发送；任务结束后由你决定是否发送。</p>}
+    {session?.workspace && props.approvalMode === 'full' && <div className="approval-warning" role="status">
+      <Icon name="alert" size={15} />
+      <span>始终授权已开启：本会话的 Agent 修改将直接写入工作区。</span>
+      <button type="button" onClick={() => void props.onChangeApprovalMode('ask')} disabled={!props.canSetApprovalMode || isPending(props.pending, actionKey.sessionApprovalMode(session.id))}>改回主动询问</button>
+    </div>}
     <form className="composer" onSubmit={(event) => props.onSend(event)}>
       <textarea value={props.draft} onChange={(event) => props.onDraftChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !isImeComposing(event.nativeEvent)) { event.preventDefault(); props.onSend(event) } }} disabled={!session || !props.canSendMessage} placeholder={session ? '问任何问题' : '请先新建会话或选择已有会话'} rows={2} aria-label="消息内容" />
       <div className="composer-footer">
@@ -101,9 +110,11 @@ export function Composer(props: ComposerProps): React.JSX.Element {
           <button type="button" className="composer-add" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-label="添加工作区" title={session?.workspace ? `已绑定：${session.workspace}` : '添加工作区（一次性绑定）'}><Icon name="plus" size={16} /></button>
           {session?.workspace
             ? <span className="context-chip" title={session.workspace}><Icon name="folder" size={14} /><span className="truncate">{props.workspaceName}</span></span>
-            : <button type="button" className="context-chip context-chip-action" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-busy={binding} title="绑定后文件内容可能发送至当前模型服务；修改需逐次审批"><Icon name="folder" size={14} /><span>{binding ? '绑定中…' : '未绑定工作区'}</span></button>}
+            : <button type="button" className="context-chip context-chip-action" onClick={() => props.onBindWorkspace()} disabled={!props.canBindWorkspace} aria-busy={binding} title="绑定后文件内容可能发送至当前模型服务；默认每次修改都需要批准"><Icon name="folder" size={14} /><span>{binding ? '绑定中…' : '未绑定工作区'}</span></button>}
           {props.branchInfo && <span className="context-chip" title={props.branchInfo.detached ? `分离 HEAD · ${props.branchInfo.name}` : `当前分支：${props.branchInfo.name}`}><Icon name="branch" size={14} /><span className="truncate">{props.branchInfo.name}</span></span>}
-          <span className="permission-chip" title="文件修改始终需要你逐次批准；未绑定工作区时没有任何文件工具"><Icon name="shield" size={14} />修改需审批</span>
+          <ApprovalModeMenu mode={props.approvalMode} disabled={!session?.workspace || !props.canSetApprovalMode}
+            pending={isPending(props.pending, actionKey.sessionApprovalMode(session?.id ?? ''))}
+            onChange={props.onChangeApprovalMode} />
         </div>
         <div className="composer-actions">
           <div className="composer-model">
@@ -121,6 +132,6 @@ export function Composer(props: ComposerProps): React.JSX.Element {
         </div>
       </div>
     </form>
-    <p className="composer-disclaimer">内容由 AI 生成，请仔细核实；文件修改需逐次批准。</p>
+    <p className="composer-disclaimer">内容由 AI 生成，请仔细核实；默认每次文件修改都需批准，可在输入区切换审批模式。</p>
   </div>
 }

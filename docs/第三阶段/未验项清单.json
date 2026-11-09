@@ -1,7 +1,7 @@
 {
   "appVersion": "0.1.0",
-  "schemaVersion": 13,
-  "updatedAt": "2026-11-08T21:00:00+08:00",
+  "schemaVersion": 14,
+  "updatedAt": "2026-11-09T00:00:00+08:00",
   "note": "第三阶段基础版交付的未验项与不做决定。scripts/delivery-gate.cjs 会核对本文件与 package.json、数据库 schema 版本以及 docs/第三阶段/交付清单.md 的一致性。",
   "items": [
     {
@@ -57,6 +57,15 @@
       "reason": "类型检查、测试、原生探针与安装验证在 Node 22.15.0 与 24.18.0 双矩阵执行；响应式与交互性能门禁只在 Node 24 上运行，Node 22 下的渲染层预算未测量。",
       "evidence": ".github/workflows/windows-ci.yml 的 matrix 条件",
       "recheck": "需要时在 Node 22 矩阵补跑 responsive:ui 与 interaction:ui 并记录 p95。"
+    },
+    {
+      "id": "U-09",
+      "title": "三档审批模式的真实桌面按钮级验收",
+      "decision": "未验",
+      "blocksRelease": false,
+      "reason": "「切换智能授权」「启用始终授权」「切回主动询问」三条按钮级用例已写入 tests/e2e/desktop-acceptance.ps1 与 desktop-labels.json，但本批未在真实桌面实例上执行；自动化覆盖限于 Vitest 单元与集成用例。",
+      "evidence": "tests/e2e/desktop-acceptance.ps1 第 7–9 步；tests/integration/approval-modes.test.ts",
+      "recheck": "在可运行的 Windows 桌面环境执行 pnpm e2e:acceptance，记录界面证据与文件字节核对结果。"
     }
   ]
 }

@@ -5,10 +5,13 @@ import type { VerificationStatus } from '../../shared/agent-protocol';
 export type VerificationDecision = 'pending' | 'approved' | 'rejected' | 'cancelled';
 export type VerificationScope = 'once' | 'run';
 export type VerificationRecordStatus = VerificationStatus | 'running' | 'cancelled';
+export type ApprovalDecisionSource = 'user' | 'policy';
+export type ApprovalPolicyCode = 'low_risk' | 'full_access';
 export interface VerificationApprovalRecord {
   id: string; runId: string; projectId: string; profileDigest: string;
   proposalVersion: string; decision: VerificationDecision;
-  scope: VerificationScope | null; expiresAt: string | null; createdAt: string;
+  scope: VerificationScope | null; expiresAt: string | null;
+  decidedBy: ApprovalDecisionSource; policyCode: ApprovalPolicyCode | null; createdAt: string;
 }
 export interface VerificationRecord {
   id: string; runId: string; approvalId: string; fingerprint: string;
@@ -68,31 +71,59 @@ export class VerificationStore {
     if (!columns.some(column => column.name === 'fingerprint')) throw new Error('Invalid verification schema');
   }
 
+  /** v14: distinguish a user decision from a deterministic policy decision. */
+  static migrateApprovalAudit(db: Database.Database): void {
+    // A database without the table (an incomplete earlier migration) has nothing
+    // to extend; the table is created by the v7 migration when it is missing.
+    const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'verification_approvals'")
+      .get() as { name: string } | undefined;
+    if (!table) return;
+    const columns = db.pragma('table_info(verification_approvals)') as { name: string }[];
+    if (!columns.some(column => column.name === 'decided_by')) {
+      db.exec("ALTER TABLE verification_approvals ADD COLUMN decided_by TEXT NOT NULL DEFAULT 'user' CHECK (decided_by IN ('user', 'policy'));");
+    }
+    if (!columns.some(column => column.name === 'policy_code')) {
+      db.exec("ALTER TABLE verification_approvals ADD COLUMN policy_code TEXT CHECK (policy_code IS NULL OR policy_code IN ('low_risk', 'full_access'));");
+    }
+  }
+
   createApproval(input: { runId: string; projectId: string; profileDigest: string; proposalVersion: string }): VerificationApprovalRecord {
     if (!input.projectId || !digest.test(input.profileDigest) || !digest.test(input.proposalVersion) ||
         !this.db.prepare('SELECT 1 FROM runs WHERE id = ?').get(input.runId)) throw new TypeError('Invalid verification approval');
     const id = randomUUID(), createdAt = new Date().toISOString();
-    this.db.prepare("INSERT INTO verification_approvals VALUES (?,?,?,?,?,'pending',NULL,NULL,?)")
+    this.db.prepare("INSERT INTO verification_approvals (id,run_id,project_id,profile_digest,proposal_version,decision,scope,expires_at,created_at) VALUES (?,?,?,?,?,'pending',NULL,NULL,?)")
       .run(id, input.runId, input.projectId, input.profileDigest, input.proposalVersion, createdAt);
     return this.getApproval(id)!;
   }
 
   getApproval(id: string): VerificationApprovalRecord | undefined {
-    return this.db.prepare('SELECT id,run_id AS runId,project_id AS projectId,profile_digest AS profileDigest,proposal_version AS proposalVersion,decision,scope,expires_at AS expiresAt,created_at AS createdAt FROM verification_approvals WHERE id = ?')
+    return this.db.prepare('SELECT id,run_id AS runId,project_id AS projectId,profile_digest AS profileDigest,proposal_version AS proposalVersion,decision,scope,expires_at AS expiresAt,decided_by AS decidedBy,policy_code AS policyCode,created_at AS createdAt FROM verification_approvals WHERE id = ?')
       .get(id) as VerificationApprovalRecord | undefined;
   }
 
-  decide(id: string, proposalVersion: string, decision: Exclude<VerificationDecision, 'pending'>, scope?: VerificationScope): VerificationApprovalRecord {
+  decide(id: string, proposalVersion: string, decision: Exclude<VerificationDecision, 'pending'>, scope?: VerificationScope,
+    decidedBy: ApprovalDecisionSource = 'user', policyCode: ApprovalPolicyCode | null = null): VerificationApprovalRecord {
     const saved = this.getApproval(id);
     if (!saved || saved.proposalVersion !== proposalVersion || saved.decision !== 'pending' ||
         !['approved', 'rejected', 'cancelled'].includes(decision) ||
-        (decision === 'approved' ? !['once', 'run'].includes(scope!) : scope !== undefined))
+        (decision === 'approved' ? !['once', 'run'].includes(scope!) : scope !== undefined) ||
+        !['user', 'policy'].includes(decidedBy) ||
+        (policyCode !== null && !['low_risk', 'full_access'].includes(policyCode)) ||
+        (decidedBy === 'policy') !== (policyCode !== null))
       throw new TypeError('Invalid verification decision');
     const expiresAt = decision === 'approved' && scope === 'run' ? new Date(Date.now() + 60 * 60_000).toISOString() : null;
-    const updated = this.db.prepare("UPDATE verification_approvals SET decision=?,scope=?,expires_at=? WHERE id=? AND decision='pending'")
-      .run(decision, decision === 'approved' ? scope : null, expiresAt, id);
+    const updated = this.db.prepare("UPDATE verification_approvals SET decision=?,scope=?,expires_at=?,decided_by=?,policy_code=? WHERE id=? AND decision='pending'")
+      .run(decision, decision === 'approved' ? scope : null, expiresAt, decidedBy, policyCode, id);
     if (updated.changes !== 1) throw new Error('Verification decision conflict');
     return this.getApproval(id)!;
+  }
+
+  /** A mode change makes every reusable "run" approval stale for this session. */
+  expireReusableForSession(sessionId: string): void {
+    this.db.prepare(`UPDATE verification_approvals SET expires_at = ?
+      WHERE decision = 'approved' AND scope = 'run' AND expires_at > ?
+        AND run_id IN (SELECT id FROM runs WHERE session_id = ?)`)
+      .run(new Date().toISOString(), new Date().toISOString(), sessionId);
   }
 
   reusableApproval(runId: string, projectId: string, profileDigest: string, proposalVersion: string): VerificationApprovalRecord | undefined {

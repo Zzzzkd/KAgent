@@ -66,9 +66,9 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
     }
     options.onEvent?.(event);
   };
-  const approveTool: AgentOptions['approveTool'] = async (tool, args, signal) => {
+  const approveTool: AgentOptions['approveTool'] = async (tool, args, signal, callId) => {
     if (tool.definition.function.name !== 'run_verification') {
-      return options.approveTool ? options.approveTool(tool, args, signal)
+      return options.approveTool ? options.approveTool(tool, args, signal, callId)
         : failure('approval_required', 'Approval is unavailable.');
     }
     const profileId = args.profileId as string;

@@ -240,7 +240,7 @@ describe('DesktopBackend integration', () => {
     ]);
     expect(before.approvals).toMatchObject([{ id: proposal.id, toolCallId: before.toolCalls[1].id, operation: 'modify', status: 'rejected' }]);
     expect(Object.keys(before.toolCalls[0]).sort()).toEqual(['createdAt', 'id', 'name', 'sessionId', 'status']);
-    expect(Object.keys(before.approvals[0]).sort()).toEqual(['createdAt', 'id', 'operation', 'sessionId', 'status', 'toolCallId']);
+    expect(Object.keys(before.approvals[0]).sort()).toEqual(['createdAt', 'decidedBy', 'id', 'operation', 'sessionId', 'status', 'toolCallId']);
     for (const secret of ['original', 'updated', 'note.txt', 'test-key', 'private prompt', 'Update note', workspace]) expect(JSON.stringify(before)).not.toContain(secret);
     const other = await backend.createSession(workspace);
     expect(await backend.listAudit(other.id)).toEqual({ toolCalls: [], approvals: [] });

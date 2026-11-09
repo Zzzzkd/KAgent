@@ -75,7 +75,9 @@ export class VerificationService {
   }
 
   async execute(input: { runId: string; profileId: string; signal?: AbortSignal;
-    requestApproval: (request: VerificationApprovalRequest) => Promise<VerificationApprovalResponse> }): Promise<VerificationServiceOutcome> {
+    requestApproval: (request: VerificationApprovalRequest) => Promise<VerificationApprovalResponse>;
+    /** Trusted policy hook: non-null auto-approves without a user-facing card. */
+    autoApprove?: () => { policy: 'full_access' } | null }): Promise<VerificationServiceOutcome> {
     if (executionBusy || this.cleanupUncertain) throw new Error('Verification execution unavailable');
     const selected = this.profiles.get(input.profileId);
     const run = this.options.store.runs.get(input.runId);
@@ -114,32 +116,44 @@ export class VerificationService {
       if (!approval) {
         approval = this.options.store.verifications.createApproval({ runId: input.runId,
           projectId: profile.projectId, profileDigest: profile.digest, proposalVersion });
-        this.options.store.runs.append(input.runId, { type: 'approval_pending', approvalId: approval.id,
-          proposalVersion, permission: 'verification' });
-        let response: VerificationApprovalResponse;
-        try {
-          response = await input.requestApproval({ approvalId: approval.id, proposalVersion,
-            projectId: profile.projectId, profileId: profile.id, profileDigest: profile.digest,
-            commandSummary: this.commandSummary(profile), runtimeVersion: profile.runtimeVersion,
-            timeoutMs: profile.timeoutMs, network: 'disabled', outputPolicy: 'private-log-10mib-7d' });
-        } catch (error) {
-          this.options.store.verifications.decide(approval.id, proposalVersion, 'cancelled');
-          this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id, decision: 'cancelled' });
-          throw error;
+        const auto = input.autoApprove?.() ?? null;
+        if (auto) {
+          // Never reuse a run-scoped approval in this branch: "full" writes a
+          // one-shot decision so switching back to ask cannot inherit consent.
+          approval = this.options.store.verifications.decide(approval.id, proposalVersion,
+            'approved', 'once', 'policy', auto.policy);
+          this.options.store.runs.append(input.runId, { type: 'approval_auto', approvalId: approval.id,
+            proposalVersion, permission: 'verification', mode: 'full', policy: auto.policy });
+          this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id,
+            decision: 'approved' });
+        } else {
+          this.options.store.runs.append(input.runId, { type: 'approval_pending', approvalId: approval.id,
+            proposalVersion, permission: 'verification' });
+          let response: VerificationApprovalResponse;
+          try {
+            response = await input.requestApproval({ approvalId: approval.id, proposalVersion,
+              projectId: profile.projectId, profileId: profile.id, profileDigest: profile.digest,
+              commandSummary: this.commandSummary(profile), runtimeVersion: profile.runtimeVersion,
+              timeoutMs: profile.timeoutMs, network: 'disabled', outputPolicy: 'private-log-10mib-7d' });
+          } catch (error) {
+            this.options.store.verifications.decide(approval.id, proposalVersion, 'cancelled');
+            this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id, decision: 'cancelled' });
+            throw error;
+          }
+          if (response.approvalId !== approval.id || response.proposalVersion !== proposalVersion ||
+              !['approved', 'rejected'].includes(response.decision) ||
+              response.decision === 'approved' && !['once', 'run'].includes(response.scope!)) {
+            this.options.store.verifications.decide(approval.id, proposalVersion, 'cancelled');
+            this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id, decision: 'cancelled' });
+            throw new TypeError('Invalid verification approval response');
+          }
+          const decision = input.signal?.aborted ? 'cancelled' : response.decision;
+          approval = this.options.store.verifications.decide(approval.id, proposalVersion,
+            decision, decision === 'approved' ? response.scope : undefined);
+          this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id,
+            decision });
+          if (decision !== 'approved') return { status: 'not_run', approvalId: approval.id };
         }
-        if (response.approvalId !== approval.id || response.proposalVersion !== proposalVersion ||
-            !['approved', 'rejected'].includes(response.decision) ||
-            response.decision === 'approved' && !['once', 'run'].includes(response.scope!)) {
-          this.options.store.verifications.decide(approval.id, proposalVersion, 'cancelled');
-          this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id, decision: 'cancelled' });
-          throw new TypeError('Invalid verification approval response');
-        }
-        const decision = input.signal?.aborted ? 'cancelled' : response.decision;
-        approval = this.options.store.verifications.decide(approval.id, proposalVersion,
-          decision, decision === 'approved' ? response.scope : undefined);
-        this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id,
-          decision });
-        if (decision !== 'approved') return { status: 'not_run', approvalId: approval.id };
       }
       if (input.signal?.aborted) return { status: 'not_run', approvalId: approval.id };
       const fingerprint = verificationFingerprint(snapshot.manifestHash, profile, this.options.sandboxPolicyVersion);

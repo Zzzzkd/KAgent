@@ -126,6 +126,43 @@ describe('verification orchestration', () => {
     } finally { f.store.close(); }
   });
 
+  it('auto-approves a verification run only through the policy hook, and never reuses it', async () => {
+    const f = fixture(async options => { await options.prepareSnapshot(f.helperFolder); return exited(); });
+    try {
+      const profile = await f.register();
+      let asked = 0;
+      const result = await f.service.execute({ runId: f.run.id, profileId: profile.id,
+        requestApproval: async request => { asked++; return approve(request); },
+        autoApprove: () => ({ policy: 'full_access' as const }) });
+      expect(result.status).toBe('passed');
+      // The policy hook replaces the user card entirely.
+      expect(asked).toBe(0);
+      if (!('record' in result)) throw new Error('Missing record');
+      const approvals = f.store.verifications.getApproval(result.record.approvalId)!;
+      expect(approvals).toMatchObject({ decision: 'approved', scope: 'once', decidedBy: 'policy', policyCode: 'full_access' });
+      const events = f.store.runs.listEvents(f.run.id).filter(event => event.type === 'approval_auto');
+      expect(events).toHaveLength(1);
+      // A one-shot approval is never reusable, so switching back to asking is safe.
+      expect(f.store.verifications.reusableApproval(f.run.id, 'project-one', approvals.profileDigest, approvals.proposalVersion)).toBeUndefined();
+    } finally { f.store.close(); }
+  });
+
+  it('still asks for a verification run when the policy hook declines', async () => {
+    const f = fixture(async options => { await options.prepareSnapshot(f.helperFolder); return exited(); });
+    try {
+      const profile = await f.register();
+      let asked = 0;
+      const result = await f.service.execute({ runId: f.run.id, profileId: profile.id,
+        requestApproval: async request => { asked++; return approve(request); },
+        autoApprove: () => null });
+      expect(result.status).toBe('passed');
+      expect(asked).toBe(1);
+      if (!('record' in result)) throw new Error('Missing record');
+      const approvals = f.store.verifications.getApproval(result.record.approvalId)!;
+      expect(approvals).toMatchObject({ decidedBy: 'user', policyCode: null });
+    } finally { f.store.close(); }
+  });
+
   it('requires new approval after a sandbox policy change and rejects changed runtime bytes', async () => {
     const f = fixture(async options => { await options.prepareSnapshot(f.helperFolder); return exited(); });
     try {

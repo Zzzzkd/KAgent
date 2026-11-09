@@ -18,11 +18,12 @@ import { revertEdits, unifiedDiff } from '../workspace/revert-plan';
 import { LIMITS, listFiles, readFileChunk, searchFiles } from '../tools/read-only';
 import { defineTool } from '../tools/registry';
 import { ChangeApprovalManager, MAX_MODEL_CHANGE_BYTES } from '../permissions/change-approval';
+import { decideFileWrite, decideVerification } from '../permissions/approval-policy';
 import { FileRecoveryStore, RECOVERY_DIRECTORY } from '../permissions/file-recovery';
 import { ArtifactStore } from '../execution/artifact-store';
 import type { VerificationApprovalRequest, VerificationApprovalResponse, VerificationService } from '../execution/verification-service';
 import { SafeAppError } from '../ipc/register';
-import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, ManagedWorkspaceView, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView, VerificationLogPage } from '../../shared/api';
+import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, ApprovalMode, AuditSummary, ManagedWorkspaceView, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView, VerificationLogPage } from '../../shared/api';
 import type { ApplicationBackend } from './service';
 import type { ResolvedModel } from './model-config';
 
@@ -64,6 +65,10 @@ export class DesktopBackend implements ApplicationBackend {
     } catch { this.settingsState = 'corrupt'; this.corruptOriginal = bytes; }
   }
   private ensureOpen(): void { if (this.closing) throw new SafeAppError('应用正在关闭。'); }
+  /** Read once per tool call; a mode switch never rewrites an in-flight decision. */
+  private approvalMode(sessionId: string): ApprovalMode {
+    return this.store.getSession(sessionId)?.approvalMode ?? 'ask';
+  }
   getSetting(key: string): string | undefined { this.ensureOpen(); return this.settings[key]; }
   getSettingsState(): 'valid' | 'missing' | 'corrupt' { this.ensureOpen(); return this.settingsState; }
   requireConfiguredTarget(): void {
@@ -101,11 +106,13 @@ export class DesktopBackend implements ApplicationBackend {
       if (!renamed) { try { unlinkSync(tmp); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } }
     }
   }
-  private session(s: { id: string; title: string; workspacePath: string; modelProfileId: string | null; createdAt: string; updatedAt: string;
+  private session(s: { id: string; title: string; workspacePath: string; modelProfileId: string | null; approvalMode: ApprovalMode;
+    createdAt: string; updatedAt: string;
     projectId?: string | null; pinnedAt?: string | null; archivedAt?: string | null }): Session {
     // The empty workspacePath is the single source of truth for chat-only sessions.
     return { id: s.id, title: s.title, workspace: s.workspacePath, mode: s.workspacePath ? 'workspace' : 'chat', createdAt: s.createdAt, updatedAt: s.updatedAt,
-      modelProfileId: s.modelProfileId ?? null, projectId: s.projectId ?? null, pinnedAt: s.pinnedAt ?? null, archivedAt: s.archivedAt ?? null };
+      modelProfileId: s.modelProfileId ?? null, approvalMode: s.approvalMode ?? 'ask',
+      projectId: s.projectId ?? null, pinnedAt: s.pinnedAt ?? null, archivedAt: s.archivedAt ?? null };
   }
   async listSessions(): Promise<Session[]> { this.ensureOpen(); return this.store.listSessions().map(s => this.session(s)); }
   async listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }) {
@@ -474,6 +481,22 @@ export class DesktopBackend implements ApplicationBackend {
     if (!updated) throw new SafeAppError('会话不存在。');
     return this.session(updated);
   }
+  /** Only later tool calls observe a new mode; pending approvals still need a user answer.
+   *  Leaving "full" also invalidates reusable run-scoped verification approvals. */
+  async setSessionApprovalMode(sessionId: string, mode: ApprovalMode): Promise<Session> {
+    this.ensureOpen();
+    if (!['ask', 'smart', 'full'].includes(mode)) throw new SafeAppError('无效的审批模式。');
+    const current = this.store.getSession(sessionId);
+    if (!current) throw new SafeAppError('会话不存在。');
+    // A chat-only session has no file tools, so there is nothing to authorize;
+    // refusing keeps a later workspace bind from inheriting a wider mode.
+    if (!current.workspacePath && mode !== 'ask') throw new SafeAppError('请先绑定工作区再切换审批模式。');
+    if (!this.store.setSessionApprovalMode(sessionId, mode)) throw new SafeAppError('会话不存在。');
+    if (mode !== 'full') this.store.verifications.expireReusableForSession(sessionId);
+    const updated = this.store.getSession(sessionId);
+    if (!updated) throw new SafeAppError('会话不存在。');
+    return this.session(updated);
+  }
   /** Attaches a root exactly once. Refuse while a task is running so an in-flight turn
    * cannot gain file tools mid-stream; refuse once any audit record exists. */
   async bindSessionWorkspace(sessionId: string, root: string): Promise<Session> {
@@ -492,7 +515,7 @@ export class DesktopBackend implements ApplicationBackend {
     // Explicitly project the allowed fields, even if storage records grow later.
     return {
       toolCalls: this.store.listToolCalls(sessionId).map(({ id, sessionId, name, status, createdAt }) => ({ id, sessionId, name, status, createdAt })),
-      approvals: this.store.listApprovals(sessionId).map(({ id, sessionId, toolCallId, operation, status, createdAt }) => ({ id, sessionId, toolCallId, operation, status, createdAt })),
+      approvals: this.store.listApprovals(sessionId).map(({ id, sessionId, toolCallId, operation, status, decidedBy, createdAt }) => ({ id, sessionId, toolCallId, operation, status, decidedBy, createdAt })),
     };
   }
   async listRunHistory(sessionId: string): Promise<RunHistoryItem[]> {
@@ -587,6 +610,12 @@ export class DesktopBackend implements ApplicationBackend {
             const proposal = event.proposal as { id: string; proposalVersion: string };
             this.store.runs.append(runId, { type: 'approval_pending', approvalId: proposal.id,
               proposalVersion: proposal.proposalVersion, permission: 'file_write' });
+          } else if (event.type === 'approval_auto') {
+            const proposal = event.proposal as { id: string; proposalVersion: string };
+            this.store.runs.append(runId, { type: 'approval_auto', approvalId: proposal.id,
+              proposalVersion: proposal.proposalVersion,
+              permission: event.permission as 'file_write' | 'verification',
+              mode: event.mode as 'smart' | 'full', policy: event.policy as 'low_risk' | 'full_access' });
           } else if (event.type === 'approval_result') {
             const proposal = event.proposal as { id: string; status: string };
             const decision = proposal.status === 'rejected' ? 'rejected' : proposal.status === 'cancelled' ? 'cancelled' : 'approved';
@@ -697,7 +726,9 @@ export class DesktopBackend implements ApplicationBackend {
       const verification: VerificationBridge | undefined = registration && toolCalls === 'verified'
         ? { profileIds: registration.profileIds,
           execute: (profileId, signal) => registration.service.execute({ runId, profileId, signal,
-            requestApproval: request => this.awaitVerificationApproval(sessionId, request, signal, emit) }),
+            requestApproval: request => this.awaitVerificationApproval(sessionId, request, signal, emit),
+            autoApprove: () => decideVerification(this.approvalMode(sessionId)).auto
+              ? { policy: 'full_access' as const } : null }),
           readLog: record => registration.service.readLogExcerpt(runId, record.id) }
         : undefined;
       const historyWindow = selectHistoryWindow(messages, toolCalls === 'unavailable' ? [] : tools.map(t => t.definition),
@@ -710,7 +741,19 @@ export class DesktopBackend implements ApplicationBackend {
       const savedMessage = this.store.addMessage({ sessionId, role: 'user', content });
       emit({ type: 'message_saved', sessionId, messageId: savedMessage?.id });
       const { result, summary } = await runCoordinatedAgent({ provider, messages, tools,
-        verification, capabilities, signal: controller.signal, onEvent: event => {
+        verification, capabilities, signal: controller.signal,
+        autoDecision: (tool, args) => {
+          const mode = this.approvalMode(sessionId);
+          if (tool.definition.function.name === 'run_verification') return decideVerification(mode).auto;
+          if (tool.permission !== 'file_write') return false;
+          const input = args as { path?: unknown; operation?: unknown; content?: unknown };
+          if (typeof input.path !== 'string') return false;
+          const operation = tool.definition.function.name === 'propose_file_change' && input.operation === 'create'
+            ? 'create' : 'modify';
+          const bytes = typeof input.content === 'string' ? Buffer.byteLength(input.content, 'utf8') : 0;
+          return decideFileWrite({ mode, relativePath: input.path, operation, bytes }).auto;
+        },
+        onEvent: event => {
         if (event.type === 'tool_start') {
           const names: AuditToolName[] = ['list_files', 'read_file', 'search_files', 'propose_file_change', 'propose_file_patch', 'run_verification'];
           const name = names.includes(event.name as AuditToolName) ? event.name as AuditToolName : 'unknown';
@@ -742,12 +785,16 @@ export class DesktopBackend implements ApplicationBackend {
         }
         emit({ ...event, sessionId });
         if (approvalAuditFailed) controller.abort();
-      }, approveTool: chatOnly ? undefined : async (_tool: AgentTool, args: any, signal: AbortSignal) => {
+      }, approveTool: chatOnly ? undefined : async (_tool: AgentTool, args: any, signal: AbortSignal, callId?: string) => {
         // Defense in depth: a chat-only session must never reach the approval path.
         if (!workspace) return { ok: false, error: { code: 'approval_unavailable', message: 'Approval is unavailable.' } };
         if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'Cancelled.' } };
+        // An auto-approved call emits no "awaiting approval" event, so the audit
+        // record is resolved from the call id instead of that event.
+        const toolAuditId = (callId ? activeCalls.get(callId) : undefined) ?? approvalCallId;
         // Proposal inspection is read-only. Stop waiting on cancellation, but always
         // observe the late result/rejection; it must never resume the approval flow.
+        const mode = this.approvalMode(sessionId);
         const proposal = await new Promise<Awaited<ReturnType<ChangeApprovalManager['propose']>> | undefined>((resolve, reject) => {
           const abort = () => { cleanup(); resolve(undefined); };
           const cleanup = () => signal.removeEventListener('abort', abort);
@@ -766,9 +813,15 @@ export class DesktopBackend implements ApplicationBackend {
             }, error => { cleanup(); reject(error); });
         });
         if (!proposal || signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'Cancelled.' } };
-        if (!approvalCallId) throw new Error('Missing tool audit record');
+        if (!toolAuditId) throw new Error('Missing tool audit record');
+        // Path/content already passed the same validation as a manual proposal.
+        // The policy cannot be influenced by the model's description or file text.
+        const writeDecision = decideFileWrite({ mode, relativePath: proposal.relativePath,
+          operation: proposal.operation, bytes: Buffer.byteLength(proposal.newContent, 'utf8') });
         try {
-          this.store.addApproval({ id: proposal.id, sessionId, toolCallId: approvalCallId, operation: proposal.operation });
+          this.store.addApproval({ id: proposal.id, sessionId, toolCallId: toolAuditId, operation: proposal.operation,
+            decidedBy: writeDecision.auto ? 'policy' : 'user',
+            policyCode: writeDecision.auto ? writeDecision.code : null });
           this.store.fileChanges.begin({ id: proposal.id, runId, proposalVersion: proposal.proposalVersion,
             relativePath: proposal.relativePath, operation: proposal.operation,
             beforeHash: proposal.originalHash,
@@ -787,7 +840,10 @@ export class DesktopBackend implements ApplicationBackend {
           catch { auditFailure(false); }
         };
         if (signal.aborted) { this.changes.cancel(proposal.id); finishApproval('cancelled'); return { ok: false, error: { code: 'cancelled', message: 'Cancelled.' } }; }
-        const approved = await new Promise<boolean>(resolve => {
+        const autoApproved = writeDecision.auto;
+        if (autoApproved) emit({ type: 'approval_auto', sessionId, permission: 'file_write',
+          mode: writeDecision.code === 'full_access' ? 'full' : 'smart', policy: writeDecision.code, proposal });
+        const approved = autoApproved || await new Promise<boolean>(resolve => {
           const abort = () => { this.approvals.delete(proposal.id); resolve(false); };
           signal.addEventListener('abort', abort, { once: true });
           this.approvals.set(proposal.id, { sessionId, proposalVersion: proposal.proposalVersion,
@@ -799,14 +855,14 @@ export class DesktopBackend implements ApplicationBackend {
           const wasCancelled = signal.aborted;
           const settled = wasCancelled ? this.changes.cancel(proposal.id) : this.changes.reject(proposal.id);
           finishApproval(wasCancelled ? 'cancelled' : 'rejected');
-          if (approvalAuditFailed && approvalCallId) {
+          if (approvalAuditFailed && toolAuditId) {
             try {
               const status = wasCancelled ? 'cancelled' : 'failed';
-              this.store.finishToolCall({ id: approvalCallId, status });
-              this.store.runTools.finish(approvalCallId, status, wasCancelled ? 'cancelled' : 'rejected');
+              this.store.finishToolCall({ id: toolAuditId, status });
+              this.store.runTools.finish(toolAuditId, status, wasCancelled ? 'cancelled' : 'rejected');
             }
             catch { auditFailure(false); }
-            for (const [key, id] of activeCalls) if (id === approvalCallId) activeCalls.delete(key);
+            for (const [key, id] of activeCalls) if (id === toolAuditId) activeCalls.delete(key);
           }
           emit({ type: 'approval_result', sessionId, proposal: settled });
           if (approvalAuditFailed) controller.abort();
@@ -819,15 +875,15 @@ export class DesktopBackend implements ApplicationBackend {
           cancelledBeforeUnknown = controller.signal.aborted;
           outcomeUnknown = true;
           writeFailed = true;
-          if (approvalCallId) {
+          if (toolAuditId) {
             try {
-              this.store.markApprovalOutcomeUnknown({ id: proposal.id, toolCallId: approvalCallId });
-              this.store.runTools.finish(approvalCallId, 'unknown', 'outcome_unknown');
+              this.store.markApprovalOutcomeUnknown({ id: proposal.id, toolCallId: toolAuditId });
+              this.store.runTools.finish(toolAuditId, 'unknown', 'outcome_unknown');
               this.store.fileChanges.finish(proposal.id, 'approved', 'unknown');
               this.store.runs.append(runId, { type: 'change_finished', changeId: proposal.id, status: 'unknown' });
             }
             catch { auditFailure(false); } // leave both pending for startup recovery
-            for (const [key, id] of activeCalls) if (id === approvalCallId) activeCalls.delete(key);
+            for (const [key, id] of activeCalls) if (id === toolAuditId) activeCalls.delete(key);
           }
           controller.abort();
           return { ok: false, error: unknownError };
@@ -837,15 +893,15 @@ export class DesktopBackend implements ApplicationBackend {
         if (applied.status === 'failed') writeFailed = true;
         finishApproval(applied.status as Exclude<AuditApprovalStatus, 'pending' | 'unknown'>);
         // The operation's real outcome must survive cancellation after an in-flight write.
-        if (approvalCallId) {
+        if (toolAuditId) {
           try {
             const status = applied.status === 'approved' ? 'succeeded' : applied.status === 'cancelled' ? 'cancelled' : 'failed';
-            this.store.finishToolCall({ id: approvalCallId, status });
-            this.store.runTools.finish(approvalCallId, status, applied.status);
+            this.store.finishToolCall({ id: toolAuditId, status });
+            this.store.runTools.finish(toolAuditId, status, applied.status);
           }
           catch { auditFailure(false); }
           // Never replace a known execution outcome with a later cancellation.
-          for (const [key, id] of activeCalls) if (id === approvalCallId) activeCalls.delete(key);
+          for (const [key, id] of activeCalls) if (id === toolAuditId) activeCalls.delete(key);
         }
         emit({ type: 'approval_result', sessionId, proposal: applied });
         if (approvalAuditFailed) controller.abort();

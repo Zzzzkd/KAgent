@@ -4,6 +4,7 @@ import type { RunTimeline, TimelineEntry } from '../../state/run-events'
 const STATUS_TEXT: Record<string, string> = {
   running: '运行中', succeeded: '已完成', failed: '失败', cancelled: '已取消', unknown: '未知',
   pending: '待审批', approved: '已批准', rejected: '已拒绝',
+  low_risk: '自动批准（低风险）', full_access: '自动批准（始终授权）',
   applied: '已应用', conflict: '冲突',
   not_run: '未运行', passed: '通过', stale: '已过期', environment_unavailable: '环境不可用',
   verified: '已验证', unverified: '未验证', completed: '已完成', interrupted: '已中断',

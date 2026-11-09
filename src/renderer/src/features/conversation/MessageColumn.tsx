@@ -84,7 +84,7 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
       <h2>有什么可以帮你？</h2>
       <p>新建会话即可开始对话；需要读写本地文件时，再为当前会话选择工作区。未绑定工作区的会话没有任何文件工具，也不会读取本地文件。</p>
       <p>使用时，你的消息及任务所需的工作区文件内容可能发送至所配置的模型服务；聊天记录保存在本地。请仅选择你愿意共享的工作区和内容。</p>
-      <div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；文件修改始终需要你逐次批准。</p></div></div>
+      <div className="welcome-note"><span>◇</span><div><strong>你的工作，由你掌控</strong><p>绑定工作区后才启用文件工具；默认每次修改都需你批准，也可显式切换为智能授权或始终授权。</p></div></div>
     </div>
     : <div className="message-column">
       {props.recovery && props.recovery.runs.length > 0 && <div className="banner" role="status">
@@ -135,7 +135,7 @@ export function MessageColumn(props: MessageColumnProps): React.JSX.Element {
           <p className="help">只记录工具与审批状态，不含文件路径、参数或内容。记录 ID 供排查使用。</p>
           {!props.canListAudit && <p className="help">历史摘要接口尚未接入。</p>}          {!props.audit?.toolCalls.length && !props.audit?.approvals.length && <p className="help">{props.auditPhase === 'loading' ? '正在加载审计记录…' : props.auditPhase === 'error' ? '审计记录加载失败' : '暂无审计记录。'}</p>}
           {props.audit?.toolCalls.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`tool-${item.id}`}>工具 {item.name} · {auditStatus(item.status)} · {item.createdAt} · 记录 {item.id}</div>)}
-          {props.audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}
+          {props.audit?.approvals.map((item) => <div className={`activity-result ${toneClass(auditTone(item.status))}`} key={`approval-${item.id}`}>审批 {item.operation === 'create' ? '新建（create）' : '修改（modify）'} · {auditStatus(item.status, true)} · 决定来源 {item.decidedBy === 'policy' ? '自动' : '人工'} · {item.createdAt} · 审批记录 {item.id} · 工具记录 {item.toolCallId}</div>)}
         </details>
       </section>
       {props.running && <div className="working"><span className="running-dot" /> 任务进行中</div>}

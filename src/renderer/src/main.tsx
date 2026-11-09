@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
+import type { ApprovalMode, AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
 import type { ApprovalContent } from './approval-diff'
 import { updateToolActivities, type ToolActivities } from './tool-activity'
 import { updateExecutionResults, type ExecutionResults } from './execution-result'
@@ -788,6 +788,19 @@ function App(): React.JSX.Element {
     } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('切换模型失败。请重新选择。', e))) }
     finally { setPending((current) => markPending(current, actionKey.sessionModel(sessionId), false)) }
   }
+  async function changeSessionApprovalMode(mode: ApprovalMode): Promise<void> {
+    if (!session || !api?.setSessionApprovalMode) return
+    const sessionId = session.id
+    setPending((current) => markPending(current, actionKey.sessionApprovalMode(sessionId), true))
+    setErrors((current) => setSessionError(current, sessionId, null))
+    try {
+      const updated = await api.setSessionApprovalMode({ sessionId, mode })
+      setSessions((items) => items.map((item) => item.id === updated.id ? updated : item))
+      announce(mode === 'full' ? '已启用始终授权：本会话的 Agent 修改将直接写入。'
+        : mode === 'smart' ? '已启用智能授权：低风险文件修改自动批准。' : '已切换为主动询问：每次修改都需批准。')
+    } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('切换审批模式失败。请重试。', e))) }
+    finally { setPending((current) => markPending(current, actionKey.sessionApprovalMode(sessionId), false)) }
+  }
   async function send(event: React.FormEvent): Promise<void> {
     event.preventDefault(); const content = draft.trim()
     if (!session || !content || !api?.sendMessage || running[session.id] || activeRequests.current[session.id]) return
@@ -939,6 +952,7 @@ function App(): React.JSX.Element {
     canSendMessage={Boolean(api?.sendMessage)}
     canStop={Boolean(api?.stopTask)}
     canSetSessionModel={Boolean(api?.setSessionModel)}
+    canSetApprovalMode={Boolean(api?.setSessionApprovalMode)}
     onDraftChange={(text) => { if (session) dispatchDraft({ type: 'edit', sessionId: session.id, text }) }}
     onRecoverDraft={(index) => { if (session) dispatchDraft({ type: 'recover', sessionId: session.id, index }) }}
     onSend={(event) => void send(event)}
@@ -947,6 +961,7 @@ function App(): React.JSX.Element {
     onGoToLatest={goToLatest}
     onDismissSessionError={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))}
     onChangeSessionModel={(profileId) => changeSessionModel(profileId)}
+    onChangeApprovalMode={(mode) => changeSessionApprovalMode(mode)}
   />
     {settingsOpen && <div className="settings-overlay">
       <SettingsPage section={settingsSection} onSectionChange={(section) => {

@@ -1,17 +1,22 @@
 /** Derived from workspace: an empty workspace has no root, no file tools and no approval path. */
 export type SessionMode = 'workspace' | 'chat';
+/** Session-scoped approval policy. Only the trusted renderer may change it. */
+export type ApprovalMode = 'ask' | 'smart' | 'full';
 /** modelProfileId is a per-session snapshot; null/undefined follows the current default. */
 export interface Session {
   id: string; title: string; workspace: string; mode: SessionMode; createdAt: string; updatedAt: string;
   modelProfileId?: string | null;
+  /** Defaults to "ask" for new sessions and for databases upgraded from v13. */
+  approvalMode: ApprovalMode;
   /** Project grouping and list state; null/absent means ungrouped or unset. */
   projectId?: string | null; pinnedAt?: string | null; archivedAt?: string | null;
 }
 export interface UpdateSessionMetaInput { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }
+export interface SetSessionApprovalModeInput { sessionId: string; mode: ApprovalMode }
 export interface Message { id: string; sessionId: string; role: 'user' | 'assistant' | 'tool' | 'system'; content: string; createdAt: string }
 // unknown indicates an interrupted record whose actual outcome (including side effects) is unknown.
 export interface AuditToolCall { id: string; sessionId: string; name: 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown'; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
-export interface AuditApproval { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown'; createdAt: string }
+export interface AuditApproval { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown'; decidedBy: 'user' | 'policy'; createdAt: string }
 export interface AuditSummary { toolCalls: AuditToolCall[]; approvals: AuditApproval[] }
 export interface VerificationView {
   id: string; status: string; exitCode: number | null; durationMs: number | null;
@@ -165,6 +170,8 @@ export interface KAgentApi {
   setDefaultModel(profileId: string): Promise<ModelConfig>;
   testModel(profileId: string): Promise<void>;
   setSessionModel(input: SessionModelInput): Promise<Session>;
+  /** Changes only later tool calls; pending approvals are never auto-accepted. */
+  setSessionApprovalMode(input: SetSessionApprovalModeInput): Promise<Session>;
   listSessionsPage(input: SessionQueryInput): Promise<SessionPage>;
   searchSessions(input: SessionSearchInput): Promise<Session[]>;
   /** Conflicting expectedRevision is rejected, never merged; the caller reloads. */

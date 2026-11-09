@@ -5,7 +5,7 @@ export type IconName =
   | 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
   | 'search' | 'settings' | 'panel' | 'lock' | 'chevron-right' | 'copy' | 'clock' | 'globe'
   | 'remote' | 'bell' | 'user' | 'file' | 'trash' | 'pin' | 'archive' | 'mic' | 'share'
-  | 'arrow-left' | 'cube' | 'refresh' | 'more' | 'edit' | 'eye' | 'eye-off'
+  | 'arrow-left' | 'cube' | 'refresh' | 'more' | 'edit' | 'eye' | 'eye-off' | 'alert'
 const iconShapes: Record<IconName, React.ReactNode> = {
   folder: <path d="M2 4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2v6.1a1.5 1.5 0 0 1-1.5 1.5H3.5A1.5 1.5 0 0 1 2 12.3z" />,
   branch: <><circle cx="4.5" cy="3.6" r="1.7" /><circle cx="4.5" cy="12.4" r="1.7" /><circle cx="11.5" cy="3.6" r="1.7" /><path d="M4.5 5.3v5.4M11.5 5.3v1.2a3.2 3.2 0 0 1-3.2 3.2H6.2" /></>,
@@ -40,6 +40,7 @@ const iconShapes: Record<IconName, React.ReactNode> = {
   edit: <><path d="M11.2 2.8 13.2 4.8 5.6 12.4l-2.8.8.8-2.8z" /><path d="m9.8 4.2 2 2" /></>,
   eye: <><path d="M1.9 8S4.3 4.2 8 4.2 14.1 8 14.1 8 11.7 11.8 8 11.8 1.9 8 1.9 8z" /><circle cx="8" cy="8" r="1.8" /></>,
   'eye-off': <><path d="M6.2 4.6A6.3 6.3 0 0 1 8 4.2c3.7 0 6.1 3.8 6.1 3.8a11 11 0 0 1-2 2.4M4.4 5.6A11.3 11.3 0 0 0 1.9 8s2.4 3.8 6.1 3.8c.8 0 1.5-.2 2.2-.4" /><path d="M2.6 2.6l10.8 10.8" /></>,
+  alert: <><path d="M8 2.2 14.2 13H1.8z" /><path d="M8 6.2v3.2M8 11.2v.1" /></>,
 }
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }): React.JSX.Element {
