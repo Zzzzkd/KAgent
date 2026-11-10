@@ -6,7 +6,7 @@ const version = 'a'.repeat(64);
 describe('read context capacity', () => {
   it('returns an actual Unicode prefix with correct offset, version and continuation', () => {
     const value = { content: '中文😀"\n'.repeat(100), offset: 17, nextOffset: null, truncated: false, version };
-    const fitted = fitReadOnlyValue('read_file', value, candidate => Buffer.byteLength(JSON.stringify(candidate)) <= 600) as typeof value & { contextLimited: boolean };
+    const fitted = fitReadOnlyValue('file_chunk', value, candidate => Buffer.byteLength(JSON.stringify(candidate)) <= 600) as typeof value & { contextLimited: boolean };
     expect(fitted.content.length).toBeGreaterThan(0);
     expect(fitted.content.length).toBeLessThan(value.content.length);
     expect(value.content.startsWith(fitted.content)).toBe(true);
@@ -18,15 +18,15 @@ describe('read context capacity', () => {
   });
   it('never fabricates continuation for invalid metadata or a chunk that cannot fit', () => {
     const value = { content: 'abc', offset: 4, nextOffset: 7, truncated: true, version };
-    expect(fitReadOnlyValue('read_file', value, () => false)).toBeUndefined();
-    expect(fitReadOnlyValue('read_file', { ...value, nextOffset: 999 }, () => true)).toBeUndefined();
-    expect(fitReadOnlyValue('read_file', { ...value, version: 'bad' }, () => true)).toBeUndefined();
-    expect(fitReadOnlyValue('propose_file_change', value, () => true)).toBeUndefined();
+    expect(fitReadOnlyValue('file_chunk', value, () => false)).toBeUndefined();
+    expect(fitReadOnlyValue('file_chunk', { ...value, nextOffset: 999 }, () => true)).toBeUndefined();
+    expect(fitReadOnlyValue('file_chunk', { ...value, version: 'bad' }, () => true)).toBeUndefined();
+    expect(fitReadOnlyValue('opaque', value, () => true)).toBeUndefined();
   });
   it('keeps real list/search prefixes and signals truncation without inventing pagination', () => {
-    for (const name of ['list_files', 'search_files']) {
+    for (const format of ['result_list'] as const) {
       const value = { results: [{ path: 'one', text: 'x'.repeat(50) }, { path: 'two', text: 'y'.repeat(50) }], truncated: false };
-      const fitted = fitReadOnlyValue(name, value, candidate => Buffer.byteLength(JSON.stringify(candidate)) <= 160);
+      const fitted = fitReadOnlyValue(format, value, candidate => Buffer.byteLength(JSON.stringify(candidate)) <= 160);
       expect(fitted).toEqual({ results: [value.results[0]], truncated: true, reason: 'context_budget' });
       expect(value.results).toHaveLength(2);
     }
@@ -39,8 +39,8 @@ describe('read context capacity', () => {
     const messages: ChatCompletionMessageParam[] = [user, call, read, write];
     const snapshot = [...messages]; const events: number[] = [];
     const context = new ReadContext(messages, list => Buffer.byteLength(JSON.stringify(list)) > 1500, count => events.push(count));
-    context.remember(2, 'read_file', { content: 'x'.repeat(2000), offset: 0, nextOffset: 2000, version });
-    context.remember(3, 'propose_file_change', { status: 'approved' });
+    context.remember(2, 'evictable_read', { content: 'x'.repeat(2000), offset: 0, nextOffset: 2000, version });
+    context.remember(3, 'durable_fact', { status: 'approved' });
     expect(context.fit([])).toBe(true);
     expect(events).toEqual([1]);
     expect(messages[0]).toBe(user); expect(messages[1]).toBe(call); expect(messages[3]).toBe(write);

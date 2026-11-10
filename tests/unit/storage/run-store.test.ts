@@ -56,6 +56,23 @@ describe('durable run records', () => {
     } finally { next.close(); }
   });
 
+  it('returns complete conversation history beyond the recent ten run window', () => {
+    const { file } = path();
+    const store = new SqliteStore(file);
+    const session = store.createSession({ title: 'history', workspacePath: '' });
+    try {
+      const ids: string[] = [];
+      for (let index = 0; index < 12; index += 1) {
+        const run = store.runs.begin({ sessionId: session.id, requestId: `history-${index}`, content: `turn-${index}`, modelProfileSnapshot: '{}' }).run;
+        ids.push(run.id);
+        store.runs.append(run.id, { type: 'run_finished', status: 'completed' });
+      }
+      expect(store.runs.recentForSession(session.id)).toHaveLength(10);
+      expect(store.runs.forSession(session.id)).toHaveLength(12);
+      expect(store.runs.forSession(session.id).map(run => run.id)).toEqual(ids.slice().reverse());
+    } finally { store.close(); }
+  });
+
   it('takes a checked v5 backup and rejects corrupt event payloads', () => {
     const { dir, file } = path();
     const initial = new SqliteStore(file);

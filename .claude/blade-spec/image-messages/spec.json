@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "name": "image-messages",
+  "description": "会话图片发送",
+  "requirement": "支持选择、粘贴和拖拽图片并发送给模型。",
+  "auto_mode": true,
+  "phase": "completed",
+  "created_at": "2026-11-09T16:17:13.117Z",
+  "updated_at": "2026-11-09T16:33:00.990041Z",
+  "current_task": null,
+  "phases": {
+    "requirements": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:17:13.117Z"
+    },
+    "design": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:17:13.117Z"
+    },
+    "tasks": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:17:13.117Z"
+    },
+    "execution": {
+      "status": "completed",
+      "started_at": "2026-11-09T16:17:13.117Z",
+      "completed_at": "2026-11-09T16:33:00.990041Z"
+    }
+  }
+}

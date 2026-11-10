@@ -1,6 +1,6 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 
-export const READ_ONLY_NAMES = new Set(['read_file', 'list_files', 'search_files']);
+import type { ToolContextRetention, ToolContextFormat } from '../tools/types';
 
 /** Evicts only successful, known read-only payloads produced by this run. Message
  * positions and tool-call/result pairs stay intact. Never edits caller history,
@@ -23,8 +23,8 @@ export class ReadContext {
     return !this.exceeds([...this.messages, ...extra]);
   }
 
-  remember(index: number, name: string, value: unknown): void {
-    if (!READ_ONLY_NAMES.has(name)) return;
+  remember(index: number, retention: ToolContextRetention, value: unknown): void {
+    if (retention !== 'evictable_read') return;
     const message = this.messages[index];
     if (message?.role !== 'tool' || typeof message.content !== 'string') return;
     const metadata: Record<string, unknown> = {};
@@ -48,12 +48,12 @@ export class ReadContext {
  * Invalid/unknown shapes fall back to the ordinary output-too-large handling.
  * No arbitrary JSON/string cutting, fabricated file version, or write trimming.
  */
-export function fitReadOnlyValue(name: string, value: unknown, fits: (candidate: unknown) => boolean): unknown | undefined {
+export function fitReadOnlyValue(format: ToolContextFormat, value: unknown, fits: (candidate: unknown) => boolean): unknown | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const data = value as Record<string, unknown>;
   let count: number;
   let prefix: (length: number) => unknown;
-  if (name === 'read_file') {
+  if (format === 'file_chunk') {
     if (typeof data.content !== 'string' || !Number.isSafeInteger(data.offset) || (data.offset as number) < 0 ||
         typeof data.version !== 'string' || !/^[a-f0-9]{64}$/.test(data.version) || typeof data.truncated !== 'boolean') return undefined;
     const points = Array.from(data.content);
@@ -61,7 +61,7 @@ export function fitReadOnlyValue(name: string, value: unknown, fits: (candidate:
     const end = (data.offset as number) + count;
     if (!Number.isSafeInteger(end) || (data.truncated ? data.nextOffset !== end : data.nextOffset !== null)) return undefined;
     prefix = length => ({ ...data, content: points.slice(0, length).join(''), nextOffset: (data.offset as number) + length, truncated: true, contextLimited: true });
-  } else if ((name === 'list_files' || name === 'search_files') && Array.isArray(data.results) && typeof data.truncated === 'boolean') {
+  } else if (format === 'result_list' && Array.isArray(data.results) && typeof data.truncated === 'boolean') {
     const results = data.results;
     count = results.length;
     prefix = length => ({ ...data, results: results.slice(0, length), truncated: true, reason: 'context_budget' });

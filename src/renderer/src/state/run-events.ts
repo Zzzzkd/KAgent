@@ -19,6 +19,8 @@ export interface TimelineEntry {
 
 export interface RunTimeline {
   runId: string;
+  /** Correlates live events with their current conversation turn. */
+  requestId?: string;
   lastSeq: number;
   status: RunStatus | 'unknown';
   entries: TimelineEntry[];
@@ -88,8 +90,9 @@ export function applySnapshot(state: RunEventsState, sessionId: string, events: 
     const timeline = sessions[event.runId] ?? { runId: event.runId, lastSeq: 0, status: 'unknown' as RunStatus | 'unknown', entries: [] };
     if (event.seq !== timeline.lastSeq + 1) continue;
     const updated: RunTimeline = {
-      runId: timeline.runId, lastSeq: event.seq, status: timeline.status, entries: [...timeline.entries],
+      ...timeline, lastSeq: event.seq, entries: [...timeline.entries],
     };
+    if (event.type === 'run_started') updated.requestId = event.requestId;
     if (event.type === 'run_started' && updated.status === 'unknown') updated.status = 'running';
     if (event.type === 'run_finished') updated.status = event.status;
     const entry = durableEntry(event);
@@ -110,8 +113,9 @@ export function applyLiveEvent(state: RunEventsState, event: AppEvent): RunEvent
   const status = String((event as { status?: unknown }).status ?? '');
   if (!entry && !TERMINAL_RUN.has(status)) return state;
   const timeline = bucket(state, sessionId, runId);
-  const updated: RunTimeline = { ...timeline, entries: [...timeline.entries] };
+  const updated: RunTimeline = { ...timeline, requestId: typeof event.requestId === 'string' ? event.requestId : timeline.requestId, entries: [...timeline.entries] };
   if (entry) insertEntry(updated, entry);
+  if (entry && updated.status === 'unknown') updated.status = 'running';
   if (TERMINAL_RUN.has(status)) updated.status = status as RunStatus;
   return { sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], [runId]: updated } } };
 }

@@ -9,8 +9,9 @@
  *    the platform draws over the interface.
  */
 
-/** The height of the header the renderer draws, in CSS pixels. */
-export const HEADER_HEIGHT = 52;
+/** The height of the header the renderer draws, in CSS pixels.
+ * Must match the main process TITLE_BAR_HEIGHT and --topbar-height. */
+export const HEADER_HEIGHT = 40;
 
 /**
  * Whether a drag on the given element should move the window.

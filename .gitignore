@@ -1,4 +1,7 @@
 node_modules/
+.pnpm-store/
+.DS_Store
+__MACOSX/
 out/
 dist/
 coverage/

@@ -1,0 +1,89 @@
+{
+  "version": "1.0.0",
+  "spec_name": "image-messages",
+  "current_task": null,
+  "completed": 3,
+  "tasks": [
+    {
+      "id": "T-001",
+      "title": "消息与附件存储",
+      "description": "验证图片并存储消息附件，接通 IPC 和模型上下文",
+      "requirement_ids": [
+        "R-001",
+        "R-002"
+      ],
+      "depends_on": [],
+      "status": "completed",
+      "started_at": "2026-11-09T16:17:30.211Z",
+      "completed_at": "2026-11-09T16:19:37.780Z",
+      "result": "图片验证、本地存储、IPC 和模型多模态上下文已接入。",
+      "files_created": [
+        "src/main/storage/image-attachments.ts"
+      ],
+      "files_modified": [
+        "src/shared/api.ts",
+        "src/main/ipc/register.ts",
+        "src/main/app/service.ts",
+        "src/main/app/backend.ts",
+        "src/main/storage/sqlite.ts",
+        "src/main/agent/loop.ts",
+        "src/main/agent/history-window.ts"
+      ]
+    },
+    {
+      "id": "T-002",
+      "title": "图片输入和显示",
+      "description": "选择、粘贴、拖拽、预览和发送图片",
+      "requirement_ids": [
+        "R-001"
+      ],
+      "depends_on": [
+        "T-001"
+      ],
+      "status": "completed",
+      "started_at": "2026-11-09T16:19:37.780Z",
+      "completed_at": "2026-11-09T16:22:23.722Z",
+      "result": "接入选择、粘贴、拖拽、预览、移除和消息图片展示。",
+      "files_created": [],
+      "files_modified": [
+        "src/renderer/src/main.tsx",
+        "src/renderer/src/live-turn.ts",
+        "src/renderer/src/app/AppShell.tsx",
+        "src/renderer/src/features/conversation/Composer.tsx",
+        "src/renderer/src/features/conversation/MessageColumn.tsx",
+        "src/renderer/src/components/icons.tsx",
+        "src/renderer/src/style.css"
+      ]
+    },
+    {
+      "id": "T-003",
+      "title": "端到端验证",
+      "description": "验证图片请求、历史、限制与构建",
+      "requirement_ids": [
+        "R-001",
+        "R-002"
+      ],
+      "depends_on": [
+        "T-001",
+        "T-002"
+      ],
+      "status": "completed",
+      "started_at": "2026-11-09T16:22:23.722Z",
+      "completed_at": "2026-11-09T16:33:00.990041Z",
+      "result": "完成大图压缩、图片输入和请求验证、迁移版本同步与构建；完整测试记录两项无关失败。",
+      "files_created": [
+        "src/renderer/src/image-input.ts",
+        "tests/unit/image-input.test.ts"
+      ],
+      "files_modified": [
+        "src/renderer/src/main.tsx",
+        "tests/unit/providers/deepseek.test.ts",
+        "tests/unit/app-shell.test.tsx",
+        "tests/unit/reasoning-effort-store.test.ts",
+        "tests/unit/storage/run-tool-store.test.ts",
+        "docs/第三阶段/未验项清单.json",
+        "docs/第三阶段/交付清单.md"
+      ]
+    }
+  ]
+}

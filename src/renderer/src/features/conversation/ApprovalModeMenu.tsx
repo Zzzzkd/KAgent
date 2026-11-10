@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { ApprovalMode } from '../../../../shared/api'
 import { Icon } from '../../components/icons'
+import fullAccessIcon from '../../assets/full-access.svg'
 
-interface ModeOption { mode: ApprovalMode; label: string; description: string }
+interface ModeOption { mode: ApprovalMode; label: string }
 
 export const APPROVAL_MODES: readonly ModeOption[] = [
-  { mode: 'ask', label: '主动询问', description: '每次文件修改和测试运行都先询问你。' },
-  { mode: 'smart', label: '智能授权', description: '低风险文件修改自动批准；敏感文件、依赖与测试仍询问。' },
-  { mode: 'full', label: '始终授权', description: '本会话内自动应用文件修改并运行测试；不开放任意命令或网络。' },
+  { mode: 'ask', label: '主动询问' },
+  { mode: 'smart', label: '智能授权' },
+  { mode: 'full', label: '完全访问' },
 ]
 
 export interface ApprovalModeMenuProps {
@@ -88,9 +89,11 @@ export function ApprovalModeMenu(props: ApprovalModeMenuProps): React.JSX.Elemen
   return <div className="approval-mode">
     <button type="button" ref={triggerRef} className={`permission-chip permission-trigger${props.mode === 'full' ? ' permission-warning' : ''}`}
       aria-label="本会话的审批模式" aria-haspopup="menu" aria-expanded={open}
-      title={disabledReason ?? current.description} disabled={props.disabled || props.pending}
+      title={disabledReason} disabled={props.disabled || props.pending}
       onClick={() => { setOpen(value => !value); setConfirming(false) }}>
-      <Icon name={props.mode === 'full' ? 'alert' : 'shield'} size={14} />
+      {props.mode === 'full'
+        ? <img src={fullAccessIcon} width={14} height={14} alt="" aria-hidden="true" />
+        : <Icon name="shield" size={14} />}
       <span>{props.pending ? '切换中…' : current.label}</span>
       <Icon name="chevron" size={12} />
     </button>
@@ -99,16 +102,18 @@ export function ApprovalModeMenu(props: ApprovalModeMenuProps): React.JSX.Elemen
         role="menuitemradio" aria-checked={item.mode === props.mode} aria-label={item.label}
         className={`approval-option${item.mode === props.mode ? ' selected' : ''}${item.mode === 'full' ? ' warning' : ''}`}
         onClick={() => choose(item.mode)}>
-        <Icon name={item.mode === 'full' ? 'alert' : 'shield'} size={15} />
-        <span className="approval-option-main"><strong>{item.label}</strong><small>{item.description}</small></span>
+        {item.mode === 'full'
+          ? <img src={fullAccessIcon} width={15} height={15} alt="" aria-hidden="true" />
+          : <Icon name="shield" size={15} />}
+        <span className="approval-option-main"><strong>{item.label}</strong></span>
         {item.mode === props.mode && <span className="approval-option-check"><Icon name="check" size={14} /></span>}
       </button>)}
-      {confirming && <div className="approval-confirm" role="alertdialog" aria-label="确认启用始终授权" aria-modal="false">
-        <strong>本会话启用始终授权？</strong>
+      {confirming && <div className="approval-confirm" role="alertdialog" aria-label="确认启用完全访问" aria-modal="false">
+        <strong>本会话启用完全访问？</strong>
         <p>Agent 的每次文件修改和测试运行都会直接执行。错误修改仍可能损坏文件；路径边界、原件恢复副本与审计不能代替你检查内容。此模式不授予工作区外访问、任意命令或网络权限。</p>
         <div className="approval-confirm-actions">
           <button type="button" className="secondary" ref={cancelRef} onClick={() => { setConfirming(false); optionRefs.current.full?.focus() }}>取消</button>
-          <button type="button" className="danger" onClick={() => { close(true); void props.onChange('full') }}>启用始终授权</button>
+          <button type="button" className="danger" onClick={() => { close(true); void props.onChange('full') }}>启用完全访问</button>
         </div>
       </div>}
     </div>}

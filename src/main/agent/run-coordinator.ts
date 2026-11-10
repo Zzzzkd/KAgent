@@ -1,8 +1,8 @@
-import { z } from 'zod';
-import { defineTool } from '../tools/registry';
+import { createLegacyVerificationTool } from '../tools/builtins/verification';
 import type { VerificationRecord } from '../storage/verification-store';
 import type { VerificationServiceOutcome } from '../execution/verification-service';
-import { runAgent, type AgentEvent, type AgentOptions, type AgentResult, type ToolResult } from './loop';
+import { runAgent, type AgentEvent, type AgentOptions, type AgentResult } from './loop';
+import type { ToolFact } from '../tools/types';
 
 export interface VerificationBridge {
   profileIds: string[];
@@ -24,12 +24,6 @@ export interface CoordinatedRunOptions extends AgentOptions {
 }
 
 const LIMIT_MS = 20 * 60_000;
-const MAX_LOG_EXCERPT = 16 * 1024;
-function safeExcerpt(raw: string): string {
-  const text = raw.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ');
-  return Buffer.from(text).subarray(0, MAX_LOG_EXCERPT).toString('utf8');
-}
-const failure = (code: string, message: string): ToolResult => ({ ok: false, error: { code, message } });
 
 /** Runs a bounded single-agent loop. Verification is injected only after a release safety gate. */
 export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promise<{ result: AgentResult; summary: CoordinatedRunSummary }> {
@@ -47,67 +41,44 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
   let deadlineHit = false;
   const timer = setTimeout(() => { deadlineHit = true; controller.abort(); }, options.maxDurationMs ?? LIMIT_MS);
   const changes: string[] = [];
-  const attempts: VerificationRecord[] = [];
+  const tools = options.tools ?? [];
+  const attempts: Extract<ToolFact, { kind: 'verification' }>[] = [];
   let stopError: AgentResult['error'] | undefined;
   let lastFailure: { fingerprint: string; exitCode: number | null } | undefined;
   let failures = 0, mutationVersion = 0, lastVerifiedMutationVersion = -1;
-  const verificationTool = options.verification ? defineTool('run_verification',
-    'Run a preconfigured isolated test profile after user approval. Supply only a profileId; no command, path or environment variables.',
-    z.object({ profileId: z.string().uuid() }).strict(), { type: 'object', properties: {
-      profileId: { type: 'string', format: 'uuid' } }, required: ['profileId'], additionalProperties: false },
-    async () => { throw new Error('Verification approval path required'); }, 'verification') : undefined;
+  const verificationTool = !options.runtime && options.verification ? createLegacyVerificationTool(options.verification) : undefined;
   const onEvent = (event: AgentEvent) => {
-    if (event.type === 'tool_result' && ['propose_file_change', 'propose_file_patch'].includes(event.name) && event.result.ok) {
-      const value = event.result.value as { status?: unknown; path?: unknown };
-      if (value?.status === 'approved' && typeof value.path === 'string') {
-        changes.push(value.path);
-        mutationVersion++;
+    if (event.type === 'tool_result') {
+      for (const fact of event.facts ?? []) {
+        if (event.semantic === 'workspace_change' && fact.kind === 'workspace_change' && fact.status === 'applied') {
+          changes.push(fact.path);
+          mutationVersion++;
+        } else if (event.semantic === 'verification' && fact.kind === 'verification') {
+          attempts.push(fact);
+          if (fact.status === 'passed') {
+            lastFailure = undefined;
+            lastVerifiedMutationVersion = mutationVersion;
+          } else if (fact.status === 'failed') {
+            failures++;
+            if (lastFailure?.fingerprint === fact.fingerprint && lastFailure.exitCode === fact.exitCode)
+              stopError = { code: 'repeated_failure', message: 'The same verification failed again without a new source version.' };
+            else if (failures >= 3)
+              stopError = { code: 'verification_budget', message: 'Verification failed three times; the run stopped.' };
+            lastFailure = { fingerprint: fact.fingerprint, exitCode: fact.exitCode };
+          } else if (['unknown', 'stale', 'environment_unavailable'].includes(fact.status)) {
+            stopError = { code: 'verification_' + fact.status, message: 'Verification result is not a current pass.' };
+          }
+        }
       }
     }
     options.onEvent?.(event);
-  };
-  const approveTool: AgentOptions['approveTool'] = async (tool, args, signal, callId) => {
-    if (tool.definition.function.name !== 'run_verification') {
-      return options.approveTool ? options.approveTool(tool, args, signal, callId)
-        : failure('approval_required', 'Approval is unavailable.');
-    }
-    const profileId = args.profileId as string;
-    if (!options.verification || !profiles.has(profileId)) return failure('invalid_profile', 'Verification profile is unavailable.');
-    const outcome = await options.verification.execute(profileId, signal);
-    if (outcome.status === 'not_run') return failure('verification_not_run', 'Verification was not approved or was cancelled.');
-    const { record } = outcome;
-    attempts.push(record);
-    let excerpt = '';
-    if (record.logId && options.verification.readLog) {
-      try { excerpt = safeExcerpt(await options.verification.readLog(record)); }
-      catch { excerpt = '[Verification log unavailable.]'; }
-    }
-    const fact = { status: outcome.status, exitCode: record.exitCode, fingerprint: record.fingerprint,
-      verificationId: record.id, logId: record.logId, truncated: !!record.truncated, logExcerpt: excerpt };
-    if (outcome.status === 'passed') {
-      lastFailure = undefined;
-      lastVerifiedMutationVersion = mutationVersion;
-      return { ok: true, value: fact };
-    }
-    if (outcome.status === 'failed') {
-      failures++;
-      if (lastFailure?.fingerprint === record.fingerprint && lastFailure.exitCode === record.exitCode)
-        stopError = { code: 'repeated_failure', message: 'The same verification failed again without a new source version.' };
-      else if (failures >= 3)
-        stopError = { code: 'verification_budget', message: 'Verification failed three times; the run stopped.' };
-      lastFailure = { fingerprint: record.fingerprint, exitCode: record.exitCode };
-    } else if (outcome.status === 'unknown' || outcome.status === 'stale' || outcome.status === 'environment_unavailable') {
-      stopError = { code: 'verification_' + outcome.status, message: 'Verification result is not a current pass.' };
-    }
-    return failure('verification_' + outcome.status,
-      JSON.stringify(fact));
   };
   // run_verification takes a preconfigured profileId that is never derivable from
   // workspace text, so the duty and the allowed values must come from this harness
   // via the trusted system message. Appended text is static; tool calls stay
   // approval-gated. The backend already reserves extra context bytes for it.
   let messages = options.messages;
-  if (verificationTool && options.verification) {
+  if (options.verification) {
     const guidance = '工作区已预配置隔离验证。已批准的修改执行成功后必须调用 run_verification 运行验证；profileId 只能使用：' +
       options.verification.profileIds.join(', ') +
       '。验证失败时读取失败证据，修正代码后重新验证；未运行验证不得声称已验证。';
@@ -117,10 +88,9 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
     else messages.unshift({ role: 'system', content: guidance });
   }
   try {
-    let result = await runAgent({ ...options, messages, tools: verificationTool ? [...options.tools, verificationTool] : options.tools,
+    let result = await runAgent({ ...options, messages, tools: verificationTool ? [...tools, verificationTool] : tools,
       signal: controller.signal, maxToolSteps: Math.min(options.maxToolSteps ?? 40, 40),
-      onEvent, approveTool, stopAfterToolResult: event =>
-        (event.name === 'run_verification' ? stopError : undefined) ?? options.stopAfterToolResult?.(event) });
+      onEvent, stopAfterToolResult: event => stopError ?? options.stopAfterToolResult?.(event) });
     if (deadlineHit) result = { ...result, status: 'failed', error: { code: 'run_timeout', message: 'Run exceeded its active time budget.' } };
     const latest = attempts.at(-1);
     const taskStatus: CoordinatedRunSummary['taskStatus'] = result.status === 'cancelled' ? 'cancelled'
@@ -130,7 +100,7 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
       : latest?.status === 'passed' ? 'verified' : 'unverified';
     const summary: CoordinatedRunSummary = { agentStatus: result.status, taskStatus,
       changedPaths: [...new Set(changes)], verificationAttempts: attempts.length,
-      ...(latest && { latestVerification: { id: latest.id, status: latest.status, exitCode: latest.exitCode,
+      ...(latest && { latestVerification: { id: latest.verificationId, status: latest.status, exitCode: latest.exitCode,
         fingerprint: latest.fingerprint, logId: latest.logId, truncated: !!latest.truncated } }),
       ...(result.error && { errorCode: result.error.code }) };
     return { result, summary };

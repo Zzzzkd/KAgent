@@ -1,5 +1,6 @@
 import type { ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
-import { MAX_CONTEXT_BYTES, MAX_CONTEXT_MESSAGES, exceedsContextBudget } from './loop';
+import { MAX_CONTEXT_BYTES, MAX_CONTEXT_MESSAGES, contextBytes, exceedsContextBudget } from './loop';
+import { MAX_PROVIDER_CONTEXT_BYTES } from '../providers/capabilities';
 import type { RunEvent } from '../../shared/agent-protocol';
 import type { VerificationRecord } from '../storage/verification-store';
 
@@ -13,12 +14,12 @@ export interface HistoryWindow {
  */
 export function selectHistoryWindow(messages: ChatCompletionMessageParam[], tools: ChatCompletionTool[],
   maxBytes = MAX_CONTEXT_BYTES, maxMessages = MAX_CONTEXT_MESSAGES): HistoryWindow | undefined {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > MAX_CONTEXT_BYTES ||
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > MAX_PROVIDER_CONTEXT_BYTES ||
       !Number.isSafeInteger(maxMessages) || maxMessages < 2 || maxMessages > MAX_CONTEXT_MESSAGES ||
       messages.some(message => !['system', 'user', 'assistant'].includes(message.role) ||
         message.role === 'assistant' && !!message.tool_calls)) throw new TypeError('Invalid persisted history');
-  const base = Buffer.byteLength(JSON.stringify({ messages: [], tools }), 'utf8');
-  const sizes = messages.map(message => Buffer.byteLength(JSON.stringify(message), 'utf8'));
+  const base = contextBytes({ messages: [], tools });
+  const sizes = messages.map(message => contextBytes(message));
   let bytes = base + sizes.reduce((sum, size) => sum + size, 0) + Math.max(0, messages.length - 1);
   let count = messages.length, omittedAssistantMessages = 0;
   const omitted = new Set<number>();
@@ -31,7 +32,7 @@ export function selectHistoryWindow(messages: ChatCompletionMessageParam[], tool
   }
   if (bytes > maxBytes || count > maxMessages) return undefined;
   const selected = messages.filter((_, index) => !omitted.has(index));
-  if (exceedsContextBudget(selected, tools) || Buffer.byteLength(JSON.stringify({ messages: selected, tools }), 'utf8') > maxBytes)
+  if (exceedsContextBudget(selected, tools, maxBytes, maxMessages))
     return undefined;
   return { messages: selected, omittedAssistantMessages };
 }

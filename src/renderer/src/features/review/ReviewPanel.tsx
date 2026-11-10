@@ -65,6 +65,7 @@ export interface ManagedWorkspacePanel {
 export interface ReviewPanelProps {
   sessionId: string
   hasWorkspace: boolean
+  running: boolean
   changes: SessionChangeSummary[]
   workspace: WorkspaceChanges | null
   onExpandChange: (changeId: string) => Promise<ChangeDiffPage>
@@ -73,12 +74,18 @@ export interface ReviewPanelProps {
   onLoadWorkspace: () => void
   /** Absent when the build has no managed-workspace surface. */
   managed?: ManagedWorkspacePanel
+  /** Full review opens from the workspace; the conversation only shows task evidence. */
+  full?: boolean
 }
 
 /** Two-source review: the task ledger (file_changes) and the workspace Git view.
  * Sources are labeled and never mixed: Agent output vs user-owned working tree. */
-export function ReviewPanel(props: ReviewPanelProps): React.JSX.Element {
+export function ReviewPanel(props: ReviewPanelProps): React.JSX.Element | null {
   const [tab, setTab] = useState<'task' | 'workspace' | 'managed'>('task')
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [showAllFiles, setShowAllFiles] = useState(false)
+  const paths = Array.from(new Set(props.changes.filter(change => change.status === 'applied').map(change => change.relativePath)))
+  const visiblePaths = showAllFiles ? paths : paths.slice(0, 3)
   const loadWorkspace = (): void => {
     setTab('workspace')
     if (!props.workspace && props.hasWorkspace) props.onLoadWorkspace()
@@ -87,13 +94,34 @@ export function ReviewPanel(props: ReviewPanelProps): React.JSX.Element {
     setTab('managed')
     props.managed?.onLoad()
   }
+  if (!props.full && !paths.length) return null
   return <section className="review-panel" aria-label="改动审查">
+    {!props.full && paths.length > 0 && <div className="change-card">
+      <div className="change-card-head">
+        <span className="change-card-icon"><Icon name="file" size={18} /></span>
+        <div className="change-card-title">
+          <strong>{props.running ? '任务进行中' : '本次任务修改过'} · {paths.length} 个文件</strong>
+          <span>最近 20 次运行中已应用的记录，包含后续撤销的改动</span>
+        </div>
+        <button type="button" className="secondary small" aria-expanded={reviewOpen && tab === 'task'} onClick={() => {
+          setTab('task')
+          setReviewOpen(open => !open || tab !== 'task')
+        }}>{reviewOpen && tab === 'task' ? '收起改动' : '查看改动'}</button>
+      </div>
+      <div className="change-card-files">
+        {visiblePaths.map(path => <div className="change-card-file" key={path}>{path}</div>)}
+        {paths.length > 3 && <button type="button" className="change-card-more" onClick={() => setShowAllFiles(open => !open)}>
+          {showAllFiles ? '收起文件' : `显示另外 ${paths.length - 3} 个文件`} <Icon name="chevron" size={14} />
+        </button>}
+      </div>
+    </div>}
+    {props.full && <div className="review-tabs" role="group" aria-label="改动来源">
+      <button type="button" className={tab === 'task' ? 'selected' : ''} aria-pressed={tab === 'task'} onClick={() => setTab('task')}>本次任务改动</button>
+      <button type="button" className={tab === 'workspace' ? 'selected' : ''} aria-pressed={tab === 'workspace'} onClick={loadWorkspace}>工作区全部改动</button>
+      {props.managed && <button type="button" className={tab === 'managed' ? 'selected' : ''} aria-pressed={tab === 'managed'} onClick={loadManaged}>受管工作区</button>}
+    </div>}
+    {(props.full || reviewOpen) && <div className="review-details">
     <div className="panel-head">改动审查</div>
-    <div className="review-tabs">
-      <button type="button" className={tab === 'task' ? 'selected' : ''} onClick={() => setTab('task')}>本次任务改动</button>
-      <button type="button" className={tab === 'workspace' ? 'selected' : ''} onClick={loadWorkspace}>工作区全部改动</button>
-      <button type="button" className={tab === 'managed' ? 'selected' : ''} onClick={loadManaged}>受管工作区</button>
-    </div>
     {tab === 'task'
       ? (props.changes.length
         ? props.changes.map(change => <ChangeRow key={change.changeId} change={change}
@@ -115,6 +143,7 @@ export function ReviewPanel(props: ReviewPanelProps): React.JSX.Element {
                 {props.workspace.patch && <details className="tech"><summary>工作区 diff（只读）</summary><pre className="activity-full">{props.workspace.patch}</pre></details>}
               </div>)
         : renderManaged(props))}
+    </div>}
   </section>
 }
 

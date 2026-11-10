@@ -37,6 +37,9 @@ function createWindow(): void {
       // dialog 90vh). The <=900px CSS breakpoint and `verify-p1-layout.cjs` both
       // assume this floor — lowering it needs a new layout pass, not just a number.
       width: 1100, height: 760, minWidth: 800, minHeight: 600, show: false,
+      icon: app.isPackaged
+        ? join(__dirname, '../renderer/kagent-icon.png')
+        : join(app.getAppPath(), 'src/renderer/public/kagent-icon.png'),
       // No native title bar: the renderer draws the header, the platform keeps
       // the window controls in the top right corner.
       ...windowChromeOptions(overlayColors()),

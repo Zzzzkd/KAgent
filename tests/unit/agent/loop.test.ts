@@ -17,6 +17,26 @@ function tool(execute = vi.fn().mockResolvedValue('actual')): AgentTool {
 const base = { messages: [{ role: 'user' as const, content: 'task' }] };
 
 describe('agent loop', () => {
+  it('keeps reasoning across tool rounds separate from the final answer', async () => {
+    const p = provider(
+      [{ type: 'reasoning', text: '先读取文件。', continuation: true }, call(), finish('tool_calls')],
+      [{ type: 'reasoning', text: '再整理结果。' }, { type: 'text', text: '完成。' }, finish('stop')],
+    );
+    const events: unknown[] = [];
+    const result = await runAgent({ ...base, provider: p, tools: [tool()], onEvent: event => events.push(event) });
+    expect(result).toMatchObject({ status: 'completed', text: '完成。', reasoning: '先读取文件。\n\n再整理结果。' });
+    expect(events).toContainEqual({ type: 'reasoning', text: '\n\n再整理结果。' });
+    expect(p.requests[1].messages.find(message => message.role === 'assistant')).toMatchObject({ reasoning_content: '先读取文件。' });
+  });
+
+  it('bounds reasoning before forwarding an excessive fragment', async () => {
+    const p = provider([{ type: 'reasoning', text: 'x'.repeat(1024 * 1024 + 1) }, finish('stop')]);
+    const events: unknown[] = [];
+    const result = await runAgent({ ...base, provider: p, tools: [], onEvent: event => events.push(event) });
+    expect(result).toMatchObject({ status: 'failed', error: { code: 'output_limit' } });
+    expect(events).toEqual([]);
+  });
+
   it('retains approved write results and caller instructions while compacting later reads', async () => {
     const read = tool(vi.fn().mockResolvedValue('读取正文'.repeat(2200))); read.definition.function.name = 'read_file';
     const write = { ...tool(), definition: { type: 'function' as const, function: { name: 'propose_file_change' } }, requiresApproval: true };

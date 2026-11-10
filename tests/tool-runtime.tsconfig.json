@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.node.json",
+  "include": [
+    "unit/tools/*.test.ts",
+    "unit/agent/runtime-loop.test.ts",
+    "integration/tool-runtime.test.ts",
+    "integration/tool-audit-upgrade.test.ts"
+  ]
+}

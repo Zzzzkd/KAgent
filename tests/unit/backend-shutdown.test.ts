@@ -19,7 +19,7 @@ vi.mock('../../src/main/providers/deepseek', () => ({ DeepSeekProvider: class { 
 vi.mock('../../src/main/workspace/workspace', () => ({ Workspace: { bind: async () => ({ root: 'workspace' }) } }));
 vi.mock('../../src/main/permissions/change-approval', () => ({ MAX_MODEL_CHANGE_BYTES: 8192, ChangeApprovalManager: class {
   propose = state.propose;
-  approve = state.approve;
+  approve = async (...args: unknown[]) => ({ relativePath: 'x', ...(await state.approve(...args)) });
   discard = state.discard;
   reject = () => ({ id: 'approval', status: 'rejected' });
   cancel = () => ({ id: 'approval', status: 'cancelled' });
@@ -40,6 +40,14 @@ function setup() {
     fileChanges: { begin: vi.fn(), finish: vi.fn() },
     runTools: { begin: vi.fn(), finish: vi.fn() },
     addMessage: vi.fn(), startToolCall: () => ({ id: 'call' }), addApproval: vi.fn(), markApprovalOutcomeUnknown: vi.fn(),
+    beginRuntimeTool: vi.fn((input: { name: string; permission: string }) => {
+      store.startToolCall(); store.runTools.begin();
+      return { type: 'tool_started', toolCallId: 'call', name: input.name, permission: input.permission };
+    }),
+    finishRuntimeTool: vi.fn((input: { id: string; status: string; resultCode: string }) => {
+      store.finishToolCall({ status: input.status, id: input.id } as never); store.runTools.finish();
+      return { type: 'tool_finished', toolCallId: input.id, status: input.status };
+    }),
     finishApproval: vi.fn(({ status }) => order.push(`approval:${status}`)),
     finishToolCall: vi.fn(({ status }) => order.push(`call:${status}`)),
     close: vi.fn(() => order.push('close')),

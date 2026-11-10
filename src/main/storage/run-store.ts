@@ -54,6 +54,15 @@ export class RunStore {
     return rows.map(item => this.row(item.id)!);
   }
 
+  /** Complete run history for conversation views that need to correlate every
+   * assistant reply with its originating run. Unlike recentForSession this is
+   * intentionally unbounded; callers already scope it to one session. */
+  forSession(sessionId: string): RunRecord[] {
+    const rows = this.db.prepare('SELECT id FROM runs WHERE session_id = ? ORDER BY rowid DESC')
+      .all(sessionId) as { id: string }[];
+    return rows.map(item => this.row(item.id)!);
+  }
+
   begin(input: { sessionId: string; requestId: string; content: string; modelProfileSnapshot: string; parentRunId?: string }): { run: RunRecord; created: boolean } {
     runRequestKey(input.sessionId, input.requestId);
     if (typeof input.content !== 'string' || typeof input.modelProfileSnapshot !== 'string' ||

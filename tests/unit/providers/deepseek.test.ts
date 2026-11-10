@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DeepSeekProvider, ProviderError, MAX_TOOL_CALL_CHARS, MAX_TOOL_CALLS } from '../../../src/main/providers/deepseek';
+import { DeepSeekProvider, ProviderError, MAX_TOOL_CALL_CHARS, MAX_TOOL_CALLS, reasoningParams } from '../../../src/main/providers/deepseek';
 import { runAgent } from '../../../src/main/agent/loop';
 import { z } from 'zod';
 
@@ -51,6 +51,20 @@ describe('DeepSeekProvider', () => {
     expect(options.redirect).toBe('error');
   });
 
+  it('streams reasoning_content separately from the final answer', async () => {
+    const fetch = vi.fn().mockResolvedValue(sse(
+      chunk({ reasoning_content: '先分析需求。' }),
+      chunk({ reasoning_content: '再组织答案。', content: '完成。' }),
+      chunk({}, 'stop'),
+    ));
+    expect(await collect(makeProvider(fetch).stream(request))).toEqual([
+      { type: 'reasoning', text: '先分析需求。', continuation: true },
+      { type: 'reasoning', text: '再组织答案。', continuation: true },
+      { type: 'text', text: '完成。' },
+      { type: 'finish', reason: 'stop' },
+    ]);
+  });
+
   it('forwards tools and a custom endpoint', async () => {
     const fetch = vi.fn().mockResolvedValue(sse(chunk({}, 'stop')));
     const tools = [{ type: 'function' as const, function: { name: 'list', parameters: { type: 'object', properties: {} } } }];
@@ -58,6 +72,13 @@ describe('DeepSeekProvider', () => {
     expect(await collect(provider.stream({ ...request, tools }))).toEqual([{ type: 'finish', reason: 'stop' }]);
     expect(String(fetch.mock.calls[0][0])).toContain('https://example.test/v1/chat/completions');
     expect(JSON.parse(fetch.mock.calls[0][1].body).tools).toEqual(tools);
+  });
+
+  it('serializes image parts in the request sent to the configured endpoint', async () => {
+    const fetch = vi.fn().mockResolvedValue(sse(chunk({}, 'stop')));
+    const content = [{ type: 'text' as const, text: '看图' }, { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,aGVsbG8=' } }];
+    await collect(makeProvider(fetch).stream({ messages: [{ role: 'user', content }] }));
+    expect(JSON.parse(fetch.mock.calls[0][1].body).messages).toEqual([{ role: 'user', content }]);
   });
 
   it('omits the tools field entirely for chat-only requests', async () => {
@@ -88,6 +109,13 @@ describe('DeepSeekProvider', () => {
     const fetch = vi.fn().mockResolvedValue(sse(badChunk));
     const seen: unknown[] = [];
     await expect((async () => { for await (const event of makeProvider(fetch).stream(request)) seen.push(event); })()).rejects.toMatchObject({ code });
+    expect(seen).toEqual([]);
+  });
+
+  it('rejects a malformed reasoning field before emitting it', async () => {
+    const fetch = vi.fn().mockResolvedValue(sse(chunk({ reasoning_content: 42 })));
+    const seen: unknown[] = [];
+    await expect((async () => { for await (const event of makeProvider(fetch).stream(request)) seen.push(event); })()).rejects.toMatchObject({ code: 'invalid_response' });
     expect(seen).toEqual([]);
   });
 
@@ -380,6 +408,30 @@ describe('DeepSeekProvider', () => {
     expect(caught).toMatchObject({ code: 'authentication' });
     expect(JSON.stringify(caught)).not.toContain(secret);
     expect(String(caught)).not.toContain(secret);
+  });
+});
+
+describe('reasoning effort parameters', () => {
+  it('leaves the request untouched for auto and for unknown values', () => {
+    expect(reasoningParams()).toEqual({});
+    expect(reasoningParams('auto')).toEqual({});
+    expect(reasoningParams('bogus' as never)).toEqual({});
+  });
+  it.each([
+    ['flat', 'high', { reasoning_effort: 'high' }],
+    ['nested', 'xhigh', { reasoning: { effort: 'xhigh' } }],
+  ] as const)('sends the %s shape for %s', async (format, effort, expected) => {
+    const fetch = vi.fn().mockResolvedValue(sse(chunk({}, 'stop')));
+    const provider = new DeepSeekProvider({ apiKey: secret, model: 'deepseek-chat', reasoningEffort: effort, effortFormat: format }, { fetch });
+    expect(await collect(provider.stream(request))).toEqual([{ type: 'finish', reason: 'stop' }]);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ model: 'deepseek-chat', stream: true, ...expected });
+  });
+  it('omits both shapes when no effort is configured', async () => {
+    const fetch = vi.fn().mockResolvedValue(sse(chunk({}, 'stop')));
+    await collect(makeProvider(fetch).stream(request));
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty('reasoning_effort');
+    expect(body).not.toHaveProperty('reasoning');
   });
 });
 

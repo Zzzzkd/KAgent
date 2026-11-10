@@ -37,6 +37,10 @@ export function ShortcutsSection(props: ShortcutsSectionProps): React.JSX.Elemen
           <dd><kbd>Ctrl</kbd> + <kbd>,</kbd></dd>
         </div>
         <div className="settings-fact">
+          <dt>折叠 / 展开侧栏</dt>
+          <dd><kbd>Ctrl</kbd> + <kbd>B</kbd></dd>
+        </div>
+        <div className="settings-fact">
           <dt>复制 / 粘贴 / 撤销</dt>
           <dd><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd> / <kbd>Z</kbd></dd>
         </div>
@@ -55,6 +59,10 @@ export function ShortcutsSection(props: ShortcutsSectionProps): React.JSX.Elemen
         <div className="settings-fact">
           <dt>在区域之间移动焦点</dt>
           <dd><kbd>F6</kbd></dd>
+        </div>
+        <div className="settings-fact">
+          <dt>打开文件操作菜单（聚焦回复中的文件名）</dt>
+          <dd><kbd>Shift</kbd> + <kbd>F10</kbd></dd>
         </div>
       </dl>
     </div>

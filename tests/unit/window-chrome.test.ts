@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   commandForKey, nextZoomLevel, windowChromeOptions, ZOOM_STEP,
@@ -56,5 +58,22 @@ describe('window chrome', () => {
     // The interface must not become unreadable at either end.
     expect(nextZoomLevel(3, 'zoom_in')).toBe(3);
     expect(nextZoomLevel(-3, 'zoom_out')).toBe(-3);
+  });
+
+  it('keeps the renderer strip exactly as tall as the platform overlay', () => {
+    // The main process reserves this many pixels for the window controls, and
+    // the pages must reserve the same strip: any mismatch either puts content
+    // under the controls or leaves a dead band at the top of the window.
+    const read = (path: string): string =>
+      readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+    const tokens = read('../../src/renderer/src/tokens.css');
+    const renderer = read('../../src/renderer/src/window-chrome.ts');
+    expect(Number(tokens.match(/--topbar-height:\s*(\d+)px/)![1])).toBe(TITLE_BAR_HEIGHT);
+    expect(Number(renderer.match(/HEADER_HEIGHT = (\d+)/)![1])).toBe(TITLE_BAR_HEIGHT);
+    // At 36px the native minimise / maximise / close buttons overhung the
+    // strip and spilled onto the page; 40px is the floor under DPI scaling.
+    // The upper bound keeps the slimmer bar from drifting back to 52px.
+    expect(TITLE_BAR_HEIGHT).toBeGreaterThanOrEqual(40);
+    expect(TITLE_BAR_HEIGHT).toBeLessThan(52);
   });
 });

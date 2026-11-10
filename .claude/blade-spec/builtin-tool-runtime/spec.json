@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "name": "builtin-tool-runtime",
+  "description": "将 KAgent 内置工具从 DesktopBackend 抽出，建立统一注册、执行、授权、审计和结果处理链路",
+  "requirement": "把内置工具从 DesktopBackend 抽出来，统一注册和执行，并在不削弱现有安全、审批、审计、取消和验证约束的前提下，为后续能力扩展建立稳定边界。",
+  "auto_mode": false,
+  "phase": "executing",
+  "created_at": "2026-11-09T16:20:00+08:00",
+  "updated_at": "2026-11-10T04:22:23.778Z",
+  "current_task": "T-012",
+  "phases": {
+    "requirements": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:56:01.0967165+08:00"
+    },
+    "design": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:56:01.0967165+08:00"
+    },
+    "tasks": {
+      "status": "approved",
+      "approved_at": "2026-11-09T16:56:01.0967165+08:00"
+    },
+    "execution": {
+      "status": "in_progress",
+      "started_at": "2026-11-09T16:56:01.0967165+08:00",
+      "completed_at": null
+    }
+  }
+}

@@ -8,7 +8,9 @@ import { FileChangeStore } from './file-change-store';
 import { RunToolStore } from './run-tool-store';
 import { ProjectStore } from './project-store';
 import { ManagedWorktreeStore } from './managed-worktree-store';
-import type { ApprovalMode } from '../../shared/api';
+import { REASONING_EFFORTS, type ApprovalMode, type ReasoningEffort } from '../../shared/api';
+import type { RunEvent, ToolPermission } from '../../shared/agent-protocol';
+import { isToolId, type ToolId } from '../../shared/tool-id';
 
 export type MessageRole = 'user' | 'assistant' | 'tool' | 'system';
 export interface Session {
@@ -17,6 +19,8 @@ export interface Session {
   workspacePath: string;
   modelProfileId: string | null;
   approvalMode: ApprovalMode;
+  /** null = follow the model profile's default; "auto" = explicitly send nothing. */
+  reasoningEffort: ReasoningEffort | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,13 +29,17 @@ export interface Message {
   sessionId: string;
   role: MessageRole;
   content: string;
+  reasoning?: string;
+  elapsedMs?: number;
+  attachments?: StoredAttachment[];
   createdAt: string;
 }
 /** modelProfileId is captured at creation so later default changes cannot retarget a session. */
 export interface CreateSessionInput { title: string; workspacePath: string; modelProfileId?: string | null }
-export interface AddMessageInput { sessionId: string; role: MessageRole; content: string }
+export interface StoredAttachment { id: string; name: string; mime: string }
+export interface AddMessageInput { sessionId: string; role: MessageRole; content: string; reasoning?: string; attachments?: StoredAttachment[]; elapsedMs?: number }
 
-export type AuditToolName = 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown';
+export type AuditToolName = ToolId;
 // unknown means no reliable final result is available; side effects may have occurred.
 export type AuditToolStatus = 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 export type AuditApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown';
@@ -41,8 +49,9 @@ export type ApprovalPolicyCode = 'low_risk' | 'full_access';
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus;
   decidedBy: ApprovalDecisionSource; policyCode: ApprovalPolicyCode | null; createdAt: string }
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 19;
 const approvalModes = new Set<ApprovalMode>(['ask', 'smart', 'full']);
+const reasoningEfforts = new Set<ReasoningEffort>(REASONING_EFFORTS);
 const decisionSources = new Set<ApprovalDecisionSource>(['user', 'policy']);
 const policyCodes = new Set<ApprovalPolicyCode>(['low_risk', 'full_access']);
 const MAX_DRAFT_BYTES = 64 * 1024;
@@ -57,7 +66,6 @@ export class DraftConflictError extends Error {
 // A placeholder title means the session never produced a real name yet; addMessage and
 // bindWorkspace rename it, and migration v5 repairs bound sessions that kept one.
 const PLACEHOLDER_TITLES = new Set(['新会话', '纯聊天会话']);
-const auditNames = new Set(['list_files', 'read_file', 'search_files', 'propose_file_change', 'propose_file_patch', 'run_verification', 'unknown']);
 const toolStatuses = new Set(['started', 'succeeded', 'failed', 'cancelled']);
 const approvalStatuses = new Set(['pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -265,6 +273,61 @@ export class SqliteStore {
         VerificationStore.migrateApprovalAudit(this.db);
         this.db.exec('PRAGMA user_version = 14;');
       }
+      if (version < 15) {
+        // Session-scoped reasoning effort. NULL means "follow the model profile";
+        // an explicit 'auto' means "never send the parameter". Idempotent so a
+        // replayed migration cannot fail on a duplicate column.
+        const columns = this.db.pragma('table_info(sessions)') as { name: string }[];
+        if (!columns.some(column => column.name === 'reasoning_effort')) {
+          this.db.exec(`ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT
+            CHECK (reasoning_effort IS NULL OR reasoning_effort IN ('auto', 'minimal', 'low', 'medium', 'high', 'xhigh'));`);
+        }
+        this.db.exec('PRAGMA user_version = 15;');
+      }
+      if (version < 16) {
+        const columns = this.db.pragma('table_info(messages)') as { name: string }[];
+        if (!columns.some(column => column.name === 'reasoning')) this.db.exec('ALTER TABLE messages ADD COLUMN reasoning TEXT;');
+        this.db.exec('PRAGMA user_version = 16;');
+      }
+      if (version < 17) {
+        this.db.exec('CREATE TABLE IF NOT EXISTS message_attachments (id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL); CREATE INDEX IF NOT EXISTS message_attachments_message ON message_attachments(message_id); PRAGMA user_version = 17;');
+      }
+      if (version < 18) {
+        const columns = this.db.pragma('table_info(messages)') as { name: string }[];
+        if (!columns.some(column => column.name === 'elapsed_ms')) this.db.exec('ALTER TABLE messages ADD COLUMN elapsed_ms INTEGER CHECK (elapsed_ms IS NULL OR elapsed_ms >= 0);');
+        this.db.exec('PRAGMA user_version = 18;');
+      }
+      if (version < 19) {
+        // Rebuild the child before its parent with FK enforcement still enabled.
+        // Preserve row ordering, identities, unknown states and policy decisions on replay.
+        this.db.exec(`
+          CREATE TABLE tool_calls_v19 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64 AND name GLOB '[a-z]*'
+              AND name NOT GLOB '*[^a-z0-9_]*' AND instr(name, char(0)) = 0),
+            status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed', 'cancelled', 'unknown')), created_at TEXT NOT NULL
+          );
+          INSERT INTO tool_calls_v19 SELECT * FROM tool_calls ORDER BY rowid;
+          CREATE TABLE approvals_v19 (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            tool_call_id TEXT NOT NULL REFERENCES tool_calls_v19(id) ON DELETE CASCADE,
+            operation TEXT NOT NULL CHECK (operation IN ('create', 'modify')),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown')),
+            created_at TEXT NOT NULL,
+            decided_by TEXT NOT NULL DEFAULT 'user' CHECK (decided_by IN ('user', 'policy')),
+            policy_code TEXT CHECK (policy_code IS NULL OR policy_code IN ('low_risk', 'full_access'))
+          );
+          INSERT INTO approvals_v19 (id, session_id, tool_call_id, operation, status, created_at, decided_by, policy_code)
+            SELECT id, session_id, tool_call_id, operation, status, created_at, decided_by, policy_code FROM approvals ORDER BY rowid;
+          DROP TABLE approvals;
+          DROP TABLE tool_calls;
+          ALTER TABLE tool_calls_v19 RENAME TO tool_calls;
+          ALTER TABLE approvals_v19 RENAME TO approvals;
+          CREATE INDEX tool_calls_session_id ON tool_calls(session_id);
+          CREATE INDEX approvals_session_id ON approvals(session_id);
+          PRAGMA user_version = 19;
+        `);
+      }
     })();
   }
 
@@ -304,7 +367,7 @@ export class SqliteStore {
     if (modelProfileId !== null && !uuid.test(modelProfileId)) throw new TypeError('Invalid modelProfileId');
     const now = new Date().toISOString();
     const session: Session = { id: randomUUID(), title: input.title, workspacePath: input.workspacePath, modelProfileId,
-      approvalMode: 'ask', createdAt: now, updatedAt: now };
+      approvalMode: 'ask', reasoningEffort: null, createdAt: now, updatedAt: now };
     this.db.prepare('INSERT INTO sessions (id, title, workspace_path, model_profile_id, approval_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(session.id, session.title, session.workspacePath, session.modelProfileId, session.approvalMode, session.createdAt, session.updatedAt);
     // Created-directly bound sessions join their canonical project the same way
@@ -315,12 +378,13 @@ export class SqliteStore {
 
   getSession(id: string): Session | undefined {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      approval_mode AS approvalMode, created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
+      approval_mode AS approvalMode, reasoning_effort AS reasoningEffort, created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE id = ?`).get(id) as Session | undefined;
   }
 
   listSessions(): Session[] {
     return this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      approval_mode AS approvalMode, project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
+      approval_mode AS approvalMode, reasoning_effort AS reasoningEffort,
+      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions ORDER BY updated_at DESC, rowid DESC`).all() as Session[];
   }
 
@@ -348,7 +412,8 @@ export class SqliteStore {
       params.push(input.cursor.updatedAt, input.cursor.updatedAt, input.cursor.id);
     }
     const rows = this.db.prepare(`SELECT id, title, workspace_path AS workspacePath, model_profile_id AS modelProfileId,
-      approval_mode AS approvalMode, project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
+      approval_mode AS approvalMode, reasoning_effort AS reasoningEffort,
+      project_id AS projectId, pinned_at AS pinnedAt, archived_at AS archivedAt,
       created_at AS createdAt, updated_at AS updatedAt FROM sessions WHERE ${where}
       ORDER BY updated_at DESC, id DESC LIMIT ?`).all(...params, input.limit + 1) as Session[];
     const more = rows.length > input.limit;
@@ -368,7 +433,8 @@ export class SqliteStore {
     const archivedClause = scope === 'active' ? 'archived_at IS NULL' : scope === 'archived' ? 'archived_at IS NOT NULL' : '1=1';
     const like = '%' + query.replace(/[\\%_]/g, ch => '\\' + ch) + '%';
     return this.db.prepare(`SELECT s.id, s.title, s.workspace_path AS workspacePath, s.model_profile_id AS modelProfileId,
-      s.approval_mode AS approvalMode, s.project_id AS projectId, s.pinned_at AS pinnedAt, s.archived_at AS archivedAt,
+      s.approval_mode AS approvalMode, s.reasoning_effort AS reasoningEffort,
+      s.project_id AS projectId, s.pinned_at AS pinnedAt, s.archived_at AS archivedAt,
       s.created_at AS createdAt, s.updated_at AS updatedAt FROM sessions s
       WHERE ${archivedClause.replace(/archived_at/g, 's.archived_at')}
       AND (s.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m
@@ -431,6 +497,13 @@ export class SqliteStore {
     return this.db.prepare('UPDATE sessions SET approval_mode = ? WHERE id = ?').run(mode, id).changes > 0;
   }
 
+  /** Null clears the override so the profile default applies again. */
+  setSessionEffort(id: string, effort: ReasoningEffort | null): boolean {
+    if (!uuid.test(id)) throw new TypeError('Invalid sessionId');
+    if (effort !== null && !reasoningEfforts.has(effort)) throw new TypeError('Invalid reasoning effort');
+    return this.db.prepare('UPDATE sessions SET reasoning_effort = ? WHERE id = ?').run(effort, id).changes > 0;
+  }
+
   /** Removing a profile detaches its sessions instead of silently retargeting them. */
   clearModelProfile(profileId: string): void {
     if (!uuid.test(profileId)) throw new TypeError('Invalid profileId');
@@ -464,30 +537,41 @@ export class SqliteStore {
   }
 
   addMessage(input: AddMessageInput): Message {
-    validateInput(input, ['sessionId', 'role', 'content'], ['content']);
+    const { attachments, elapsedMs, ...fields } = input;
+    validateInput(fields, ['sessionId', 'role', 'content', 'reasoning'], ['content', 'reasoning'], ['reasoning']);
+    if (attachments && (input.role !== 'user' || attachments.length > 4 || attachments.some(item => !uuid.test(item.id) || !item.name || item.name.length > 255 || !['image/png', 'image/jpeg', 'image/webp', 'text/plain'].includes(item.mime)))) throw new TypeError('Invalid attachments');
     if (!roles.has(input.role)) throw new TypeError('Invalid role');
-    const message: Message = { id: randomUUID(), sessionId: input.sessionId, role: input.role, content: input.content, createdAt: new Date().toISOString() };
+    if (input.reasoning && input.role !== 'assistant') throw new TypeError('Reasoning belongs to assistant messages');
+    if (elapsedMs !== undefined && (input.role !== 'assistant' || !Number.isSafeInteger(elapsedMs) || elapsedMs < 0)) throw new TypeError('Invalid elapsed time');
+    const message: Message = { id: randomUUID(), sessionId: input.sessionId, role: input.role, content: input.content,
+      ...(input.reasoning && { reasoning: input.reasoning }), ...(elapsedMs !== undefined && { elapsedMs }), createdAt: new Date().toISOString() };
     this.db.transaction(() => {
       if (input.role === 'user' && !this.db.prepare("SELECT 1 FROM messages WHERE session_id = ? AND role = 'user' LIMIT 1").get(input.sessionId)) {
         const title = sessionTitle(input.content);
         if (title) this.db.prepare("UPDATE sessions SET title = ? WHERE id = ? AND title IN ('新会话', '纯聊天会话')").run(title, input.sessionId);
       }
-      this.db.prepare('INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(message.id, message.sessionId, message.role, message.content, message.createdAt);
+      this.db.prepare('INSERT INTO messages (id, session_id, role, content, created_at, reasoning, elapsed_ms) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(message.id, message.sessionId, message.role, message.content, message.createdAt, message.reasoning ?? null, elapsedMs ?? null);
+      for (const item of attachments ?? []) this.db.prepare('INSERT INTO message_attachments (id, message_id, name, mime) VALUES (?, ?, ?, ?)').run(item.id, message.id, item.name, item.mime);
       this.db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(message.createdAt, message.sessionId);
     })();
     return message;
   }
 
   listMessages(sessionId: string): Message[] {
-    return this.db.prepare(`SELECT id, session_id AS sessionId, role, content, created_at AS createdAt
-      FROM messages WHERE session_id = ? ORDER BY rowid ASC`).all(sessionId) as Message[];
+    const rows = this.db.prepare(`SELECT id, session_id AS sessionId, role, content, reasoning, elapsed_ms AS elapsedMs, created_at AS createdAt
+      FROM messages WHERE session_id = ? ORDER BY rowid ASC`).all(sessionId) as Array<Omit<Message, 'reasoning' | 'elapsedMs'> & { reasoning: string | null; elapsedMs: number | null }>;
+    const getAttachments = this.db.prepare('SELECT id, name, mime FROM message_attachments WHERE message_id = ? ORDER BY rowid');
+    return rows.map(({ reasoning, elapsedMs, ...message }) => {
+      const attachments = getAttachments.all(message.id) as StoredAttachment[];
+      return { ...message, ...(reasoning ? { reasoning } : {}), ...(elapsedMs !== null ? { elapsedMs } : {}), ...(attachments.length ? { attachments } : {}) };
+    });
   }
 
   // Audit fields are a strict, bounded vocabulary: no arguments, paths, content, errors or credentials.
   startToolCall(input: { sessionId: string; name: AuditToolName }): ToolCallRecord {
     validateInput(input, ['sessionId', 'name']);
-    if (!uuid.test(input.sessionId) || !auditNames.has(input.name)) throw new TypeError('Invalid audit input');
+    if (!uuid.test(input.sessionId) || !isToolId(input.name)) throw new TypeError('Invalid audit input');
     const record: ToolCallRecord = { id: randomUUID(), sessionId: input.sessionId, name: input.name, status: 'started', createdAt: new Date().toISOString() };
     this.db.prepare('INSERT INTO tool_calls VALUES (?, ?, ?, ?, ?)').run(record.id, record.sessionId, record.name, record.status, record.createdAt);
     return record;
@@ -497,6 +581,32 @@ export class SqliteStore {
     validateInput(input, ['id', 'status']);
     if (!uuid.test(input.id) || !toolStatuses.has(input.status) || input.status === ('started' as string)) throw new TypeError('Invalid audit input');
     if (!this.db.prepare("UPDATE tool_calls SET status = ? WHERE id = ? AND status = 'started'").run(input.status, input.id).changes) throw new Error('Tool call not pending');
+  }
+
+  /** Commit all runtime start facts together before any lifecycle notification. */
+  beginRuntimeTool(input: { sessionId: string; runId: string; name: AuditToolName; permission: ToolPermission }): RunEvent {
+    validateInput(input, ['sessionId', 'runId', 'name', 'permission']);
+    return this.db.transaction(() => {
+      if (this.runs.ownerSession(input.runId) !== input.sessionId) throw new TypeError('Invalid run tool ownership');
+      const call = this.startToolCall({ sessionId: input.sessionId, name: input.name });
+      this.runTools.begin({ id: call.id, runId: input.runId, name: input.name, permission: input.permission });
+      return this.runs.append(input.runId, { type: 'tool_started', toolCallId: call.id, name: input.name, permission: input.permission });
+    })();
+  }
+
+  /** Unknown is a terminal fact; never replace it with cancellation or failure. */
+  finishRuntimeTool(input: { runId: string; id: string; status: Exclude<AuditToolStatus, 'started'>; resultCode: string }): RunEvent {
+    validateInput(input, ['runId', 'id', 'status', 'resultCode']);
+    return this.db.transaction(() => {
+      if (this.runTools.get(input.id)?.runId !== input.runId) throw new TypeError('Invalid run tool ownership');
+      this.runTools.finish(input.id, input.status, input.resultCode);
+      if (input.status === 'unknown') {
+        // Approval settlement may already have atomically recorded this same unknown fact.
+        const updated = this.db.prepare("UPDATE tool_calls SET status=? WHERE id=? AND status IN ('started','unknown')").run(input.status, input.id);
+        if (updated.changes !== 1) throw new Error('Tool call not pending');
+      } else this.finishToolCall({ id: input.id, status: input.status });
+      return this.runs.append(input.runId, { type: 'tool_finished', toolCallId: input.id, status: input.status });
+    })();
   }
 
   addApproval(input: { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify';

@@ -4,10 +4,11 @@ import type { ApplicationBackend } from '../../src/main/app/service';
 import type { SecretStore } from '../../src/main/security/secret-store';
 import type { Session } from '../../src/shared/api';
 
-const electron = vi.hoisted(() => ({ showOpenDialog: vi.fn() }));
+const electron = vi.hoisted(() => ({ showOpenDialog: vi.fn(), openPath: vi.fn(async () => '') }));
 const workspace = vi.hoisted(() => ({ bind: vi.fn(async (root: string) => ({ root })) }));
 vi.mock('electron', () => ({
   dialog: { showOpenDialog: electron.showOpenDialog },
+  shell: { openPath: electron.openPath },
   ipcMain: { handle: vi.fn(), removeHandler: vi.fn() },
 }));
 vi.mock('../../src/main/providers/deepseek', () => ({ DeepSeekProvider: vi.fn(), ProviderError: class extends Error {} }));
@@ -38,6 +39,7 @@ function setup(initial: Session[] = []) {
       return next;
     }),
     listSessions: vi.fn(async (): Promise<Session[]> => sessions.slice()),
+    listProjects: vi.fn(async () => [{ id: 'project-1', displayName: 'work', canonicalRoot: 'C:\\work', lastOpenedAt: null }]),
     listAudit: vi.fn(async () => emptyAudit),
     bindSessionWorkspace: vi.fn(async (_id: string, root: string): Promise<Session> => {
       const next = make(root);
@@ -51,6 +53,34 @@ function setup(initial: Session[] = []) {
 }
 
 describe('single new-session entry', () => {
+  it('opens the persisted project root rather than the session worktree', async () => {
+    const { service } = setup([{ id: sessionId, title: '任务', workspace: 'C:\\managed-worktree', projectId: 'project-1', mode: 'workspace', createdAt: '', updatedAt: '' }]);
+    await service.openSessionProject(sessionId);
+    expect(workspace.bind).toHaveBeenCalledWith('C:\\work');
+    expect(electron.openPath).toHaveBeenCalledWith('C:\\work');
+  });
+
+  it('opens a legacy bound workspace and refuses unknown or unbound tasks', async () => {
+    const { service } = setup([{ id: sessionId, title: '任务', workspace: 'C:\\legacy', mode: 'workspace', createdAt: '', updatedAt: '' }]);
+    await service.openSessionProject(sessionId);
+    expect(electron.openPath).toHaveBeenCalledWith('C:\\legacy');
+    await expect(service.openSessionProject('unknown')).rejects.toThrow('任务不存在');
+    const unbound = setup([{ id: sessionId, title: '任务', workspace: '', mode: 'chat', createdAt: '', updatedAt: '' }]);
+    await expect(unbound.service.openSessionProject(sessionId)).rejects.toThrow('尚未绑定项目');
+    expect(electron.openPath).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses inaccessible project directories and sanitizes file-manager failures', async () => {
+    const { service } = setup([{ id: sessionId, title: '任务', workspace: 'C:\\work', mode: 'workspace', createdAt: '', updatedAt: '' }]);
+    workspace.bind.mockRejectedValueOnce(new Error('not a directory'));
+    await expect(service.openSessionProject(sessionId)).rejects.toThrow('项目目录不存在或无法访问');
+    expect(electron.openPath).not.toHaveBeenCalled();
+    electron.openPath.mockResolvedValueOnce('private OS error');
+    await expect(service.openSessionProject(sessionId)).rejects.toThrow('无法在资源管理器中打开项目');
+    electron.openPath.mockRejectedValueOnce(new Error('private path'));
+    await expect(service.openSessionProject(sessionId)).rejects.toThrow('无法在资源管理器中打开项目');
+  });
+
   it('always creates an unbound session without opening a folder dialog', async () => {
     const { service, backend, created } = setup();
     const session = await service.createSession();
@@ -60,6 +90,17 @@ describe('single new-session entry', () => {
     expect(electron.showOpenDialog).not.toHaveBeenCalled();
     expect(workspace.bind).not.toHaveBeenCalled();
     expect(backend.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('creates a session using the selected existing project root', async () => {
+    const { service, backend } = setup();
+    const session = await service.createSession('project-1');
+    expect(workspace.bind).toHaveBeenCalledWith('C:\\work');
+    expect(backend.createSession).toHaveBeenCalledWith('C:\\work', null);
+    expect(session.workspace).toBe('C:\\work');
+    expect(electron.showOpenDialog).not.toHaveBeenCalled();
+    await expect(service.createSession('missing')).rejects.toThrow('文件夹不存在');
+    expect(backend.createSession).toHaveBeenCalledTimes(1);
   });
 
   it('binds a workspace chosen in the main process, never a renderer-supplied path', async () => {

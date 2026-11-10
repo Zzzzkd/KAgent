@@ -155,7 +155,7 @@ describe('SQLite conversation storage', () => {
       expect(again.getSession(chat.id)?.title).toBe('纯聊天会话');
     } finally { again.close(); }
     const check = new Database(file, { readonly: true });
-    try { expect(check.pragma('user_version', { simple: true })).toBe(14); } finally { check.close(); }
+    try { expect(check.pragma('user_version', { simple: true })).toBe(19); } finally { check.close(); }
   });
 
   it('persists sessions, workspace and ordered messages across reopen', () => {
@@ -163,7 +163,7 @@ describe('SQLite conversation storage', () => {
     const first = new SqliteStore(file);
     const session = first.createSession({ title: 'Task', workspacePath: 'C:\\work' });
     const a = first.addMessage({ sessionId: session.id, role: 'user', content: 'Hello' });
-    const b = first.addMessage({ sessionId: session.id, role: 'assistant', content: 'World' });
+    const b = first.addMessage({ sessionId: session.id, role: 'assistant', content: 'World', reasoning: '先检查上下文', elapsedMs: 26_000 });
     first.close();
     const second = new SqliteStore(file);
     try {
@@ -171,7 +171,30 @@ describe('SQLite conversation storage', () => {
       expect(second.getSession(session.id)?.updatedAt).toBe(b.createdAt);
       expect(second.listSessions()).toHaveLength(1);
       expect(second.listMessages(session.id)).toEqual([a, b]);
+      expect(second.listMessages(session.id)[1].reasoning).toBe('先检查上下文');
+      expect(second.listMessages(session.id)[1].elapsedMs).toBe(26_000);
     } finally { second.close(); }
+  });
+
+  it('upgrades v15 messages without losing history and can replay the migration', () => {
+    const file = databasePath();
+    const first = new SqliteStore(file);
+    const session = first.createSession({ title: 'Task', workspacePath: '' });
+    first.addMessage({ sessionId: session.id, role: 'assistant', content: '旧回答' });
+    first.close();
+    const old = new Database(file);
+    old.exec('ALTER TABLE messages DROP COLUMN reasoning; PRAGMA user_version = 15;');
+    old.close();
+    const upgraded = new SqliteStore(file);
+    expect(upgraded.listMessages(session.id)).toMatchObject([{ content: '旧回答' }]);
+    upgraded.addMessage({ sessionId: session.id, role: 'assistant', content: '新回答', reasoning: '新思考' });
+    upgraded.close();
+    const replay = new Database(file);
+    replay.exec('PRAGMA user_version = 15;');
+    replay.close();
+    const reopened = new SqliteStore(file);
+    try { expect(reopened.listMessages(session.id)).toMatchObject([{ content: '旧回答' }, { content: '新回答', reasoning: '新思考' }]); }
+    finally { reopened.close(); }
   });
 
   it('deletes only the target session and cascades messages', () => {
@@ -215,7 +238,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(14);
+    expect(check.pragma('user_version', { simple: true })).toBe(19);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -295,7 +318,7 @@ describe('SQLite conversation storage', () => {
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-      expect(check.pragma('user_version', { simple: true })).toBe(14);
+    expect(check.pragma('user_version', { simple: true })).toBe(19);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });

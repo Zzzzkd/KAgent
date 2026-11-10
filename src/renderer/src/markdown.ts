@@ -16,6 +16,8 @@
  * links, setext headings, indented code blocks.
  */
 
+import { projectFilePath } from './project-file-reference'
+
 export type Align = 'left' | 'center' | 'right'
 
 export type Inline =
@@ -25,6 +27,7 @@ export type Inline =
   | { kind: 'del'; children: Inline[] }
   | { kind: 'code'; text: string }
   | { kind: 'link'; href: string; children: Inline[] }
+  | { kind: 'file'; href: string; children: Inline[] }
   | { kind: 'image'; alt: string; src: string }
   | { kind: 'br' }
 
@@ -207,7 +210,7 @@ function appendText(target: Inline[], text: string): void {
 }
 
 /** Scans `[label](url)` starting at the opening bracket. */
-function parseLink(text: string, start: number): { label: string; href: string; end: number } | null {
+function parseLink(text: string, start: number): { label: string; href: string; end: number; file?: boolean } | null {
   let depth = 0
   let labelEnd = -1
   for (let i = start; i < text.length; i += 1) {
@@ -234,6 +237,11 @@ function parseLink(text: string, start: number): { label: string; href: string; 
   if (urlEnd < 0) return null
   const inner = text.slice(labelEnd + 2, urlEnd).trim()
   const label = text.slice(start + 1, labelEnd)
+  const target = inner.replace(/^<|>$/g, '')
+  // File references are a separate node, never a navigable URL. Their project
+  // boundary is checked by the renderer and again by the main process.
+  if (projectFilePath(target, '', true) || /^(?:[a-z]:[\\/]|\/)/i.test(target))
+    return { label, href: target, end: urlEnd + 1, file: true }
   if (!inner || /\s/.test(inner.replace(/^<|>$/g, ''))) {
     // A URL with whitespace is ambiguous; only accept a `title` after it.
     const first = inner.split(/\s+/)[0] ?? ''
@@ -336,7 +344,7 @@ export function parseInline(text: string): Inline[] {
     if (char === '[') {
       const link = parseLink(text, i)
       if (link) {
-        nodes.push({ kind: 'link', href: link.href, children: parseInline(link.label) })
+        nodes.push({ kind: link.file ? 'file' : 'link', href: link.href, children: parseInline(link.label) })
         i = link.end
         continue
       }

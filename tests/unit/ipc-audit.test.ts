@@ -10,6 +10,79 @@ vi.mock('electron', () => ({ ipcMain: {
 import { registerIpc, SafeAppError } from '../../src/main/ipc/register';
 
 describe('audit IPC', () => {
+  it('authenticates project listings and accepts only a session id and relative-directory field', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const listProjectFiles = vi.fn().mockResolvedValue({ entries: [], truncated: false });
+    const readProjectFile = vi.fn().mockResolvedValue({ available: true, content: '' });
+    const revealProjectFile = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { listProjectFiles, readProjectFile, revealProjectFile } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:listProjectFiles')!;
+      const event = { sender: contents, senderFrame: frame };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001', directory: 'src' };
+      await invoke(event, input);
+      expect(listProjectFiles).toHaveBeenCalledWith(input);
+      for (const bad of [undefined, { ...input, root: 'C:\\work' }, { ...input, sessionId: 'invalid' }, { ...input, directory: 'a'.repeat(4097) }])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, input)).rejects.toThrow('Unauthorized');
+      expect(listProjectFiles).toHaveBeenCalledOnce();
+      const read = ipc.handlers.get('kagent:readProjectFile')!;
+      const file = { sessionId: input.sessionId, path: 'README.md' };
+      await read(event, file);
+      expect(readProjectFile).toHaveBeenCalledWith(file);
+      for (const bad of [{ ...file, path: '' }, { ...file, root: 'C:\\work' }, { ...file, path: 'x'.repeat(4097) }])
+        await expect(read(event, bad)).rejects.toThrow('操作失败');
+      await expect(read({ ...event, sender: {} }, file)).rejects.toThrow('Unauthorized');
+      expect(readProjectFile).toHaveBeenCalledOnce();
+      const reveal = ipc.handlers.get('kagent:revealProjectFile')!;
+      await reveal(event, file);
+      expect(revealProjectFile).toHaveBeenCalledWith(file);
+      for (const bad of [undefined, { ...file, sessionId: 'invalid' }, { ...file, path: '' }, { ...file, root: 'C:\\work' }, { ...file, path: 'x'.repeat(4097) }])
+        await expect(reveal(event, bad)).rejects.toThrow('操作失败');
+      await expect(reveal({ ...event, senderFrame: { url: frame.url } }, file)).rejects.toThrow('Unauthorized');
+      expect(revealProjectFile).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+
+  it('opens a project only for a validated session id from the trusted frame', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const openSessionProject = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { openSessionProject } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:openSessionProject')!;
+      const event = { sender: contents, senderFrame: frame };
+      const id = '00000000-0000-4000-8000-000000000001';
+      await invoke(event, id);
+      expect(openSessionProject).toHaveBeenCalledWith(id);
+      for (const bad of ['C:\\work', 'https://example.com', { sessionId: id, path: 'C:\\work' }, undefined])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, id)).rejects.toThrow('Unauthorized');
+      expect(openSessionProject).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+
+  it('validates file-only sends and rejects paths, empty payloads and excess mixed attachments', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { sendMessage } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:sendMessage')!;
+      const event = { sender: contents, senderFrame: frame };
+      const file = { name: 'note.txt', content: 'hello' };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001', content: '', requestId: '00000000-0000-4000-8000-000000000002', files: [file] };
+      await invoke(event, input);
+      expect(sendMessage).toHaveBeenCalledWith(input);
+      for (const files of [[{ ...file, path: 'C:\\private.txt' }], [{ name: 'empty.txt', content: '' }], Array(5).fill(file)]) await expect(invoke(event, { ...input, files })).rejects.toThrow('操作失败');
+      await expect(invoke(event, { ...input, files: Array(4).fill(file), images: [{ name: 'a.png', dataUrl: 'data:image/png;base64,AAAA' }] })).rejects.toThrow('操作失败');
+      expect(sendMessage).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
   it('authenticates the invalidation handshake before consuming it', async () => {
     const frame = { url: 'file:///app/index.html' };
     const contents = { mainFrame: frame };

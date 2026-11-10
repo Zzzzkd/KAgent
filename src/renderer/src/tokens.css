@@ -18,7 +18,10 @@
   --p-white: #ffffff;
   --p-gray-25: #fbfcfd;
   --p-gray-50: #f7f8fa;
+  --p-gray-75: #f5f5f5;
+  --p-gray-90: #f1f2f2;
   --p-gray-100: #f1f3f5;
+  --p-gray-150: #e8e8e8;   /* neutral selection surface on the sidebar */
   --p-gray-200: #e6e9ed;
   --p-gray-300: #d6dbe1;
   --p-gray-400: #98a1ac;   /* borders / disabled only - not body text */
@@ -30,6 +33,15 @@
   --p-gray-900: #171c23;
   /* dark-only surfaces (used by the dark scheme in the semantic layer) */
   --p-gray-850: #202832;
+  /* Warm neutrals for the conversation surfaces: the reference chat uses
+     paper-white bubbles and a beige segmented control, not the blue-grey
+     used by the navigation chrome. */
+  --p-warm-50: #f7f7f3;
+  --p-warm-100: #f1f1ec;
+  --p-warm-200: #e3e3dc;
+  --p-warm-300: #d2d2ca;
+  --p-lavender-100: #e8eaf6;
+  --p-lavender-600: #51609c;
   --p-blue-400: #60a5fa;
   --p-blue-dim: rgba(59, 130, 246, 0.24);
   --p-amber-dim: rgba(247, 144, 9, 0.14);
@@ -58,14 +70,30 @@
   --p-green-600: #067647;
 
   /* --- Layer 2: semantic (purpose aliases) -------------------------------- */
+  --provider-dialog-overlay-tint: #101827;
+  --provider-dialog-shadow: 0 24px 80px rgba(15, 23, 42, .24);
+  --provider-menu-shadow: 0 16px 38px rgba(15, 23, 42, .18);
   --bg-app: var(--p-white);
   --bg-surface: var(--p-white);
   --bg-subtle: var(--p-gray-50);
-  --bg-sidebar: var(--p-gray-50);
+  /* Near-white like the reference sidebar: the tree reads as plain text on
+     paper, with only a thin divider separating it from the conversation. */
+  --bg-sidebar: var(--p-gray-75);
   --bg-inset: var(--p-gray-100);
   --bg-hover: var(--p-gray-100);
+  /* A hover surface between the sidebar and the stronger selected surface. */
+  --bg-hover-soft: color-mix(in srgb, var(--bg-sidebar) 50%, var(--bg-selected-soft));
   --bg-selected: var(--p-blue-50);
+  /* Neutral surface used by the flat session tree: selection reads as a soft
+     grey rounded rectangle, not a blue accent plate. */
+  --bg-selected-soft: var(--p-gray-150);
   --bg-bubble: var(--p-gray-100);
+  /* Conversation surfaces: warm user bubble, beige segmented track and a
+     lavender plate for the assistant's identity mark. */
+  --bg-user-bubble: var(--p-gray-90);
+  --border-user-bubble: var(--p-warm-200);
+  --bg-segment-track: var(--p-warm-100);
+  --border-segment: var(--p-warm-300);
   /* Raised surfaces (cards that float above the page) */
   --bg-raised: var(--p-white);
   --bg-rail-hover: var(--p-gray-200);
@@ -86,7 +114,6 @@
   --accent-soft: var(--p-blue-50);
   --accent-border: var(--p-blue-100);
   --accent-text: var(--p-blue-700);
-  --focus-ring: rgba(37, 99, 235, 0.35);
 
   --warn-bg: var(--p-amber-50);
   --warn-border: var(--p-amber-500);
@@ -124,48 +151,94 @@
 
   /* Composer card (quiet model picker + round send button) */
   --composer-radius: 18px;
-  --composer-send-size: 32px;
-  --composer-send-bg: var(--text-heading);
-  --composer-send-bg-hover: var(--p-gray-900);
-  --composer-send-fg: var(--text-inverse);
+  --composer-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --composer-input-font-size: 15px;
+  --composer-toolbar-font-size: var(--fs-2);
+  --composer-menu-font-size: var(--fs-3);
+  --composer-control-size: 32px;
+  --composer-tool-icon-size: 16px;
+  --composer-icon-stroke: 1.5;
+  --composer-send-size: 36px;
+  --composer-shadow: 0 2px 6px rgba(23, 28, 35, 0.04);
+  --composer-menu-shadow: 0 8px 24px rgba(23, 28, 35, 0.08), 0 2px 6px rgba(23, 28, 35, 0.04);
+  --composer-send-bg: var(--p-gray-900);
+  --composer-send-bg-hover: var(--p-gray-800);
+  --composer-send-fg: var(--p-white);
   --permission-fg: var(--warn-text);
+  --permission-full-fg: #e5922c;
 
   --code-bg: var(--bg-inset);
   --code-border: var(--border);
   --code-fg: var(--text-heading);
 
   /* --- Navigation rail + project tree ------------------------------------ */
-  --rail-height: 44px;
+  /* The rail is the left half of the title bar: it shares its height so the
+     brand mark lines up with the window controls on the right. */
+  --rail-height: var(--topbar-height);
   --rail-icon-size: 28px;
   --rail-icon-radius: 8px;
   --nav-item-height: 32px;
   --nav-icon-size: 16px;
   --tree-head-height: 26px;
-  --tree-row-height: 30px;
-  --tree-indent: 14px;
+  /* Every row is a 32px tap target (R42). Children indent 24px + 8px button
+     padding, so their labels land on the same 32px column as project names. */
+  --tree-row-height: 32px;
+  --tree-indent: 24px;
+  --tree-group-gap: var(--space-3);
+  --tree-transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* Thin grey "still running" ring at the right end of a session row. */
+  --tree-running-size: 12px;
+  --tree-running-ring: 1.5px;
   --tree-branch-width: 1px;
   --tree-branch-color: var(--border);
+  --search-dialog-width: 600px;
+  --search-dialog-max-height: 560px;
+  --search-dialog-blur: 4px;
 
   /* --- Message column ----------------------------------------------------- */
-  --message-gap: var(--space-6);
-  --message-radius: 14px;
+  /* The reference chat has no cards or dividers: generous air between turns
+     is the only separator. */
+  --message-gap: var(--space-10);
+  --message-radius: 10px;
   --user-bubble-max: 78%;
-  --action-row-height: 26px;
+  --action-row-height: 24px;
 
-  --topbar-height: 52px;
+  /* Must stay in step with TITLE_BAR_HEIGHT (main) and HEADER_HEIGHT
+     (renderer). 40px is the floor for the native minimise / maximise / close
+     controls: smaller values let them overhang the strip. */
+  --topbar-height: 40px;
   --sidebar-width: 248px;
-  --sidebar-collapsed-width: 60px;
+  --side-panel-width: clamp(560px, 48vw, 880px);
+  /* Folding removes the sidebar entirely: no rail, no icons, no divider and
+     no hit area. The 40px title bar and its window controls are untouched;
+     a single reopen button appears in the header when the sidebar is gone.
+     The gutter origin of the prompt rail follows this value. */
+  --sidebar-collapsed-width: 0px;
   --content-width: 820px;
   --composer-width: 880px;
+  --session-rename-width: 280px;
+
+  /* --- Prompt quick-jump rail --------------------------------------------- */
+  /* Width of the gutter the rail occupies, left of the message column. */
+  --prompt-rail-gutter: 40px;
+  --prompt-rail-slot: 12px;
+  --prompt-rail-hit: 32px;
+  --prompt-rail-mark-height: 3px;
+  --prompt-rail-mark-idle: 8px;
+  --prompt-rail-mark-0: 28px;
+  --prompt-rail-mark-1: 20px;
+  --prompt-rail-mark-2: 14px;
+  --prompt-rail-mark-3: 10px;
+  --prompt-rail-preview-width: 320px;
 
   /* --- Scales: type / space / radius / elevation / motion ----------------- */
-  /* Local system fonts only: the renderer CSP is default-src 'self', so
-     any @import of a web font would be blocked. */
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system,
+  /* Bundled Latin fonts with system fallbacks for Chinese and other scripts. */
+  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system,
     BlinkMacSystemFont, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
     "Hiragino Sans GB", sans-serif;
-  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "SFMono-Regular",
-    "JetBrains Mono", monospace;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code",
+    "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
 
   --fs-1: 12px;   /* meta / help / labels */
   --fs-2: 13px;   /* controls */
@@ -181,11 +254,13 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
 
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  --radius-pill: 999px;
 
   --shadow-sm: 0 1px 2px rgba(23, 28, 35, 0.06);
   --shadow-md: 0 4px 16px rgba(23, 28, 35, 0.08);
@@ -210,7 +285,12 @@
     --bg-inset: var(--p-gray-800);
     --bg-hover: var(--p-gray-800);
     --bg-selected: var(--p-blue-dim);
+    --bg-selected-soft: var(--p-gray-800);
     --bg-bubble: var(--p-gray-800);
+    --bg-user-bubble: var(--p-gray-800);
+    --border-user-bubble: var(--p-gray-700);
+    --bg-segment-track: var(--p-gray-850);
+    --border-segment: var(--p-gray-700);
     --bg-raised: var(--p-gray-850);
     --bg-rail-hover: var(--p-gray-800);
 
@@ -230,7 +310,6 @@
     --accent-soft: var(--p-blue-dim);
     --accent-border: var(--p-gray-700);
     --accent-text: var(--p-blue-400);
-    --focus-ring: rgba(96, 165, 250, 0.45);
 
     --warn-bg: var(--p-amber-dim);
     --warn-border: var(--p-amber-500);
@@ -243,12 +322,31 @@
     --success-text: #4ade80;
 
     --overlay: rgba(0, 0, 0, 0.62);
+    --composer-send-bg: var(--p-gray-100);
+    --composer-send-bg-hover: var(--p-white);
+    --composer-send-fg: var(--p-gray-900);
+    --composer-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+    --composer-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12);
   }
+}
+
+/* --- Responsive sidebar width ------------------------------------------- */
+/* One token drives both the workspace sidebar and the settings navigation,
+   so the vertical divider stays continuous at every window width. */
+@media (max-width: 900px) {
+  :root { --sidebar-width: 210px; }
+}
+@media (max-width: 700px) {
+  :root { --sidebar-width: 200px; }
 }
 
 /* --- High-contrast / forced colors: keep controls addressable. ---------- */
 @media (forced-colors: active) {
   button, input, textarea, select { border: 1px solid ButtonBorder; }
   button.primary, button.new-session, button.composer-send { border: 1px solid ButtonText; }
+  /* A system-colour outline replaces the neutral capsule; no left marker is
+     drawn any more. The floating actions stay legible on top of the row. */
   .session-item.selected { border: 1px solid Highlight; }
+  .session-running { border-color: GrayText; }
+  .session-list .session-item .session-actions { background: Canvas; }
 }

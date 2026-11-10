@@ -4,15 +4,20 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { SecretDecryptionError, SecretStorageUnavailableError, SecretStore, type SafeStorageAdapter, type SecretStorageMode } from '../security/secret-store';
 import { SafeAppError } from '../ipc/register';
-import type { KeyStatus, ModelConfig, ModelProfile, ModelProfileInput } from '../../shared/api';
+import type { KeyStatus, ModelConfig, ModelProfile, ModelProfileInput, ReasoningEffort, ReasoningEffortFormat } from '../../shared/api';
+import { REASONING_EFFORTS } from '../../shared/api';
 
-/** Persisted shape. keyId names the encrypted key file; '' is the pre-multi-model secret.bin. */
+/** Persisted shape. keyId names the encrypted key file; '' is the pre-multi-model secret.bin.
+ *  Effort fields are optional and only written when non-default, so a profile
+ *  that never opted into reasoning stays byte-compatible with older builds. */
 export interface StoredProfile {
   id: string;
   keyId: string;
   name: string;
   baseURL: string;
   model: string;
+  reasoningEffort?: ReasoningEffort;
+  effortFormat?: ReasoningEffortFormat;
 }
 export interface ConfigDocument {
   version: 1;
@@ -21,7 +26,10 @@ export interface ConfigDocument {
 }
 
 /** Credentials plus target, resolved in the main process. Never returned over IPC or logged. */
-export interface ResolvedModel { baseURL: string; model: string; apiKey: string; profileId: string }
+export interface ResolvedModel {
+  baseURL: string; model: string; apiKey: string; profileId: string;
+  reasoningEffort: ReasoningEffort; effortFormat: ReasoningEffortFormat;
+}
 
 const uuid = z.string().uuid();
 const MAX_PROFILES = 20;
@@ -39,6 +47,8 @@ const storedProfile = z.object({
   name: z.string().trim().min(1).max(80),
   baseURL: z.string().min(1).max(2048),
   model: z.string().trim().min(1).max(200),
+  reasoningEffort: z.enum(REASONING_EFFORTS as [ReasoningEffort, ...ReasoningEffort[]]).optional(),
+  effortFormat: z.enum(['flat', 'nested']).optional(),
 }).strict();
 const documentSchema = z.object({
   version: z.literal(1),
@@ -206,7 +216,9 @@ export class ModelRegistry {
   list(): ModelConfig {
     const doc = this.config.snapshot();
     return {
-      profiles: doc.profiles.map((profile): ModelProfile => ({ id: profile.id, name: profile.name, baseURL: profile.baseURL, model: profile.model, ...this.secrets.status(profile.keyId) })),
+      profiles: doc.profiles.map((profile): ModelProfile => ({ id: profile.id, name: profile.name, baseURL: profile.baseURL, model: profile.model,
+        reasoningEffort: profile.reasoningEffort ?? 'auto', effortFormat: profile.effortFormat ?? 'flat',
+        ...this.secrets.status(profile.keyId) })),
       defaultProfileId: doc.defaultProfileId,
       storageMode: this.secrets.mode(),
       configStatus: this.config.status() === 'missing' ? 'fresh' : this.config.status() === 'corrupt' ? 'corrupt' : 'valid',
@@ -232,7 +244,8 @@ export class ModelRegistry {
       throw new SafeAppError('读取该模型配置的密钥失败，请重试或重新输入密钥。');
     }
     if (!key) throw new SafeAppError('该模型配置尚未设置密钥，请在「模型设置」中输入。');
-    return { baseURL: profile.baseURL, model: profile.model, apiKey: key, profileId: profile.id };
+    return { baseURL: profile.baseURL, model: profile.model, apiKey: key, profileId: profile.id,
+      reasoningEffort: profile.reasoningEffort ?? 'auto', effortFormat: profile.effortFormat ?? 'flat' };
   }
   resolveForSession(sessionId: string): ResolvedModel { return this.resolve(this.sessionProfile(sessionId)); }
 
@@ -271,7 +284,15 @@ export class ModelRegistry {
 
     const id = existing?.id ?? randomUUID();
     const keyId = existing?.keyId ?? id;
-    const profile: StoredProfile = { id, keyId, name, baseURL, model };
+    // Preserve the stored effort when a caller edits only the endpoint fields.
+    // Defaults are omitted from the document so old builds still read it.
+    const effort = input.reasoningEffort ?? existing?.reasoningEffort ?? 'auto';
+    const format = input.effortFormat ?? existing?.effortFormat ?? 'flat';
+    if (!REASONING_EFFORTS.includes(effort)) throw new SafeAppError('无效的推理强度。');
+    if (format !== 'flat' && format !== 'nested') throw new SafeAppError('无效的推理强度参数格式。');
+    const profile: StoredProfile = { id, keyId, name, baseURL, model,
+      ...(effort !== 'auto' ? { reasoningEffort: effort } : {}),
+      ...(format !== 'flat' ? { effortFormat: format } : {}) };
     const profiles = existing ? doc.profiles.map(item => item.id === id ? profile : item) : [...doc.profiles, profile];
     const next: ConfigDocument = {
       version: 1,

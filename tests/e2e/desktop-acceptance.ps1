@@ -156,23 +156,25 @@ try {
   $results += New-Result -Name $labels.scenarioSmart -Passed ($smartChip -and $smartApplied -and -not $smartCard) `
     -Detail $labels.detailSmart -Facts @{ fileAfter = (Read-WorkspaceFile); cardReached = ($null -ne $smartCard); chipText = $smartChip }
 
-  # 8. Full access needs an explicit confirmation and keeps a visible warning.
+  # 8. Full access needs an explicit confirmation and shows its toolbar chip.
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.approvalMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.fullMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   $confirmPrompt = $null -ne (Find-KAgentElement -Window $window -Name $labels.enableFull -ControlType 'Button' -TimeoutMs 5000)
   $cancel = Find-KAgentElement -Window $window -Name $labels.cancelFull -ControlType 'Button' -TimeoutMs 5000
   if ($cancel) { Invoke-KAgentElement -Element $cancel | Out-Null }
+  Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.approvalMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   Start-Sleep -Milliseconds 600
-  $cancelled = -not (Wait-Text -Window $window -Pattern $labels.fullWarning -TimeoutMs 2000)
+  $cancelled = Wait-Text -Window $window -Pattern $labels.smartMode -TimeoutMs 2000
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.approvalMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.fullMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.enableFull -ControlType 'Button' -TimeoutMs 10000) | Out-Null
-  $fullWarning = Wait-Text -Window $window -Pattern $labels.fullWarning -TimeoutMs 10000
-  $results += New-Result -Name $labels.scenarioFull -Passed ($confirmPrompt -and $cancelled -and $fullWarning) `
-    -Detail $labels.detailFull -Facts @{ confirmPrompt = $confirmPrompt; cancelledStayedOff = $cancelled; warningShown = $fullWarning }
+  $fullChip = Wait-Text -Window $window -Pattern $labels.fullMode -TimeoutMs 10000
+  $results += New-Result -Name $labels.scenarioFull -Passed ($confirmPrompt -and $cancelled -and $fullChip) `
+    -Detail $labels.detailFull -Facts @{ confirmPrompt = $confirmPrompt; cancelledStayedOff = $cancelled; chipShown = $fullChip }
 
   # 9. Back to ask: the manual gate returns.
-  Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.backToAsk -ControlType 'Button' -TimeoutMs 10000) | Out-Null
+  Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.approvalMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
+  Invoke-KAgentElement -Element (Wait-KAgentElement -Window $window -Name $labels.askMode -ControlType 'Button' -TimeoutMs 10000) | Out-Null
   $askChip = Wait-Text -Window $window -Pattern $labels.askMode -TimeoutMs 10000
   Reset-WorkspaceFile
   Send-Request -Window $window

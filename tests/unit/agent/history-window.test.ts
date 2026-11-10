@@ -2,8 +2,24 @@ import { describe, expect, it } from 'vitest';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { selectHistoryWindow } from '../../../src/main/agent/history-window';
 import { exceedsContextBudget } from '../../../src/main/agent/loop';
+import { MAX_PROVIDER_CONTEXT_BYTES } from '../../../src/main/providers/capabilities';
 
 describe('safe persisted history window', () => {
+  it('uses the selected model budget throughout history selection instead of falling back to 48 KB', () => {
+    const messages: ChatCompletionMessageParam[] = [
+      { role: 'system', content: 'rules' },
+      { role: 'user', content: '中'.repeat(20_000) },
+      { role: 'assistant', content: 'earlier answer'.repeat(2000) },
+      { role: 'user', content: 'continue' },
+    ];
+    expect(selectHistoryWindow(messages, [])).toBeUndefined();
+    expect(selectHistoryWindow(messages, [], MAX_PROVIDER_CONTEXT_BYTES)).toEqual({ messages, omittedAssistantMessages: 0 });
+    const trimmed = selectHistoryWindow(messages, [], 70_000)!;
+    expect(trimmed).toEqual({ messages: [messages[0], messages[1], messages[3]], omittedAssistantMessages: 1 });
+    expect(exceedsContextBudget(trimmed.messages, [], 70_000)).toBe(false);
+    expect(() => selectHistoryWindow(messages, [], MAX_PROVIDER_CONTEXT_BYTES + 1)).toThrow('Invalid persisted history');
+  });
+
   it('keeps all user text and recent assistant replies while shedding oldest prose', () => {
     const messages: ChatCompletionMessageParam[] = [{ role: 'system', content: 'rules' }];
     for (let i = 0; i < 30; i++) {

@@ -1,0 +1,135 @@
+.side-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  background: transparent;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.side-panel-toggle:hover,
+.side-panel-toggle[aria-expanded="true"] { color: var(--text-1); background: var(--bg-hover); }
+.side-panel-toggle:focus-visible,
+.project-explorer button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.workspace-content { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; }
+.conversation-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; position: relative; }
+.project-explorer {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: var(--side-panel-width);
+  min-width: 280px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-sidebar);
+  color: var(--text-1);
+  animation: explorer-reveal 160ms ease-out;
+}
+.explorer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  gap: var(--space-2);
+}
+.explorer-header strong { font-size: var(--fs-2); font-weight: 600; }
+.explorer-tab { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); min-height: 32px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-app); }
+.explorer-tab > svg { flex: none; }
+.explorer-tab strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.explorer-tab button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin: -4px; margin-left: var(--space-2); padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-3); background: transparent; }
+.explorer-tab button:hover { background: var(--bg-hover); color: var(--text-1); }
+.explorer-actions { display: flex; flex: none; gap: var(--space-1); }
+.explorer-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+}
+.explorer-actions button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+.explorer-body { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--bg-app); }
+.explorer-preview { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.explorer-preview-toolbar { display: flex; align-items: center; justify-content: space-between; flex: none; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-4); }
+.explorer-breadcrumb { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-1); color: var(--text-3); }
+.explorer-breadcrumb svg { flex: none; }
+.explorer-breadcrumb span { overflow: hidden; text-overflow: ellipsis; }
+.explorer-preview-toggle { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); flex: none; min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: var(--fs-1); white-space: nowrap; }
+.explorer-preview-toggle:hover { background: var(--bg-hover); color: var(--text-1); }
+.explorer-directory { display: flex; flex-direction: column; flex: none; width: clamp(180px, 34%, 260px); min-height: 0; border-left: 1px solid var(--border); padding-top: var(--space-2); }
+.explorer-filter { display: flex; align-items: center; gap: var(--space-1); min-height: 32px; margin: 0 var(--space-2) var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-3); }
+.explorer-filter input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--text-1); font-size: var(--fs-1); }
+.explorer-filter:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.explorer-filter-hint { flex: none; padding: var(--space-2); color: var(--text-3); font-size: var(--fs-1); }
+.explorer-file-content { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: var(--space-2) var(--space-4) var(--space-4); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.explorer-file-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.explorer-file-content > pre { margin: 0; width: max-content; min-width: 100%; font-size: var(--fs-2); line-height: var(--lh-body); color: var(--text-1); white-space: pre; tab-size: 2; }
+.explorer-file-content > .md { font-size: var(--fs-3); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.explorer-preview-error { color: var(--danger-text); font-size: var(--fs-3); }
+.explorer-tree,
+.explorer-tree ul { list-style: none; padding: 0; margin: 0; }
+.explorer-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-2) var(--space-3); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.explorer-row {
+  width: 100%;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-2);
+  text-align: left;
+}
+.explorer-row > svg { flex: none; color: var(--text-3); }
+.explorer-row:hover { background: var(--bg-hover); color: var(--text-1); }
+.explorer-row.selected { background: var(--bg-selected-soft); color: var(--text-1); }
+.explorer-root { color: var(--text-1); font-weight: 600; }
+.explorer-chevron { display: inline-flex; justify-content: center; width: 12px; flex: none; color: var(--text-3); }
+.explorer-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.explorer-note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-body); }
+.explorer-error { color: var(--danger-text); flex-wrap: wrap; font-size: var(--fs-3); }
+.explorer-error button { min-height: 32px; border: 0; background: transparent; color: inherit; text-decoration: underline; }
+.explorer-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); flex: 1; padding: var(--space-6); text-align: center; color: var(--text-3); font-size: var(--fs-2); line-height: var(--lh-body); }
+.explorer-empty strong { color: var(--text-2); font-weight: 500; }
+.explorer-footer { flex: none; min-height: 32px; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-1); color: var(--text-3); }
+.explorer-footer span { float: right; padding-left: var(--space-2); }
+
+/* Keep both the preview and file tree readable at the minimum panel width. */
+@container (max-width: 420px) {
+  .explorer-body { flex-direction: column; }
+  .explorer-directory { width: 100%; flex: 0 1 45%; min-height: 0; border-left: 0; border-top: 1px solid var(--border); }
+}
+
+@keyframes explorer-reveal { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+/* Keep the conversation usable in narrow windows; the panel can still be closed from either edge. */
+@media (max-width: 1100px) {
+  .project-explorer { position: absolute; inset: 0 0 0 auto; width: var(--side-panel-width); max-width: calc(100% - var(--space-4)); z-index: 25; box-shadow: var(--shadow-md); }
+}
+@media (prefers-reduced-motion: reduce) { .project-explorer { animation: none; } }
+@media (forced-colors: active) {
+  .project-explorer { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .explorer-row.selected { outline: 1px solid Highlight; outline-offset: -1px; }
+  .side-panel-toggle[aria-expanded="true"] { outline: 1px solid Highlight; }
+  .project-explorer button:focus-visible,
+  .side-panel-toggle:focus-visible,
+  .explorer-file-content:focus-visible,
+  .explorer-filter:focus-within { outline-color: Highlight; }
+}
+.explorer-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

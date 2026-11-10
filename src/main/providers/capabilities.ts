@@ -16,9 +16,30 @@ export const CONSERVATIVE_PROVIDER_CAPABILITIES: Readonly<ProviderCapabilities> 
   maxOutputChars: 1024 * 1024, usage: 'not_reported'
 });
 
+/** Local serialized-byte ceiling, independent of a provider's token window. */
+export const MAX_PROVIDER_CONTEXT_BYTES = 512_000;
+
+// Verified against https://api-docs.deepseek.com/quick_start/pricing on 2026-11-10:
+// Flash and V4 Pro have a 1M-token window and up to 384K output tokens. Both old
+// Flash names route to the current Flash model. 512,000 serialized UTF-8 bytes
+// conservatively leave room for output; bytes are only a proxy, not a token guarantee.
+const LARGE_CONTEXT_DEEPSEEK_MODELS = new Set([
+  'deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp',
+]);
+
+/** An unrecognized model or compatible gateway keeps the conservative budget. */
+export function resolveProviderCapabilities(config: { baseURL?: string; model: string }): ProviderCapabilities {
+  const endpoint = (config.baseURL ?? 'https://api.deepseek.com').replace(/\/+$/, '');
+  // Match the entire configured endpoint, including its path. Do not trust model
+  // names on proxies, lookalike domains, credentials, ports, queries or fragments.
+  const official = endpoint === 'https://api.deepseek.com' || endpoint === 'https://api.deepseek.com/v1';
+  return { ...CONSERVATIVE_PROVIDER_CAPABILITIES,
+    ...(official && LARGE_CONTEXT_DEEPSEEK_MODELS.has(config.model) && { contextBytes: MAX_PROVIDER_CONTEXT_BYTES }) };
+}
+
 export function boundedCapabilities(value: ProviderCapabilities): ProviderCapabilities {
   if (!['verified', 'unverified', 'unavailable'].includes(value.toolCalls) ||
-      !Number.isSafeInteger(value.contextBytes) || value.contextBytes < 1024 || value.contextBytes > 48_000 ||
+      !Number.isSafeInteger(value.contextBytes) || value.contextBytes < 1024 || value.contextBytes > MAX_PROVIDER_CONTEXT_BYTES ||
       !Number.isSafeInteger(value.contextMessages) || value.contextMessages < 2 || value.contextMessages > 100 ||
       !Number.isSafeInteger(value.maxOutputChars) || value.maxOutputChars < 1 || value.maxOutputChars > 1024 * 1024 ||
       !['reported', 'not_reported'].includes(value.usage)) throw new TypeError('Invalid provider capabilities');

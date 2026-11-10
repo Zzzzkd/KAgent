@@ -4,23 +4,28 @@
    ========================================================================== */
 
 /* ---- Session row -------------------------------------------------------- */
+/* The flat project tree shows session titles as plain text. The button keeps
+   a 32px tap target (R42) and its 8px left padding is what lines the label up
+   with the project name above it. */
 .session-select {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0;
   min-width: 0;
   flex: 1;
-  height: 100%;
+  min-height: var(--tree-row-height);
   padding: 0 var(--space-2);
   border: 0;
   background: none;
   text-align: left;
   color: inherit;
-  font-size: var(--fs-2);
+  font-size: var(--fs-3);
+  transition: color var(--transition-fast);
 }
 
-.session-select > svg { flex: none; color: var(--text-3); }
-.session-item.selected .session-select > svg { color: var(--accent); }
+/* The per-row message / pin glyph stays in the DOM but not in the visual
+   tree; only the project row keeps an icon. */
+.session-select > svg { display: none; }
 
 input.inline-check {
   display: inline-block;
@@ -153,33 +158,116 @@ input.inline-check {
   color: var(--text-heading);
 }
 
+/* Optional runtime evidence sits directly under the assistant reply that
+   produced it. Keep the collapsed row quiet, with readable detail when open. */
+.message .run-timeline { margin-top: var(--space-3); }
+.message .run-timeline .tech { margin-top: 0; }
+.message .run-timeline .timeline-entry {
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--border);
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  line-height: 1.5;
+}
+.message-recovery {
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: var(--fs-1);
+}
+.message-recovery summary { color: var(--text-2); }
+.message-recovery > *:not(summary) { margin-top: var(--space-2); }
+.message-recovery button {
+  min-height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-1);
+  cursor: pointer;
+}
+.message-recovery button:hover { background: var(--bg-hover); }
+.message .run-outcome { margin-top: var(--space-3); }
+
 /* ---- Diff --------------------------------------------------------------- */
 /* Review rows read like the file cards of the reference app: one rounded
    surface per file, the path in front, the status behind it. */
 .review-panel { margin-top: var(--space-6); }
+.review-panel:empty { display: none; }
 
+.change-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.change-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.change-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+}
+.change-card-title { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.change-card-title strong { color: var(--text-1); font-size: var(--fs-2); }
+.change-card-title span { color: var(--text-3); font-size: var(--fs-1); }
+.change-card-files { border-top: 1px solid var(--border); padding: var(--space-2) var(--space-3); }
+.change-card-file { padding: var(--space-2) 0; color: var(--text-2); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.change-card-more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-size: var(--fs-2);
+}
+.review-details { margin-top: var(--space-4); }
+@media (max-width: 520px) {
+  .change-card-head { flex-wrap: wrap; }
+  .change-card-head > button { margin-left: auto; }
+}
+
+/* Beige pill track with a white selected segment, like the reference chat. */
 .review-tabs {
   display: inline-flex;
   gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
+  padding: 3px;
+  border: 1px solid var(--border-segment);
+  border-radius: var(--radius-lg);
+  background: var(--bg-segment-track);
 }
 
 .review-tabs button {
-  border: 0;
-  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-1);
-  padding: 4px var(--space-3);
+  font-size: var(--fs-2);
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .review-tabs button:hover { color: var(--text-1); }
 .review-tabs button.selected {
-  background: var(--bg-surface);
+  background: var(--bg-raised);
+  border-color: var(--border-user-bubble);
   color: var(--text-1);
   font-weight: 600;
   box-shadow: var(--shadow-sm);
@@ -278,7 +366,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   padding: var(--space-1) var(--space-3);
   cursor: pointer;
 }
-.empty-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .field-error {
   display: block;
@@ -333,7 +420,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
 /* A blocked send focuses the readiness strip instead of printing a second,
    near-identical error. One short pulse points at the control that can fix it. */
 .composer-readiness.nudge { animation: readiness-nudge 1.1s ease-out 1; }
-.composer-readiness:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes readiness-nudge {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
   30% { box-shadow: 0 0 0 3px var(--warn-border); }
@@ -374,7 +460,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   padding: 2px var(--space-2);
   cursor: pointer;
 }
-.alert-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Disclosures used for mechanism notes, IDs and raw errors. Quiet by default:
    a small, secondary-coloured summary that only reveals detail on request. */
@@ -387,7 +472,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   cursor: pointer;
 }
 .tech > summary:hover { color: var(--text-2); }
-.tech > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .tech code {
   display: block;
   margin-top: var(--space-1);
@@ -402,9 +486,74 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   word-break: break-word;
 }
 
-.message-tech { margin: var(--space-4) 0 var(--space-2); }
-.audit-tech { margin-top: var(--space-3); }
+/* Execution evidence remains collapsible under the conversation. */
+.message-tech { margin: calc(-1 * var(--space-6)) 0 var(--space-2); }
+.message-tech > summary { list-style: none; }
+.message-tech > summary::-webkit-details-marker { display: none; }
+.message-tech > summary::before {
+  content: '›';
+  margin-right: var(--space-2);
+  color: var(--text-placeholder);
+}
 .audit-sync { margin-bottom: var(--space-2); }
+
+/* Session controls and details do not scroll with the replies. */
+.session-command { flex: none; }
+.session-actions-trigger,
+.session-details-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--btn-height);
+  height: var(--btn-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+}
+.session-actions-trigger:hover,
+.session-details-close:hover { background: var(--bg-hover); color: var(--text-1); }
+.session-actions-menu { min-width: 160px; }
+.session-actions-menu .session-menu-item { min-height: var(--btn-height); }
+.session-details-backdrop {
+  position: fixed;
+  inset: var(--topbar-height) 0 0;
+  z-index: 100;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--overlay);
+}
+.session-details-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  min-width: 0;
+  height: 100%;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-1);
+  box-shadow: var(--shadow-lg);
+}
+.session-details-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex: none;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+.session-details-head h2 { margin: 0; font-size: var(--fs-4); }
+.session-details-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-6); overflow-wrap: anywhere; }
+.session-details-body .review-panel { margin-top: 0; }
+.session-details-body .review-tabs { display: flex; flex-wrap: wrap; }
+.session-details-body .review-tabs button { min-height: var(--btn-height); }
+.session-details-body .activity-result { margin-top: var(--space-3); }
+@media (forced-colors: active) {
+  .session-details-dialog, .session-actions-menu { border-color: CanvasText; background: Canvas; color: CanvasText; }
+  .session-actions-trigger, .session-details-close { border: 1px solid ButtonText; color: ButtonText; }
+}
 .integration-banner .tech > summary { color: inherit; }
 
 /* ---- Assistant Markdown ------------------------------------------------- */
@@ -460,7 +609,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
-.md-pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .md-pre code {
   font-family: var(--font-mono);
   font-size: var(--fs-1);
@@ -485,7 +633,6 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
-.md-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .md-table { border-collapse: collapse; font-size: var(--fs-2); }
 .md-table th,
 .md-table td {
@@ -512,7 +659,72 @@ button.text-danger:hover:not(:disabled) { text-decoration: underline; }
   cursor: pointer;
 }
 .md-link:hover { text-decoration-thickness: 2px; }
-.md-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+.md-file {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  min-width: 32px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--accent-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.md-file code { font-family: var(--font-mono); font-size: 0.92em; }
+.md-file:hover { background: var(--bg-hover); text-decoration: underline; text-underline-offset: 3px; }
+.md-file:focus-visible, .message-file-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.message-file-menu {
+  position: fixed;
+  z-index: 40;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-1);
+}
+.message-file-menu-name {
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-1);
+  color: var(--text-3);
+}
+.message-file-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.message-file-menu button:hover { background: var(--bg-hover); }
+.message-file-menu button:disabled { color: var(--text-3); cursor: default; }
+@media (forced-colors: active) {
+  .md-file, .message-file-menu { border-color: CanvasText; }
+  .md-file:focus-visible, .message-file-menu button:focus-visible { outline-color: Highlight; }
+}
 
 .md-image {
   display: inline-block;

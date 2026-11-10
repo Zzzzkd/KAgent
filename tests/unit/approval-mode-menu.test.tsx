@@ -40,7 +40,8 @@ describe('approval mode menu', () => {
     const menu = host.querySelector('[role="menu"]')!
     expect(menu).not.toBeNull()
     expect([...menu.querySelectorAll('[role="menuitemradio"]')].map(item => item.querySelector('strong')?.textContent))
-      .toEqual(['主动询问', '智能授权', '始终授权'])
+      .toEqual(['主动询问', '智能授权', '完全访问'])
+    expect(menu.querySelectorAll('.approval-option small')).toHaveLength(0)
     expect(option(host, '智能授权').getAttribute('aria-checked')).toBe('true')
   })
 
@@ -56,7 +57,7 @@ describe('approval mode menu', () => {
     const onChange = vi.fn(async () => {})
     const host = mount(<ApprovalModeMenu mode="ask" disabled={false} pending={false} onChange={onChange} />)
     act(() => { trigger(host).click() })
-    await act(async () => { option(host, '始终授权').click() })
+    await act(async () => { option(host, '完全访问').click() })
     // Choosing the mode alone must not change anything.
     expect(onChange).not.toHaveBeenCalled()
     const confirm = host.querySelector('.approval-confirm')!
@@ -67,9 +68,9 @@ describe('approval mode menu', () => {
     await act(async () => { cancel.click() })
     expect(onChange).not.toHaveBeenCalled()
     // A second attempt confirms the change.
-    await act(async () => { option(host, '始终授权').click() })
+    await act(async () => { option(host, '完全访问').click() })
     const enable = [...host.querySelectorAll<HTMLButtonElement>('.approval-confirm-actions button')]
-      .find(button => button.textContent?.includes('启用始终授权'))!
+      .find(button => button.textContent?.includes('启用完全访问'))!
     await act(async () => { enable.click() })
     expect(onChange).toHaveBeenCalledWith('full')
   })

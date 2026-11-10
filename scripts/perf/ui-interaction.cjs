@@ -9,7 +9,7 @@ fs.mkdirSync(out, { recursive: true });
 const requireProject = createRequire(path.join(root, 'package.json'));
 const requireVite = createRequire(requireProject.resolve('vite'));
 const esbuild = requireVite('esbuild');
-esbuild.buildSync({ entryPoints: [path.join(root, 'src/renderer/src/main.tsx')], bundle: true, minify: true, format: 'iife', platform: 'browser', outfile: path.join(out, 'app.js'), define: { 'process.env.NODE_ENV': '"production"' } });
+esbuild.buildSync({ entryPoints: [path.join(root, 'src/renderer/src/main.tsx')], bundle: true, minify: true, format: 'iife', platform: 'browser', outfile: path.join(out, 'app.js'), loader: { '.png': 'file', '.svg': 'file', '.ico': 'file', '.woff': 'file', '.woff2': 'file' }, define: { 'process.env.NODE_ENV': '"production"' } });
 fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"></head><body><div id="root"></div><script src="app.js"></script></body></html>');
 const { chromium } = require(process.env.KAGENT_PLAYWRIGHT_MODULE || 'playwright');
 const fixture = () => {
@@ -70,6 +70,8 @@ const budgets = {
     // Warm up first (bundle parse and bootstrap are not part of the budget).
     await page.goto(pathToFileURL(path.join(out, 'index.html')).href);
     await page.waitForSelector('.composer', { timeout: 20_000 });
+    await page.getByRole('button', { name: '空会话', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.message'), null, { timeout: 20_000 });
     const firstPaint = [];
     for (let i = 0; i < 5; i++) {
       const start = Date.now();
@@ -77,15 +79,20 @@ const budgets = {
         const buttons = Array.from(document.querySelectorAll('.session-select'));
         buttons.find(b => b.textContent.includes('一千条历史的会话')).click();
       });
-      await page.waitForFunction(() => document.querySelectorAll('.message').length === 1000, { timeout: 20_000 });
+      await page.waitForFunction(() => document.querySelectorAll('.message').length === 1000, null, { timeout: 20_000 });
       firstPaint.push(Date.now() - start);
       await page.evaluate(() => {
         const buttons = Array.from(document.querySelectorAll('.session-select'));
         buttons.find(b => b.textContent.includes('空会话')).click();
       });
-      await page.waitForFunction(() => !document.querySelector('.message'), { timeout: 20_000 });
+      await page.waitForFunction(() => !document.querySelector('.message'), null, { timeout: 20_000 });
     }
     results.cases.historyFirstPaint = stats(firstPaint);
+    // The last history sample leaves the empty session selected. Review and
+    // typing measure the workspace session with its full history mounted.
+    await page.getByRole('button', { name: '一千条历史的会话', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.message').length === 1000, null, { timeout: 20_000 });
+    await page.locator('.composer-tools').getByRole('button', { name: '查看改动', exact: true }).click();
     // 面板切换: review tab toggle, five samples.
     const toggles = [];
     for (let i = 0; i < 5; i++) {
@@ -94,15 +101,16 @@ const budgets = {
         const button = Array.from(document.querySelectorAll('.review-tabs button')).find(b => b.textContent?.includes('工作区全部改动'));
         button.click();
       });
-      await page.waitForFunction(() => { const panels = document.querySelectorAll('.review-panel .help, .review-panel .activity-result'); return panels.length > 0; }, { timeout: 5_000 });
+      await page.waitForFunction(() => document.querySelector('.review-panel .help')?.textContent.includes('该目录不是 Git 仓库'), null, { timeout: 5_000 });
       await page.evaluate(() => {
         const button = Array.from(document.querySelectorAll('.review-tabs button')).find(b => b.textContent?.includes('本次任务改动'));
         button.click();
       });
-      await page.waitForFunction(() => document.querySelectorAll('.review-panel .activity-result').length === 100, { timeout: 5_000 });
+      await page.waitForFunction(() => document.querySelectorAll('.review-panel .activity-result').length === 100, null, { timeout: 5_000 });
       toggles.push(Date.now() - start);
     }
     results.cases.panelToggle = stats(toggles);
+    await page.getByRole('button', { name: '关闭查看改动', exact: true }).click();
     // 输入响应: per-keystroke value reflection with 1000 messages mounted, 30 samples.
     const typing = [];
     await page.waitForSelector('textarea[aria-label="消息内容"]');

@@ -1,11 +1,16 @@
-import { dialog, type BrowserWindow } from 'electron';
+import { discoverModels } from '../providers/model-discovery';
+import { lstat } from 'node:fs/promises';
+import { dialog, shell, type BrowserWindow } from 'electron';
 import { DeepSeekProvider, ProviderError } from '../providers/deepseek';
 import { SecretDecryptionError, SecretStorageUnavailableError, SecretStore } from '../security/secret-store';
 import { Workspace } from '../workspace/workspace';
 import { readGitBranch } from '../workspace/git-branch';
+import { LIMITS, listFiles, readFile } from '../tools/read-only';
+import { WorkspaceError } from '../workspace/workspace';
+import type { ProjectDirectory, ProjectFileInput, ProjectFilePreview, ProjectFilesInput } from '../../shared/api';
 import { SafeAppError, type AppService } from '../ipc/register';
 import { connectionHint } from './connection-hint';
-import type { ApprovalMode, AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
+import type { ApprovalMode, AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, ReasoningEffort, RecoverySummary, RunHistoryItem, SendMessageInput, Session, SessionModelInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, SetSessionEffortInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
@@ -42,6 +47,7 @@ export interface ApplicationBackend {
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
   setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
+  setSessionEffort(sessionId: string, effort: ReasoningEffort | null): Promise<Session>;
   setSessionApprovalMode(sessionId: string, mode: ApprovalMode): Promise<Session>;
   bindSessionWorkspace(sessionId: string, root: string): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
@@ -49,7 +55,7 @@ export interface ApplicationBackend {
   listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
   readVerificationLog(input: { sessionId: string; runId: string; verificationId: string; offset: number }): Promise<VerificationLogPage>;
   deleteSession(sessionId: string): Promise<void>;
-  sendMessage(sessionId: string, content: string, requestId: string, emit: (event: AppEvent) => void, parentRunId?: string): Promise<void>;
+  sendMessage(sessionId: string, content: string, requestId: string, emit: (event: AppEvent) => void, parentRunId?: string, images?: import('../../shared/api').ImageAttachment[], files?: import('../../shared/api').FileAttachment[]): Promise<void>;
   stopTask(sessionId: string): Promise<void>;
   respondToApproval(approvalId: string, approved: boolean, proposalVersion?: string): Promise<void>;
   respondToVerification(input: VerificationApprovalDecision): Promise<void>;
@@ -60,7 +66,7 @@ export class ApplicationService implements AppService {
     private readonly selectWorkspace: (window: BrowserWindow) => Promise<string | null> = async window => {
       const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
       return result.canceled ? null : result.filePaths[0] ?? null;
-    }) {}
+    }, private readonly openDirectory: (root: string) => Promise<string> = root => shell.openPath(root)) {}
   private models(): ModelRegistry {
     if (!this.registry) throw new SafeAppError('模型配置服务不可用，请重启应用后重试。');
     return this.registry;
@@ -68,6 +74,7 @@ export class ApplicationService implements AppService {
   /** Main process only: the returned object contains a credential. */
   resolveModelForSession(sessionId: string): ResolvedModel { return this.models().resolveForSession(sessionId); }
   async listModels(): Promise<ModelConfig> { return this.models().list(); }
+  async discoverModels(input: { baseURL: string; apiKey: string }): Promise<string[]> { return discoverModels(input); }
   async saveModel(input: ModelProfileInput): Promise<ModelConfig> { return this.models().save(input); }
   async deleteModel(profileId: string): Promise<ModelConfig> { return this.models().remove(profileId); }
   async setDefaultModel(profileId: string): Promise<ModelConfig> { return this.models().setDefault(profileId); }
@@ -75,12 +82,18 @@ export class ApplicationService implements AppService {
     if (!this.models().hasProfile(input.profileId)) throw new SafeAppError('所选模型配置不存在，请刷新设置后重试。');
     return this.backend.setSessionModelProfile(input.sessionId, input.profileId);
   }
+  async setSessionEffort(input: SetSessionEffortInput): Promise<Session> {
+    return this.backend.setSessionEffort(input.sessionId, input.effort);
+  }
   async setSessionApprovalMode(input: { sessionId: string; mode: ApprovalMode }): Promise<Session> {
     return this.backend.setSessionApprovalMode(input.sessionId, input.mode);
   }
   async testModel(profileId: string): Promise<void> {
     const resolved = this.models().resolve(profileId);
-    const provider = new DeepSeekProvider({ apiKey: resolved.apiKey, model: resolved.model, baseURL: resolved.baseURL, timeoutMs: 15_000 });
+    // Probe with the same reasoning parameter as real sends, so a rejected
+    // effort surfaces here instead of on the first message.
+    const provider = new DeepSeekProvider({ apiKey: resolved.apiKey, model: resolved.model, baseURL: resolved.baseURL,
+      reasoningEffort: resolved.reasoningEffort, effortFormat: resolved.effortFormat, timeoutMs: 15_000 });
     try {
       for await (const _event of provider.stream({ messages: [{ role: 'user', content: 'Reply OK.' }] })) { /* verify complete stream */ }
     } catch (error) {
@@ -108,6 +121,52 @@ export class ApplicationService implements AppService {
     if (!session || !session.workspace) return null;
     try { return await readGitBranch((await Workspace.bind(session.workspace)).root); }
     catch { return null; }
+  }
+  /** Resolve the project from persisted metadata, never from a renderer-supplied root. */
+  private async projectWorkspace(sessionId: string, currentWorkspace = false): Promise<Workspace> {
+    const session = (await this.backend.listSessions()).find(item => item.id === sessionId);
+    if (!session) throw new SafeAppError('任务不存在。');
+    const project = session.projectId ? (await this.backend.listProjects()).find(item => item.id === session.projectId) : undefined;
+    const directory = (currentWorkspace && session.workspace) || project?.canonicalRoot || session.workspace;
+    if (!directory) throw new SafeAppError('当前任务尚未绑定项目。');
+    try { return await Workspace.bind(directory); }
+    catch { throw new SafeAppError('项目目录不存在或无法访问。'); }
+  }
+  async listProjectFiles(input: ProjectFilesInput): Promise<ProjectDirectory> {
+    const workspace = await this.projectWorkspace(input.sessionId, true);
+    try {
+      const listing = await listFiles(workspace, input.directory, undefined, { deadline: Date.now() + LIMITS.maxSearchMs });
+      const entries = listing.results.sort((a, b) =>
+        Number(b.type === 'directory') - Number(a.type === 'directory') || a.path.localeCompare(b.path, 'zh-CN', { numeric: true }));
+      return { entries, truncated: listing.truncated };
+    } catch { throw new SafeAppError('无法读取此文件夹，请刷新重试。'); }
+  }
+  async readProjectFile(input: ProjectFileInput): Promise<ProjectFilePreview> {
+    const workspace = await this.projectWorkspace(input.sessionId, true);
+    try {
+      return { available: true, content: await readFile(workspace, input.path, { deadline: Date.now() + LIMITS.maxSearchMs }) };
+    } catch (error) {
+      if (error instanceof WorkspaceError && error.code === 'BINARY_FILE') return { available: false, reason: 'binary' };
+      if (error instanceof WorkspaceError && error.code === 'TOO_LARGE') return { available: false, reason: 'too-large' };
+      throw new SafeAppError('无法打开此文件，文件可能已移动或无法访问。');
+    }
+  }
+  async revealProjectFile(input: ProjectFileInput): Promise<void> {
+    const workspace = await this.projectWorkspace(input.sessionId, true);
+    try {
+      const target = await workspace.resolve(input.path);
+      const stat = await lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('Not a regular project file');
+      // Recheck components immediately before handing the path to the OS.
+      await workspace.resolve(input.path);
+      shell.showItemInFolder(target);
+    } catch { throw new SafeAppError('无法在资源管理器中打开此文件，文件可能已移动或无法访问。'); }
+  }
+  async openSessionProject(sessionId: string): Promise<void> {
+    const { root } = await this.projectWorkspace(sessionId);
+    try {
+      if (await this.openDirectory(root)) throw new Error('open failed');
+    } catch { throw new SafeAppError('无法在资源管理器中打开项目，请重试。'); }
   }
   async listSessions(): Promise<Session[]> { return this.backend.listSessions(); }
   async listSessionsPage(input: { cursor?: { updatedAt: string; id: string } | null; limit: number; scope?: 'active' | 'archived' | 'all' }) {
@@ -141,11 +200,16 @@ export class ApplicationService implements AppService {
     return this.backend.readVerificationLog(input);
   }
   async deleteSession(sessionId: string): Promise<void> { return this.backend.deleteSession(sessionId); }
-  /** New sessions start unbound: no root, no file tools, no approval path.
-   * A workspace may be attached once via setSessionWorkspace. */
-  async createSession(): Promise<Session> {
+  /** The renderer may select an existing project by ID, never supply a path. */
+  async createSession(projectId?: string | null): Promise<Session> {
     const modelProfileId = this.registry?.defaultId() ?? null;
-    return this.backend.createSession('', modelProfileId);
+    if (!projectId) return this.backend.createSession('', modelProfileId);
+    const project = (await this.backend.listProjects()).find(item => item.id === projectId);
+    if (!project) throw new SafeAppError('文件夹不存在，请刷新后重试。');
+    let root: string;
+    try { root = (await Workspace.bind(project.canonicalRoot)).root; }
+    catch { throw new SafeAppError('无法访问该文件夹，或目录包含链接。'); }
+    return this.backend.createSession(root, modelProfileId);
   }
   async getSettings(): Promise<Settings> {
     let secret: string | undefined;
@@ -207,7 +271,7 @@ export class ApplicationService implements AppService {
       throw new SafeAppError('连接测试失败。');
     }
   }
-  async sendMessage(input: SendMessageInput): Promise<void> { return this.backend.sendMessage(input.sessionId, input.content, input.requestId, this.emit, input.parentRunId); }
+  async sendMessage(input: SendMessageInput): Promise<void> { return this.backend.sendMessage(input.sessionId, input.content, input.requestId, this.emit, input.parentRunId, input.images, input.files); }
   async stopTask(sessionId: string): Promise<void> { return this.backend.stopTask(sessionId); }
   async respondToApproval(input: { approvalId: string; proposalVersion: string; decision: 'approved' | 'rejected' }): Promise<void> {
     return this.backend.respondToApproval(input.approvalId, input.decision === 'approved', input.proposalVersion);

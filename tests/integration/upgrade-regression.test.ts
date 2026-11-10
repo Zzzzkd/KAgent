@@ -134,7 +134,7 @@ describe('upgrade regression (P3-16)', () => {
 
     const store = new SqliteStore(dbPath);
     try {
-      expect(readUserVersion(dbPath)).toBe(14);
+      expect(readUserVersion(dbPath)).toBe(19);
       const upgraded = store.getSession(legacy.sessionId);
       expect(upgraded).toMatchObject({ title: '旧任务', workspacePath: workspace, approvalMode: 'ask' });
       expect(store.listMessages(legacy.sessionId).map(message => message.content)).toEqual(['修复配置解析', '已修改']);
@@ -208,7 +208,7 @@ describe('upgrade regression (P3-16)', () => {
 
     const second = new SqliteStore(dbPath);
     try {
-      expect(readUserVersion(dbPath)).toBe(14);
+      expect(readUserVersion(dbPath)).toBe(19);
       expect(second.getSession(legacy.sessionId)?.approvalMode).toBe('ask');
       expect(second.projects.listProjects()).toHaveLength(1);
       expect(second.projects.getSessionMeta(legacy.sessionId)?.projectId).toBe(projectId);

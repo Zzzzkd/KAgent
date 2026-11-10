@@ -5,14 +5,19 @@
  * known elements only, so `<img onerror=…>` in a reply is displayed as the
  * literal characters the model wrote.
  */
-import React, { createContext, memo, useContext, useMemo } from 'react'
+import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { copyText } from './clipboard'
 import { parseMarkdown, type Block, type Inline, type ListItem } from './markdown'
+import { projectFilePath } from './project-file-reference'
+import { MessageFileMenu, type MessageFileTarget } from './components/MessageFileMenu'
 
 export interface MarkdownProps {
   text: string
   /** Called after a link copy attempt so the host can announce the outcome. */
   onCopyLink?: (ok: boolean, href: string) => void
+  projectRoot?: string
+  onOpenFile?: (path: string) => void
+  onRevealFile?: (path: string) => void
 }
 
 const noopCopyResult = (): void => {}
@@ -21,9 +26,31 @@ const noopCopyResult = (): void => {}
  *  drilling. A context (not a module variable written during render) keeps two
  *  Markdown trees with different hosts from sharing one callback. */
 const CopyResultContext = createContext<(ok: boolean, href: string) => void>(noopCopyResult)
+const FileContext = createContext<{
+  root: string
+  onOpen?: (path: string) => void
+  onMenu?: (target: MessageFileTarget) => void
+}>({ root: '' })
 
-function InlineView({ nodes }: { nodes: Inline[] }): React.JSX.Element {
+function FileReference({ path, children }: { path: string; children: React.ReactNode }): React.JSX.Element {
+  const files = useContext(FileContext)
+  const openMenu = (trigger: HTMLButtonElement, x: number, y: number): void => files.onMenu?.({ path, trigger, x, y })
+  return <button type="button" className="md-file" data-file-path={path} aria-label={`在侧栏打开 ${path}`}
+    title={`点击在侧栏打开：${path}；右键查看更多操作（Shift+F10）`} aria-haspopup="menu"
+    onClick={() => files.onOpen?.(path)} onContextMenu={event => {
+      event.preventDefault(); event.stopPropagation()
+      openMenu(event.currentTarget, event.clientX, event.clientY)
+    }} onKeyDown={event => {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+      event.preventDefault(); event.stopPropagation()
+      const bounds = event.currentTarget.getBoundingClientRect()
+      openMenu(event.currentTarget, bounds.left, bounds.bottom)
+    }}>{children}</button>
+}
+
+function InlineView({ nodes, interactive = true }: { nodes: Inline[]; interactive?: boolean }): React.JSX.Element {
   const onCopyResult = useContext(CopyResultContext)
+  const files = useContext(FileContext)
   return (
     <>
       {nodes.map((node, index) => {
@@ -31,13 +58,22 @@ function InlineView({ nodes }: { nodes: Inline[] }): React.JSX.Element {
           case 'text':
             return <React.Fragment key={index}>{node.text}</React.Fragment>
           case 'strong':
-            return <strong key={index}><InlineView nodes={node.children} /></strong>
+            return <strong key={index}><InlineView nodes={node.children} interactive={interactive} /></strong>
           case 'em':
-            return <em key={index}><InlineView nodes={node.children} /></em>
+            return <em key={index}><InlineView nodes={node.children} interactive={interactive} /></em>
           case 'del':
-            return <del key={index}><InlineView nodes={node.children} /></del>
-          case 'code':
+            return <del key={index}><InlineView nodes={node.children} interactive={interactive} /></del>
+          case 'code': {
+            const path = interactive && files.onOpen ? projectFilePath(node.text, files.root) : null
+            if (path) return <FileReference key={index} path={path}><code>{node.text}</code></FileReference>
             return <code className="md-code" key={index}>{node.text}</code>
+          }
+          case 'file': {
+            const path = interactive && files.onOpen ? projectFilePath(node.href, files.root, true) : null
+            return path
+              ? <FileReference key={index} path={path}><InlineView nodes={node.children} interactive={false} /></FileReference>
+              : <span key={index}><InlineView nodes={node.children} interactive={false} /></span>
+          }
           case 'br':
             return <br key={index} />
           case 'image':
@@ -49,6 +85,7 @@ function InlineView({ nodes }: { nodes: Inline[] }): React.JSX.Element {
               </span>
             )
           case 'link':
+            if (!interactive) return <span key={index}><InlineView nodes={node.children} interactive={false} /></span>
             return (
               <button
                 type="button"
@@ -59,7 +96,7 @@ function InlineView({ nodes }: { nodes: Inline[] }): React.JSX.Element {
                 aria-label={`复制链接 ${node.href}`}
                 onClick={() => { void copyText(node.href).then((ok) => onCopyResult(ok, node.href)) }}
               >
-                <InlineView nodes={node.children} />
+                <InlineView nodes={node.children} interactive={false} />
               </button>
             )
           default:
@@ -141,11 +178,18 @@ function BlockView({ block }: { block: Block }): React.JSX.Element | null {
   }
 }
 
-function MarkdownView({ text, onCopyLink }: MarkdownProps): React.JSX.Element {
+function MarkdownView({ text, onCopyLink, projectRoot = '', onOpenFile, onRevealFile }: MarkdownProps): React.JSX.Element {
   const blocks = useMemo(() => parseMarkdown(text), [text])
+  const [menu, setMenu] = useState<MessageFileTarget | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  useEffect(() => { if (!onOpenFile) setMenu(null) }, [onOpenFile])
+  const files = useMemo(() => ({ root: projectRoot, onOpen: onOpenFile, onMenu: setMenu }), [projectRoot, onOpenFile])
   return (
     <CopyResultContext.Provider value={onCopyLink ?? noopCopyResult}>
+      <FileContext.Provider value={files}>
       <div className="md">{blocks.map((block, index) => <BlockView block={block} key={index} />)}</div>
+      {menu && onOpenFile && <MessageFileMenu target={menu} onClose={closeMenu} onOpen={onOpenFile} onReveal={onRevealFile} />}
+      </FileContext.Provider>
     </CopyResultContext.Provider>
   )
 }

@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import type { ModelConfig, ModelProfile } from '../../../../shared/api'
+import { REASONING_EFFORTS, REASONING_EFFORT_LABELS, type ModelConfig, type ModelProfile, type ReasoningEffort, type ReasoningEffortFormat } from '../../../../shared/api'
 import { ErrorNote } from '../../error-note'
 import { actionKey, isPending, pendingLabel, type Issue, type Pending } from '../../action-state'
 import { phaseHint, type Phase } from '../../load-phase'
 import { isDismissKey, isTabKey, tabTarget } from '../../dialog-focus'
 import { Icon } from '../../components/icons'
+import { AddProviderDialog } from './AddProviderDialog'
+import { ProviderIcon } from './ProviderIcon'
+import type { ModelProfileInput } from '../../../../shared/api'
 
 const hostOf = (url: string): string => {
   try { const parsed = new URL(url); return parsed.host } catch { return url.trim() || '未填写地址' }
@@ -12,6 +15,14 @@ const hostOf = (url: string): string => {
 const keyLabel = (profile: ModelProfile): string => profile.keyStatus === 'unreadable' ? '密钥不可读'
   : profile.keyStatus === 'dormant' ? '密钥暂不可用' : profile.hasApiKey ? '已设密钥' : '缺少密钥'
 const keyReady = (profile: ModelProfile): boolean => profile.hasApiKey && profile.keyStatus === 'available'
+
+export interface ProfileForm {
+  name: string
+  baseURL: string
+  model: string
+  reasoningEffort: ReasoningEffort
+  effortFormat: ReasoningEffortFormat
+}
 
 interface ProviderGroup { host: string; items: ModelProfile[] }
 
@@ -32,7 +43,7 @@ export interface ModelSettingsSectionProps {
   modelProfiles: ModelProfile[]
   editingProfile: ModelProfile | undefined
   editingId: string | null
-  profileForm: { name: string; baseURL: string; model: string }
+  profileForm: ProfileForm
   profileKey: string
   clearProfileKey: boolean
   formErrors: Record<string, string>
@@ -51,9 +62,9 @@ export interface ModelSettingsSectionProps {
   canSetDefaultModel: boolean
   canDeleteModel: boolean
   onEditProfile: (profile: ModelProfile) => void
-  onNewProfile: () => void
+  onQuickSave: (input: ModelProfileInput) => Promise<void>
   onAddModel: (baseURL: string) => void
-  onFormChange: (form: { name: string; baseURL: string; model: string }) => void
+  onFormChange: (form: ProfileForm) => void
   onKeyChange: (key: string) => void
   onClearKeyToggle: (checked: boolean) => void
   onSaveProfile: (event: React.FormEvent) => void
@@ -70,6 +81,7 @@ export interface ModelSettingsSectionProps {
  * share an address are listed together under that provider.
  */
 export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JSX.Element {
+  const [addOpen, setAddOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [keyVisible, setKeyVisible] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -78,6 +90,9 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
   const editing = props.editingProfile
   const defaultId = props.modelConfig?.defaultProfileId ?? null
   const isDefault = Boolean(editing && editing.id === defaultId)
+  const hasUnsavedChanges = !editing || props.profileForm.name !== editing.name || props.profileForm.baseURL !== editing.baseURL
+    || props.profileForm.model !== editing.model || props.profileForm.reasoningEffort !== (editing.reasoningEffort ?? 'auto')
+    || props.profileForm.effortFormat !== (editing.effortFormat ?? 'flat') || Boolean(props.profileKey) || props.clearProfileKey
   const siblings = editing ? props.modelProfiles.filter(item => hostOf(item.baseURL) === hostOf(editing.baseURL)) : []
   useEffect(() => {
     if (!menuOpen) return
@@ -113,7 +128,7 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
           onClick={props.onRetryLoad} disabled={props.loadingSettings}>
           <Icon name="refresh" size={16} />
         </button>
-        <button type="button" className="primary" onClick={props.onNewProfile} disabled={props.profileLocked || !props.canSaveModel}>
+        <button type="button" className="primary" onClick={() => setAddOpen(true)} disabled={props.profileLocked || !props.canSaveModel}>
           ＋ 添加供应商
         </button>
       </div>
@@ -123,6 +138,8 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
     {props.modelConfig?.configStatus === 'corrupt' && <div className="settings-warning" role="alert">模型配置文件损坏，已禁止连接。保存任一配置即可重建；损坏文件会先备份，备份可能包含敏感数据，请妥善保护。</div>}
     {props.modelConfig?.configStatus === 'fresh' && <p className="help">首次使用：若已有旧的单模型配置，会自动导入为第一项。新建配置需要填写 API Key。</p>}
     {props.shownSettings && <ErrorNote issue={props.shownSettings} className="settings-alert" onDismiss={props.onDismissSettingsError} />}
+
+    {addOpen && <AddProviderDialog onClose={() => setAddOpen(false)} onSave={props.onQuickSave} />}
 
     <div className="provider-card">
       <div className="provider-column" aria-label="供应商列表">
@@ -134,7 +151,7 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
                 className={`provider-item ${profile.id === props.editingId ? 'selected' : ''}`}
                 aria-current={profile.id === props.editingId ? 'true' : undefined}
                 onClick={() => props.onEditProfile(profile)} disabled={props.savingProfile}>
-                <span className="provider-item-icon"><Icon name="cube" size={15} /></span>
+                <span className="provider-item-icon"><ProviderIcon name={profile.name} baseURL={profile.baseURL} size="small" /></span>
                 <span className="provider-item-main">
                   <strong>{profile.name}</strong>
                   <small>{profile.model}</small>
@@ -149,7 +166,7 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
 
       <div className="provider-detail">
         <header className="provider-detail-head">
-          <span className="provider-detail-icon"><Icon name="cube" size={18} /></span>
+          <span className="provider-detail-icon"><ProviderIcon name={editing?.name} baseURL={editing?.baseURL} size="medium" /></span>
           <h2>{editing ? editing.name : '新增供应商'}</h2>
           {editing && <div className="provider-detail-actions">
             <button type="button" role="switch" aria-checked={isDefault}
@@ -166,10 +183,6 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
                 <Icon name="more" size={16} />
               </button>
               {menuOpen && <div className="provider-menu-list" role="menu" aria-label="更多操作" onKeyDown={onMenuKeyDown}>
-                <button type="button" role="menuitem" disabled={props.profileLocked || !props.canTestModel || isPending(props.pending, actionKey.settingsTest(editing.id))}
-                  onClick={() => { setMenuOpen(false); props.onTestProfile(editing) }}>
-                  {pendingLabel(props.pending, actionKey.settingsTest(editing.id), '测试此配置', '测试中…')}
-                </button>
                 <button type="button" role="menuitem" className="danger" disabled={props.profileLocked || !props.canDeleteModel || isPending(props.pending, actionKey.settingsDelete(editing.id))}
                   onClick={() => { setMenuOpen(false); props.onDeleteProfile(editing) }}>
                   {pendingLabel(props.pending, actionKey.settingsDelete(editing.id), '删除此配置', '删除中…')}
@@ -203,14 +216,6 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
                 <p className="help">KAgent 目前只支持 OpenAI 兼容接口，指向其它兼容服务只需更换 API 地址。</p>
               </div>
               <div className="provider-field">
-                <label className="provider-field-label" htmlFor="provider-model">模型名称</label>
-                <input id="provider-model" value={props.profileForm.model}
-                  onChange={event => props.onFormChange({ ...props.profileForm, model: event.target.value })}
-                  placeholder="例如 deepseek-flash" disabled={props.profileLocked || !props.canSaveModel}
-                  aria-invalid={Boolean(props.formErrors.model)} />
-                {props.formErrors.model && <span className="field-error" role="alert">{props.formErrors.model}</span>}
-              </div>
-              <div className="provider-field">
                 <label className="provider-field-label" htmlFor="provider-key">API Key</label>
                 <div className="provider-field-with-action">
                   <input id="provider-key" type={keyVisible ? 'text' : 'password'} autoComplete="off" value={props.profileKey}
@@ -225,15 +230,53 @@ export function ModelSettingsSection(props: ModelSettingsSectionProps): React.JS
                 <span className={`provider-field-status ${editing && keyReady(editing) ? 'ok' : 'warn'}`}>{editing ? keyLabel(editing) : '新建配置需要填写 API Key'}</span>
                 {props.formErrors.apiKey && <span className="field-error" role="alert">{props.formErrors.apiKey}</span>}
               </div>
+              <div className="provider-field">
+                <label className="provider-field-label" htmlFor="provider-model">模型名称</label>
+                <input id="provider-model" value={props.profileForm.model}
+                  onChange={event => props.onFormChange({ ...props.profileForm, model: event.target.value })}
+                  placeholder="例如 deepseek-flash" disabled={props.profileLocked || !props.canSaveModel}
+                  aria-invalid={Boolean(props.formErrors.model)} />
+                {props.formErrors.model && <span className="field-error" role="alert">{props.formErrors.model}</span>}
+              </div>
+              <details className="provider-advanced">
+                <summary>高级设置</summary>
+              <div className="provider-field">
+                <label className="provider-field-label" htmlFor="provider-effort">推理强度</label>
+                <select id="provider-effort" value={props.profileForm.reasoningEffort ?? 'auto'}
+                  onChange={event => props.onFormChange({ ...props.profileForm, reasoningEffort: event.target.value as ReasoningEffort })}
+                  disabled={props.profileLocked || !props.canSaveModel}>
+                  {REASONING_EFFORTS.map(value => <option key={value} value={value}>{REASONING_EFFORT_LABELS[value]}</option>)}
+                </select>
+                <p className="help">该模型配置的默认强度。选「自动」时请求不携带强度参数，兼容所有服务；具体档位只适用于支持推理强度的模型。会话中可在输入区临时调整。</p>
+              </div>
+              <div className="provider-field">
+                <label className="provider-field-label" htmlFor="provider-effort-format">强度参数格式</label>
+                <select id="provider-effort-format" value={props.profileForm.effortFormat ?? 'flat'}
+                  onChange={event => props.onFormChange({ ...props.profileForm, effortFormat: event.target.value as ReasoningEffortFormat })}
+                  disabled={props.profileLocked || !props.canSaveModel}>
+                  <option value="flat">reasoning_effort（平铺字段）</option>
+                  <option value="nested">reasoning.effort（嵌套对象）</option>
+                </select>
+                <p className="help">多数 OpenAI 兼容服务用平铺字段；若服务要求 <code>reasoning: &#123; effort &#125;</code>，改选嵌套对象。选「自动」时不发送，此设置无影响。</p>
+              </div>
               <label className="check-label">
                 <input type="checkbox" className="inline-check" checked={props.clearProfileKey}
                   onChange={event => props.onClearKeyToggle(event.target.checked)} />
                 明确清除密钥
               </label>
               <p className="help">密钥按配置独立加密存于本机，不会发送到界面。更改 API 地址须重新输入或明确清除密钥；仅改名或模型名不需要。存储方式：{props.modelConfig?.storageMode === 'encrypted' ? '系统加密' : '仅内存'}。</p>
-              {props.notice && <p className="success" role="status">{props.notice}</p>}
+              </details>
+              {props.notice && !hasUnsavedChanges && <p className="success" role="status">{props.notice}</p>}
 
               <footer className="provider-actions">
+                <div className="provider-test">
+                  <button type="button" className="secondary" disabled={!editing || hasUnsavedChanges || props.profileLocked || !props.canTestModel || Boolean(editing && isPending(props.pending, actionKey.settingsTest(editing.id)))}
+                    onClick={() => { if (editing) props.onTestProfile(editing) }}
+                    aria-busy={Boolean(editing && isPending(props.pending, actionKey.settingsTest(editing.id)))}>
+                    {editing ? pendingLabel(props.pending, actionKey.settingsTest(editing.id), '测试连接', '测试中…') : '测试连接'}
+                  </button>
+                  <span className="provider-test-hint">{hasUnsavedChanges ? '请先保存配置再测试' : '测试当前已保存的配置'}</span>
+                </div>
                 <button type="submit" className="primary" disabled={props.profileLocked || !props.canSaveModel} aria-busy={props.savingProfile}>
                   {pendingLabel(props.pending, actionKey.settingsSave, '保存配置', '保存中…')}
                 </button>

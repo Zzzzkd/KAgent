@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { ApprovalMode, AuditSummary, BranchInfo, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
+import type { ApprovalMode, AuditSummary, BranchInfo, FileAttachment, ImageAttachment, KAgentApi, Message, ModelConfig, ModelProfile, ModelProfileInput, RunHistoryItem, Session, VerificationApprovalDecision, VerificationApprovalView } from '../../shared/api'
 import type { ApprovalContent } from './approval-diff'
 import { updateToolActivities, type ToolActivities } from './tool-activity'
 import { updateExecutionResults, type ExecutionResults } from './execution-result'
@@ -9,7 +9,10 @@ import { createAuditSyncController, handleAuditInvalidation } from './audit-refr
 import { getDraft, updateDrafts, type Drafts } from './drafts'
 import { matchesActiveRequest, type ActiveRequests } from './request-gate'
 import { createMessageLoader } from './message-loader'
-import { appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn, visibleMessages, type LiveTurns } from './live-turn'
+import { readImage } from './image-input'
+import { readTextFile } from './file-input'
+import { IMAGE_TYPES, MAX_ATTACHMENTS, validateFiles } from '../../shared/attachments'
+import { appendReasoning, appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn, visibleMessages, type LiveTurns } from './live-turn'
 import { contentArrived, isAtBottom, jumpToLatest, scrollObserved, type FollowState } from './scroll-follow'
 import { modelReadiness, validateProfileInput } from './model-readiness'
 import { withPhase, phaseOf, type Phase, type Phases } from './load-phase'
@@ -20,14 +23,19 @@ import {
 } from './action-state'
 import { AppShell, type Approval } from './app/AppShell'
 import { SettingsPage, type SettingsSection } from './features/settings/SettingsPage'
-import { ModelSettingsSection } from './features/settings/ModelSettingsSection'
+import { ModelSettingsSection, type ProfileForm } from './features/settings/ModelSettingsSection'
 import { GeneralSection } from './features/settings/GeneralSection'
 import { ShortcutsSection } from './features/settings/ShortcutsSection'
+import { HelpSection } from './features/settings/HelpSection'
 import { ArchiveSection } from './features/settings/ArchiveSection'
 import { emptyRunEvents, applyLiveEvent, applySnapshot, sessionTimelines } from './state/run-events'
 import { pruneMessageCache } from './state/session-cache'
-import type { ApplyBackPreview, ChangeDiffPage, ManagedWorkspaceView, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
+import type { ApplyBackPreview, ChangeDiffPage, ManagedWorkspaceView, ReasoningEffort, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../shared/api'
 import type { RecoverySummary } from '../../shared/api'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/inter/wght-italic.css'
+import '@fontsource-variable/jetbrains-mono'
+import '@fontsource-variable/jetbrains-mono/wght-italic.css'
 import './tokens.css'
 import './style.css'
 import './extra.css'
@@ -62,7 +70,8 @@ function App(): React.JSX.Element {
   const [runHistory, setRunHistory] = useState<Record<string, RunHistoryItem[]>>({})
   const [runHistoryErrors, setRunHistoryErrors] = useState<Record<string, string>>({})
   const [runTimelines, setRunTimelines] = useState(emptyRunEvents)
-  const [sessionChanges, setSessionChanges] = useState<SessionChangeSummary[]>([])
+  const [changesBySession, setChangesBySession] = useState<Record<string, SessionChangeSummary[]>>({})
+  const [changeRevisions, setChangeRevisions] = useState<Record<string, number>>({})
   const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChanges | null>(null)
   const [managedView, setManagedView] = useState<ManagedWorkspaceView | null>(null)
   const [managedPreview, setManagedPreview] = useState<ApplyBackPreview | null>(null)
@@ -101,11 +110,15 @@ function App(): React.JSX.Element {
   const draft = sessionDraft.text
   const [modelConfig, setModelConfig] = useState<ModelConfig | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [profileForm, setProfileForm] = useState({ name: '', baseURL: '', model: '' })
+  const [profileForm, setProfileForm] = useState<ProfileForm>({ name: '', baseURL: '', model: '', reasoningEffort: 'auto', effortFormat: 'flat' })
   const [profileKey, setProfileKey] = useState('')
   const [clearProfileKey, setClearProfileKey] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('models')
+  const [showRunTimelines, setShowRunTimelines] = useState(false)
+  const [runTimelinePreferenceError, setRunTimelinePreferenceError] = useState('')
+  const timelinePreferenceRevision = useRef(0)
+  const timelinePreferenceSave = useRef(Promise.resolve())
   // The version the about box reports.
   const [appVersion, setAppVersion] = useState('')
   // The event subscription is long-lived, so anything it calls must not close
@@ -129,6 +142,31 @@ function App(): React.JSX.Element {
   // of their own. The sequence number re-announces an identical message.
   const [announcement, setAnnouncement] = useState({ text: '', seq: 0 })
   const announce = useCallback((text: string): void => setAnnouncement((current) => ({ text, seq: current.seq + 1 })), [])
+  useEffect(() => {
+    if (!api?.getPreference) return
+    let active = true
+    const revision = timelinePreferenceRevision.current
+    void api.getPreference('ui.show-run-timelines').then(value => {
+      if (active && revision === timelinePreferenceRevision.current) setShowRunTimelines(value === true)
+    }).catch(() => { /* default remains off when the preference is unavailable */ })
+    return () => { active = false }
+  }, [])
+  const changeShowRunTimelines = useCallback((value: boolean): void => {
+    const revision = ++timelinePreferenceRevision.current
+    setShowRunTimelines(value)
+    setRunTimelinePreferenceError('')
+    if (!api?.setPreference) {
+      setRunTimelinePreferenceError('设置仅在本次使用中生效，当前版本无法保存此偏好。')
+      return
+    }
+    // Keep rapid toggles in order so the last visible choice is the last one saved.
+    timelinePreferenceSave.current = timelinePreferenceSave.current
+      .then(() => api.setPreference!('ui.show-run-timelines', value))
+      .catch(() => {
+        if (revision === timelinePreferenceRevision.current)
+          setRunTimelinePreferenceError('偏好保存失败，设置仅在本次使用中生效。请重新切换以重试。')
+      })
+  }, [])
   // Markdown links are copied, never opened: the renderer has no shell access
   // and a model-supplied URL should not reach the OS browser unexamined.
   const handleLinkCopied = useCallback((ok: boolean): void => {
@@ -136,13 +174,31 @@ function App(): React.JSX.Element {
   }, [announce])
   // Copying a reply is local-only: the text never leaves the app.
   const handleMessageCopied = useCallback((ok: boolean): void => {
-    announce(ok ? '回复已复制到剪贴板。' : '复制失败，请手动选择文本。')
+    announce(ok ? '消息已复制到剪贴板。' : '复制失败，请手动选择文本。')
   }, [announce])
   const [notice, setNotice] = useState('')
   // P0-7: an empty list is not the same as "not loaded yet".
-  const [projects, setProjects] = useState<Array<{ id: string; displayName: string }>>([])
+  const [projects, setProjects] = useState<Array<{ id: string; displayName: string; canonicalRoot?: string }>>([])
   const [query, setQuery] = useState('')
+  const [imagesBySession, setImagesBySession] = useState<Record<string, import('../../shared/api').ImageAttachment[]>>({})
+  const imagesBySessionRef = useRef(imagesBySession)
+  const sentImages = useRef<Record<string, { requestId: string; images: ImageAttachment[]; files: FileAttachment[] }>>({})
+  const [filesBySession, setFilesBySession] = useState<Record<string, FileAttachment[]>>({})
+  const filesBySessionRef = useRef(filesBySession)
+  const readingFiles = useRef(new Set<string>())
+  const [readingFilesBySession, setReadingFilesBySession] = useState<Record<string, boolean>>({})
+  function updateFiles(owner: string, update: (files: FileAttachment[]) => FileAttachment[]): void {
+    const next = { ...filesBySessionRef.current, [owner]: update(filesBySessionRef.current[owner] ?? []) }
+    filesBySessionRef.current = next
+    setFilesBySession(next)
+  }
+  function updateImages(owner: string, update: (images: import('../../shared/api').ImageAttachment[]) => import('../../shared/api').ImageAttachment[]): void {
+    const next = { ...imagesBySessionRef.current, [owner]: update(imagesBySessionRef.current[owner] ?? []) }
+    imagesBySessionRef.current = next
+    setImagesBySession(next)
+  }
   const [searchResults, setSearchResults] = useState<Session[] | null>(null)
+  const [searchFailed, setSearchFailed] = useState(false)
   const [sessionsPhase, setSessionsPhase] = useState<Phase>('loading')
   const [modelsPhase, setModelsPhase] = useState<Phase>('loading')
   const [modelsError, setModelsError] = useState('')
@@ -155,6 +211,34 @@ function App(): React.JSX.Element {
   const followRaf = useRef<number | null>(null)
   const conversationRef = useRef<HTMLDivElement>(null)
   const session = sessions.find((item) => item.id === selectedId)
+  const images = selectedId ? imagesBySession[selectedId] ?? [] : []
+  const files = selectedId ? filesBySession[selectedId] ?? [] : []
+  async function addFiles(selectedFiles: File[]): Promise<void> {
+    if (!selectedId || !selectedFiles.length || readingFiles.current.has(selectedId)) return
+    const owner = selectedId
+    const count = () => (imagesBySessionRef.current[owner]?.length ?? 0) + (filesBySessionRef.current[owner]?.length ?? 0)
+    if (count() + selectedFiles.length > MAX_ATTACHMENTS) { setErrors(current => setSessionError(current, owner, issue('一次最多添加 4 个附件。'))); return }
+    readingFiles.current.add(owner)
+    setReadingFilesBySession(current => ({ ...current, [owner]: true }))
+    try {
+      const loaded = await Promise.all(selectedFiles.map(async file => {
+        if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) return readTextFile(file)
+        if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('图片须非空且不超过 10 MB。')
+        try { return await readImage(file) } catch { throw new Error('读取图片失败，请重试。') }
+      }))
+      const newImages = loaded.filter((item): item is ImageAttachment => 'dataUrl' in item)
+      const newFiles = loaded.filter((item): item is FileAttachment => 'content' in item)
+      if (count() + loaded.length > MAX_ATTACHMENTS) throw new Error('一次最多添加 4 个附件。')
+      validateFiles([...(filesBySessionRef.current[owner] ?? []), ...newFiles])
+      updateImages(owner, existing => [...existing, ...newImages])
+      updateFiles(owner, existing => [...existing, ...newFiles])
+      setErrors(current => setSessionError(current, owner, null))
+    } catch (error) { setErrors(current => setSessionError(current, owner, issue((error as Error).message))) }
+    finally {
+      readingFiles.current.delete(owner)
+      setReadingFilesBySession(current => ({ ...current, [owner]: false }))
+    }
+  }
   const messages = selectedId ? messagesBySession[selectedId] ?? [] : []
   const visible = visibleMessages(messages, liveBySession, selectedId ?? '')
   const approval = selectedId ? approvals[selectedId] : undefined
@@ -196,6 +280,9 @@ function App(): React.JSX.Element {
   const modelProfiles = modelConfig?.profiles ?? []
   const activeProfileId = session?.modelProfileId ?? modelConfig?.defaultProfileId ?? ''
   const activeProfile = modelProfiles.find((item) => item.id === activeProfileId)
+  // A session override wins; otherwise the profile default applies. "auto"
+  // is an explicit override that suppresses the request parameter entirely.
+  const effectiveEffort: ReasoningEffort = session?.reasoningEffort ?? activeProfile?.reasoningEffort ?? 'auto'
   const editingProfile = editingId ? modelProfiles.find((item) => item.id === editingId) : undefined
   const keyPlaceholder = !editingId ? '新建配置请输入 API Key'
     : editingProfile?.keyStatus === 'unreadable' || editingProfile?.keyStatus === 'dormant' ? '重新输入密钥或勾选清除'
@@ -241,6 +328,11 @@ function App(): React.JSX.Element {
   function goToLatest(): void {
     updateFollow(jumpToLatest())
     scrollToBottom()
+  }
+  // Jumping to an older prompt is an explicit "I am reading history": do not
+  // let the next streamed token pull the view back to the bottom.
+  function pauseFollow(): void {
+    updateFollow({ following: false, hasNew: false })
   }
   // Debounced persistence of the composer draft for the selected session.
   useEffect(() => {
@@ -336,6 +428,9 @@ function App(): React.JSX.Element {
       if (event.type === 'text' && typeof event.text === 'string' && typeof event.sessionId === 'string' && typeof event.requestId === 'string') {
         setLiveBySession((current) => appendText(current, event.sessionId as string, event.requestId as string, event.text as string))
       }
+      if (event.type === 'reasoning' && typeof event.text === 'string' && typeof event.sessionId === 'string' && typeof event.requestId === 'string') {
+        setLiveBySession((current) => appendReasoning(current, event.sessionId as string, event.requestId as string, event.text as string))
+      }
       if (event.type === 'approval' && event.sessionId && event.proposal && typeof event.proposal === 'object') {
         const id = event.sessionId; const proposal = event.proposal as Omit<Approval, 'sessionId'>
         setApprovals((current) => ({ ...current, [id]: { ...proposal, sessionId: id } }))
@@ -350,19 +445,30 @@ function App(): React.JSX.Element {
         if (typeof proposal.id === 'string') {
           clearApproval(event.sessionId, proposal.id)
           setExecutionResults((current) => updateExecutionResults(current, event))
+          setChangeRevisions(current => ({ ...current, [event.sessionId]: (current[event.sessionId] ?? 0) + 1 }))
         }
       }
       if (event.type === 'tool_start' || event.type === 'awaiting_approval' || event.type === 'tool_result' || event.type === 'task_result') {
         setToolActivities((current) => updateToolActivities(current, event))
       }
       if (event.type === 'message_saved' && event.sessionId && typeof event.requestId === 'string') {
+        const sent = sentImages.current[event.sessionId]
+        if (sent?.requestId === event.requestId) {
+          updateImages(event.sessionId, current => current.filter(image => !sent.images.includes(image)))
+          updateFiles(event.sessionId, current => current.filter(file => !sent.files.includes(file)))
+          delete sentImages.current[event.sessionId]
+        }
+        const draftPending = getDraft(draftsRef.current, event.sessionId).pending
         dispatchDraft({ type: 'saved', sessionId: event.sessionId, requestId: event.requestId })
-        persistDraft(event.sessionId, '')
+        if (draftPending?.requestId === event.requestId)
+          persistDraft(event.sessionId, getDraft(draftsRef.current, event.sessionId).text)
         if (typeof event.messageId === 'string') setLiveBySession(current => confirmUser(current, event.sessionId, event.requestId as string, event.messageId as string))
         void refreshSessions()
         if (api?.getSessionBranch) void branchLoader.load(event.sessionId)
       }
       if (event.type === 'task_result' && event.sessionId && typeof event.requestId === 'string') {
+        if (sentImages.current[event.sessionId]?.requestId === event.requestId) delete sentImages.current[event.sessionId]
+        setChangeRevisions(current => ({ ...current, [event.sessionId]: (current[event.sessionId] ?? 0) + 1 }))
         setPending(current => markPending(current, actionKey.taskStop(event.sessionId), false))
         dispatchDraft({ type: 'task_result', sessionId: event.sessionId, requestId: event.requestId })
         // Completed tasks are authoritative in the DB; failed/cancelled tasks
@@ -427,25 +533,40 @@ function App(): React.JSX.Element {
   }, [selectedId])
   // Reload each run's durable timeline; live entries are merged forward-only.
   useEffect(() => {
-    if (!selectedId || !api?.readRunEvents || !api?.listRunHistory) return
+    if (!selectedId || !showRunTimelines || !api?.readRunEvents) return
+    const history = runHistory[selectedId]
+    if (!history) return
     let active = true
     void (async () => {
-      const history = await api!.listRunHistory!(selectedId).catch(() => [])
       for (const run of history) {
         try {
-          const page = await api!.readRunEvents!({ sessionId: selectedId, runId: run.id })
-          if (!active) return
-          setRunTimelines(current => applySnapshot(current, selectedId, page.events))
+          let afterSeq = 0
+          while (active) {
+            const page = await api!.readRunEvents!({ sessionId: selectedId, runId: run.id, afterSeq, limit: 100 })
+            if (!active) return
+            setRunTimelines(current => applySnapshot(current, selectedId, page.events))
+            if (page.events.length < 100 || page.lastSeq <= afterSeq) break
+            afterSeq = page.lastSeq
+          }
         } catch { /* a failed page leaves history partial; retry on next switch */ }
       }
     })()
     return () => { active = false }
-  }, [selectedId])
-  // Task-ledger changes for the reviewed session.
+  }, [selectedId, showRunTimelines, runHistory[selectedId ?? '']])
+  // Refresh the task ledger after each approval and when a run ends. The
+  // session key keeps an in-flight response from appearing in another task.
   useEffect(() => {
-    if (!selectedId || !api?.listSessionChanges) { setSessionChanges([]); return }
+    if (!selectedId || !api?.listSessionChanges) return
     let active = true
-    void api.listSessionChanges!(selectedId).then(items => { if (active) setSessionChanges(items) }).catch(() => { if (active) setSessionChanges([]) })
+    void api.listSessionChanges(selectedId).then(items => {
+      if (active) setChangesBySession(current => ({ ...current, [selectedId]: items }))
+    }).catch(() => { /* Keep the last known ledger on a transient failure. */ })
+    return () => { active = false }
+  }, [selectedId, changeRevisions[selectedId ?? '']])
+  // Session-scoped auxiliary views and draft.
+  useEffect(() => {
+    if (!selectedId) return
+    let active = true
     setWorkspaceChanges(null)
     setManagedView(null)
     setManagedPreview(null)
@@ -526,7 +647,7 @@ function App(): React.JSX.Element {
     setRevertOutcomes(current => ({ ...current, [changeId]: outcome }))
     if (outcome.status === 'applied') {
       announce('撤销提案已应用；文件已恢复到修改前的内容。')
-      if (selectedId && api?.listSessionChanges) void api.listSessionChanges!(selectedId).then(items => setSessionChanges(items)).catch(() => {})
+      if (selectedId) setChangeRevisions(current => ({ ...current, [selectedId]: (current[selectedId] ?? 0) + 1 }))
     }
     if (outcome.status === 'rejected') announce('撤销提案已拒绝，文件未修改。')
   }, [selectedId, announce])
@@ -539,12 +660,16 @@ function App(): React.JSX.Element {
   useEffect(() => { setReadinessNudge(false) }, [selectedId])
   useEffect(() => {
     const trimmed = query.trim()
-    if (!trimmed || !api?.searchSessions) { setSearchResults(null); return }
+    setSearchResults(null)
+    setSearchFailed(false)
+    if (!trimmed) return
+    if (!api?.searchSessions) { setSearchFailed(true); return }
+    let active = true
     const timer = setTimeout(() => {
       void api.searchSessions!({ query: trimmed, scope: 'all' })
-        .then(items => setSearchResults(items)).catch(() => setSearchResults([]))
+        .then(items => { if (active) setSearchResults(items) }).catch(() => { if (active) setSearchFailed(true) })
     }, 250)
-    return () => clearTimeout(timer)
+    return () => { active = false; clearTimeout(timer) }
   }, [query])
   useEffect(() => { if (readiness.kind === 'ready') setReadinessNudge(false) }, [readiness.kind])
   useEffect(() => () => { if (followRaf.current !== null) cancelAnimationFrame(followRaf.current) }, [])
@@ -569,11 +694,11 @@ function App(): React.JSX.Element {
   function addSession(next: Session): void {
     setSessions((items) => [next, ...items.filter((item) => item.id !== next.id)]); setSelectedId(next.id)
   }
-  async function newSession(): Promise<void> {
+  async function newSession(projectId?: string): Promise<void> {
     if (!api?.createSession) return
     setPending((current) => markPending(current, actionKey.sessionCreate, true))
     setErrors((current) => setGlobalError(current, null))
-    try { addSession(await api.createSession()); announce('已创建新会话。') }
+    try { addSession(await api.createSession(projectId)); announce('已创建新会话。') }
     catch (e) { setErrors((current) => setGlobalError(current, failure('创建会话失败。请重试；若持续失败，请重启应用。', e))) }
     finally { setPending((current) => markPending(current, actionKey.sessionCreate, false)) }
   }
@@ -622,6 +747,23 @@ function App(): React.JSX.Element {
       refreshProjects()
     } catch (e) { setErrors((current) => setGlobalError(current, failure('置顶状态更新失败。请重试。', e))) }
   }
+  async function renameSession(item: Session, title: string): Promise<void> {
+    if (!api?.updateSessionMeta) throw new Error('重命名功能不可用。')
+    const updated = await api.updateSessionMeta({ sessionId: item.id, title })
+    setSessions(items => items.map(entry => entry.id === updated.id ? updated : entry))
+    setSearchResults(items => items?.map(entry => entry.id === updated.id ? updated : entry) ?? null)
+    announce('任务已重命名。')
+  }
+  async function openSessionProject(item: Session): Promise<void> {
+    if (!api?.openSessionProject) return
+    try { await api.openSessionProject(item.id) }
+    catch (e) { setErrors(current => setGlobalError(current, failure('无法在资源管理器中打开项目，请确认目录仍然存在后重试。', e))) }
+  }
+  const revealProjectFile = useCallback(async (input: import('../../shared/api').ProjectFileInput): Promise<void> => {
+    if (!api?.revealProjectFile) return
+    try { await api.revealProjectFile(input) }
+    catch (e) { setErrors(current => setGlobalError(current, failure('无法在资源管理器中打开此文件，文件可能已移动或无法访问。', e))) }
+  }, [])
   async function toggleArchive(session: Session): Promise<void> {
     if (!api?.updateSessionMeta) return
     try {
@@ -637,12 +779,13 @@ function App(): React.JSX.Element {
   }, [announce])
   function editProfile(profile: ModelProfile): void {
     setEditingId(profile.id)
-    setProfileForm({ name: profile.name, baseURL: profile.baseURL, model: profile.model })
+    setProfileForm({ name: profile.name, baseURL: profile.baseURL, model: profile.model,
+      reasoningEffort: profile.reasoningEffort ?? 'auto', effortFormat: profile.effortFormat ?? 'flat' })
     setProfileKey(''); setClearProfileKey(false); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
   }
   function newProfile(): void {
     setEditingId(null)
-    setProfileForm({ name: '', baseURL: 'https://api.deepseek.com', model: 'deepseek-flash' })
+    setProfileForm({ name: '', baseURL: 'https://api.deepseek.com', model: 'deepseek-flash', reasoningEffort: 'auto', effortFormat: 'flat' })
     setProfileKey(''); setClearProfileKey(false); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
   }
   async function refreshSessions(): Promise<void> {
@@ -680,8 +823,17 @@ function App(): React.JSX.Element {
   function addModel(baseURL: string): void {
     // A second model on the same provider: the address is reused, the key is not.
     setEditingId(null)
-    setProfileForm({ name: '', baseURL, model: '' })
+    setProfileForm({ name: '', baseURL, model: '', reasoningEffort: 'auto', effortFormat: 'flat' })
     setProfileKey(''); setClearProfileKey(false); setNotice(''); setErrors((current) => setSettingsError(current, null)); setFormErrors({})
+  }
+  async function quickSaveProfile(input: ModelProfileInput): Promise<void> {
+    if (!api?.saveModel) throw new Error('不可保存')
+    const previous = new Set(modelProfiles.map(item => item.id))
+    const next = await api.saveModel(input)
+    setModelConfig(next)
+    const saved = next.profiles.find(item => !previous.has(item.id))
+    if (saved) editProfile(saved)
+    setNotice('模型配置已保存。')
   }
   async function saveProfile(event: React.FormEvent): Promise<void> {
     event.preventDefault(); if (!api?.saveModel) return
@@ -701,6 +853,7 @@ function App(): React.JSX.Element {
       const input: ModelProfileInput = {
         ...(editingId ? { id: editingId } : {}),
         name: profileForm.name, baseURL: profileForm.baseURL, model: profileForm.model,
+        reasoningEffort: profileForm.reasoningEffort, effortFormat: profileForm.effortFormat,
         ...(clearProfileKey ? { apiKey: '' } : profileKey ? { apiKey: profileKey } : {}),
       }
       const previous = new Set(modelProfiles.map((item) => item.id))
@@ -788,6 +941,17 @@ function App(): React.JSX.Element {
     } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('切换模型失败。请重新选择。', e))) }
     finally { setPending((current) => markPending(current, actionKey.sessionModel(sessionId), false)) }
   }
+  async function changeSessionEffort(effort: ReasoningEffort | null): Promise<void> {
+    if (!session || !api?.setSessionEffort) return
+    const sessionId = session.id
+    setPending((current) => markPending(current, actionKey.sessionEffort(sessionId), true))
+    setErrors((current) => setSessionError(current, sessionId, null))
+    try {
+      const updated = await api.setSessionEffort({ sessionId, effort })
+      setSessions((items) => items.map((item) => item.id === updated.id ? updated : item))
+    } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('调整推理强度失败，请重试。', e))) }
+    finally { setPending((current) => markPending(current, actionKey.sessionEffort(sessionId), false)) }
+  }
   async function changeSessionApprovalMode(mode: ApprovalMode): Promise<void> {
     if (!session || !api?.setSessionApprovalMode) return
     const sessionId = session.id
@@ -796,35 +960,49 @@ function App(): React.JSX.Element {
     try {
       const updated = await api.setSessionApprovalMode({ sessionId, mode })
       setSessions((items) => items.map((item) => item.id === updated.id ? updated : item))
-      announce(mode === 'full' ? '已启用始终授权：本会话的 Agent 修改将直接写入。'
+      announce(mode === 'full' ? '已启用完全访问：本会话的 Agent 修改将直接写入。'
         : mode === 'smart' ? '已启用智能授权：低风险文件修改自动批准。' : '已切换为主动询问：每次修改都需批准。')
     } catch (e) { setErrors((current) => setSessionError(current, sessionId, failure('切换审批模式失败。请重试。', e))) }
     finally { setPending((current) => markPending(current, actionKey.sessionApprovalMode(sessionId), false)) }
   }
-  async function send(event: React.FormEvent): Promise<void> {
-    event.preventDefault(); const content = draft.trim()
-    if (!session || !content || !api?.sendMessage || running[session.id] || activeRequests.current[session.id]) return
-    if (sessionDraft.retryUncertain && !window.confirm('上次任务的消息保存状态未确认。请先检查消息历史和实际文件，避免重复执行。仍要发送吗？')) return
+  function sendContent(rawContent: string, outgoingImages: ImageAttachment[], clearComposer: boolean, outgoingFiles: FileAttachment[] = []): boolean {
+    const content = rawContent.trim()
+    if (!session || (!content && !outgoingImages.length && !outgoingFiles.length) || !api?.sendMessage || running[session.id] || activeRequests.current[session.id] || readingFiles.current.has(session.id)) return false
+    if (sessionDraft.retryUncertain && !window.confirm('上次任务的消息保存状态未确认。请先检查消息历史和实际文件，避免重复执行。仍要发送吗？')) return false
     // The readiness strip already explains what is missing and offers a fix;
     // focusing it is feedback enough and avoids saying the same thing twice.
-    if (readiness.kind !== 'ready') { setReadinessNudge(true); readinessRef.current?.focus(); return }
-    const original = draft; const clearedRevision = sessionDraft.revision + 1; const requestId = crypto.randomUUID()
+    if (readiness.kind !== 'ready') { setReadinessNudge(true); readinessRef.current?.focus(); return false }
+    const original = rawContent; const clearedRevision = sessionDraft.revision + 1; const requestId = crypto.randomUUID()
     messageLoader.invalidate(session.id)
     activeRequests.current[session.id] = requestId
     setRunViews(current => ({ ...current, [session.id]: { requestId, phase: 'reading' } }))
     setContextAdjusted(current => ({ ...current, [session.id]: false }))
     setErrors((current) => setSessionError(current, session.id, null)); setRunning((items) => ({ ...items, [session.id]: true }));
     // Show the user's own message immediately, before the network or approval wait.
-    setLiveBySession((current) => startTurn(current, session.id, requestId, content))
-    dispatchDraft({ type: 'send', sessionId: session.id, original, clearedRevision, requestId })
+    setLiveBySession((current) => startTurn(current, session.id, requestId, content, outgoingImages, outgoingFiles))
+    if (clearComposer) sentImages.current[session.id] = { requestId, images: outgoingImages, files: outgoingFiles }
+    if (clearComposer) dispatchDraft({ type: 'send', sessionId: session.id, original, clearedRevision, requestId })
     const parentRunId = continueParent
     setContinueParent(undefined)
-    try { await api.sendMessage({ sessionId: session.id, content, requestId, parentRunId }) } catch (e) {
-      if (activeRequests.current[session.id] !== requestId) return
-      delete activeRequests.current[session.id]
-      setRunning((items) => ({ ...items, [session.id]: false })); setLiveBySession((current) => markUserFailed(current, session.id, requestId)); dispatchDraft({ type: 'failed', sessionId: session.id, requestId })
-      setErrors((current) => setSessionError(current, session.id, failure('发送失败。请检查网络与模型配置后重试；重发前先确认上次是否已执行。', e)))
-    }
+    void (async () => {
+      try { await api.sendMessage!({ sessionId: session.id, content, requestId, parentRunId, ...(outgoingImages.length ? { images: outgoingImages } : {}), ...(outgoingFiles.length ? { files: outgoingFiles } : {}) }) } catch (e) {
+        if (activeRequests.current[session.id] !== requestId) return
+        delete activeRequests.current[session.id]
+        delete sentImages.current[session.id]
+        setRunning((items) => ({ ...items, [session.id]: false }))
+        setLiveBySession((current) => markUserFailed(current, session.id, requestId))
+        if (clearComposer) dispatchDraft({ type: 'failed', sessionId: session.id, requestId })
+        setErrors((current) => setSessionError(current, session.id, failure('发送失败。请检查网络与模型配置后重试；重发前先确认上次是否已执行。', e)))
+      }
+    })()
+    return true
+  }
+  function send(event: React.FormEvent): void {
+    event.preventDefault()
+    sendContent(draft, images, true, files)
+  }
+  function resendMessage(content: string, outgoingImages?: ImageAttachment[], outgoingFiles?: FileAttachment[]): boolean {
+    return sendContent(content, outgoingImages ?? [], false, outgoingFiles ?? [])
   }
   async function stop(): Promise<void> {
     if (!session || !api?.stopTask) return
@@ -865,7 +1043,9 @@ function App(): React.JSX.Element {
     <AppShell
     connected={connected}
     settingsOpen={settingsOpen}
-    sessions={query.trim() && searchResults ? searchResults : sessions}
+    sessions={sessions}
+    searchResults={searchResults}
+    searchFailed={searchFailed}
     projects={projects}
     query={query}
     selectedId={selectedId}
@@ -873,28 +1053,40 @@ function App(): React.JSX.Element {
     pending={pending}
     canCreateSession={Boolean(api?.createSession)}
     canDeleteSession={Boolean(api?.deleteSession)}
+    runningSessions={running}
     onSelectSession={setSelectedId}
     onQueryChange={setQuery}
     onPinSession={(session) => void togglePin(session)}
     onArchiveSession={(session) => void toggleArchive(session)}
     onNewSession={() => void newSession()}
+    onNewProjectSession={(projectId) => void newSession(projectId)}
     onDeleteSession={(item) => void removeSession(item)}
     onRetrySessions={() => void refreshSessions()}
     onOpenSettings={() => void openSettings()}
     session={session}
+    canRenameSession={Boolean(api?.updateSessionMeta)}
+    canOpenSessionProject={Boolean(api?.openSessionProject && (session?.workspace || session?.projectId))}
+    onRenameSession={renameSession}
+    onOpenSessionProject={item => void openSessionProject(item)}
+    onListProjectFiles={api?.listProjectFiles}
+    onReadProjectFile={api?.readProjectFile}
+    onRevealProjectFile={api?.revealProjectFile ? revealProjectFile : undefined}
     runView={runView}
     shownGlobal={shown.global}
     onDismissGlobal={() => setErrors((current) => setGlobalError(current, null))}
     conversationRef={conversationRef}
     onConversationScroll={onConversationScroll}
+    onJumpToPrompt={pauseFollow}
     canListMessages={Boolean(api?.listMessages)}
     canListAudit={Boolean(api?.listAudit)}
     readLog={api?.readVerificationLog}
     run={run}
+    runHistory={session ? runHistory[session.id] ?? [] : []}
     runHistoryError={session ? runHistoryErrors[session.id] : undefined}
     executionItems={session ? executionResults[session.id] ?? [] : []}
     timelines={session ? sessionTimelines(runTimelines, session.id) : []}
-    changes={sessionChanges}
+    showRunTimelines={showRunTimelines}
+    changes={changesBySession[selectedId ?? ''] ?? []}
     workspace={workspaceChanges}
     onExpandChange={(changeId) => api!.readChangeDiff!(selectedId ?? '', changeId)}
     onRevertChange={(changeId) => api!.proposeRevert!(selectedId ?? '', changeId)}
@@ -926,6 +1118,7 @@ function App(): React.JSX.Element {
     running={Boolean(session && running[session.id])}
     onCopyLink={handleLinkCopied}
     onCopyMessage={handleMessageCopied}
+    onResendMessage={(content, outgoingImages, outgoingFiles) => resendMessage(content, outgoingImages, outgoingFiles)}
     onRetryMessages={() => { if (session) loadMessages(session.id) }}
     onRetryRunHistory={() => { if (session) loadRunHistory(session.id) }}
     onRetryAuditSync={() => setAuditSyncRetry((value) => value + 1)}
@@ -937,6 +1130,12 @@ function App(): React.JSX.Element {
     verificationApproval={verificationApproval}
     onVerificationDecision={onVerificationDecision}
     draft={draft}
+    images={images}
+    files={files}
+    addingFiles={Boolean(selectedId && readingFilesBySession[selectedId])}
+    onAddFiles={files => void addFiles(files)}
+    onRemoveImage={index => { if (session) updateImages(session.id, current => current.filter((_, i) => i !== index)) }}
+    onRemoveFile={index => { if (session) updateFiles(session.id, current => current.filter((_, i) => i !== index)) }}
     sessionDraft={sessionDraft}
     readiness={readiness}
     readinessNudge={readinessNudge}
@@ -952,6 +1151,8 @@ function App(): React.JSX.Element {
     canSendMessage={Boolean(api?.sendMessage)}
     canStop={Boolean(api?.stopTask)}
     canSetSessionModel={Boolean(api?.setSessionModel)}
+    effectiveEffort={effectiveEffort}
+    canSetSessionEffort={Boolean(api?.setSessionEffort)}
     canSetApprovalMode={Boolean(api?.setSessionApprovalMode)}
     onDraftChange={(text) => { if (session) dispatchDraft({ type: 'edit', sessionId: session.id, text }) }}
     onRecoverDraft={(index) => { if (session) dispatchDraft({ type: 'recover', sessionId: session.id, index }) }}
@@ -961,9 +1162,14 @@ function App(): React.JSX.Element {
     onGoToLatest={goToLatest}
     onDismissSessionError={() => setErrors((current) => setSessionError(current, selectedId ?? '', null))}
     onChangeSessionModel={(profileId) => changeSessionModel(profileId)}
+    onChangeEffort={(effort) => changeSessionEffort(effort)}
     onChangeApprovalMode={(mode) => changeSessionApprovalMode(mode)}
   />
     {settingsOpen && <div className="settings-overlay">
+      {/* The unchanged workspace header behind this page is inert, so it
+          cannot start a window drag. This invisible strip keeps the title bar
+          draggable without painting anything over it. */}
+      <div className="titlebar-drag-strip" data-window-drag aria-hidden="true" />
       <SettingsPage section={settingsSection} onSectionChange={(section) => {
         setSettingsSection(section)
         if (section === 'archive') void loadArchived()
@@ -975,7 +1181,7 @@ function App(): React.JSX.Element {
           modelsError={modelsError} savingProfile={savingProfile} loadingSettings={loadingSettings} profileLocked={profileLocked}
           pending={pending} canListModels={Boolean(api?.listModels)} canSaveModel={Boolean(api?.saveModel)}
           canTestModel={Boolean(api?.testModel)} canSetDefaultModel={Boolean(api?.setDefaultModel)} canDeleteModel={Boolean(api?.deleteModel)}
-          onEditProfile={editProfile} onNewProfile={newProfile} onAddModel={addModel} onFormChange={setProfileForm}
+          onEditProfile={editProfile} onQuickSave={quickSaveProfile} onAddModel={addModel} onFormChange={setProfileForm}
           onKeyChange={(key) => { setProfileKey(key); setClearProfileKey(false) }}
           onClearKeyToggle={(checked) => { setClearProfileKey(checked); if (checked) setProfileKey('') }}
           onSaveProfile={(event) => void saveProfile(event)}
@@ -984,9 +1190,12 @@ function App(): React.JSX.Element {
           onDeleteProfile={(profile) => void deleteProfile(profile)}
           onDismissSettingsError={() => setErrors((current) => setSettingsError(current, null))}
           onRetryLoad={() => void openSettings()} />}
-        {settingsSection === 'general' && <GeneralSection connected={connected} modelConfig={modelConfig} profileCount={modelProfiles.length} />}
+        {settingsSection === 'general' && <GeneralSection connected={connected} modelConfig={modelConfig} profileCount={modelProfiles.length}
+          showRunTimelines={showRunTimelines} onShowRunTimelinesChange={changeShowRunTimelines}
+          runTimelinePreferenceError={runTimelinePreferenceError} />}
         {settingsSection === 'shortcuts' && <ShortcutsSection version={appVersion}
           onWindowCommand={(command) => { void api?.runWindowCommand?.(command) }} />}
+        {settingsSection === 'help' && <HelpSection />}
         {settingsSection === 'archive' && <ArchiveSection sessions={archived} phase={archivePhase} error={archiveError}
           busy={archiveBusy} onReload={() => void loadArchived()}
           onRestore={(item) => void restoreArchived(item)} onDelete={(item) => void deleteArchived(item)} />}

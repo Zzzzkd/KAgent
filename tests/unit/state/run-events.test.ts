@@ -50,6 +50,7 @@ describe('run timeline reducer (P3-06)', () => {
     state = applyLiveEvent(state, { type: 'tool_start', sessionId: otherSession, requestId: 'r2', runId: otherRun, id: 'w1', name: 'search_files' } as never);
     expect(sessionTimelines(state, sessionId)).toHaveLength(1);
     expect(sessionTimelines(state, otherSession)).toHaveLength(1);
+    expect(sessionTimelines(state, otherSession)[0]).toMatchObject({ requestId: 'r2', status: 'running' });
     // Late wire events for the first session still land in the first bucket.
     state = applyLiveEvent(state, wire('tool_result', { id: 'c1', result: { ok: true } }));
     expect(sessionTimelines(state, sessionId)[0].entries.at(-1)?.status).toBe('succeeded');

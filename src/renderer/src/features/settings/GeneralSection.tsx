@@ -5,10 +5,12 @@ export interface GeneralSectionProps {
   connected: boolean
   modelConfig: ModelConfig | null
   profileCount: number
+  showRunTimelines: boolean
+  onShowRunTimelinesChange: (value: boolean) => void
+  runTimelinePreferenceError?: string
 }
 
-/** Read-only facts about this installation. Nothing here is editable, so
- *  nothing here can drift away from the state the app actually runs on. */
+/** Installation facts plus the display preference for conversation timelines. */
 export function GeneralSection(props: GeneralSectionProps): React.JSX.Element {
   const configStatus = props.modelConfig?.configStatus
   const storageMode = props.modelConfig?.storageMode
@@ -44,6 +46,22 @@ export function GeneralSection(props: GeneralSectionProps): React.JSX.Element {
           <dd>会话、消息与配置都保存在本机，第一版不含云端同步。</dd>
         </div>
       </dl>
+    </div>
+    <div className="settings-card">
+      <h2 className="settings-subtitle">对话显示</h2>
+      <div className="settings-fact settings-preference-row">
+        <div>
+          <div className="settings-fact-label">运行时间线</div>
+          <p className="settings-fact-help">在每轮回复下方显示对应运行的工具、审批和验证过程；没有回复时显示在该条提问下方。</p>
+        </div>
+        <button type="button" role="switch" aria-checked={props.showRunTimelines}
+          aria-label="显示运行时间线" className={`provider-switch ${props.showRunTimelines ? 'on' : ''}`}
+          onClick={() => props.onShowRunTimelinesChange(!props.showRunTimelines)}>
+          <span className="provider-switch-track"><span className="provider-switch-thumb" /></span>
+          <span className="provider-switch-label">{props.showRunTimelines ? '已开启' : '已关闭'}</span>
+        </button>
+      </div>
+      {props.runTimelinePreferenceError && <p className="settings-fact-help" role="alert">{props.runTimelinePreferenceError}</p>}
     </div>
   </section>
 }

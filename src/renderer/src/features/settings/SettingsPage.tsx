@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { Icon, type IconName } from '../../components/icons'
 import { cycleRegion } from '../../a11y/regions'
 
-export type SettingsSection = 'models' | 'general' | 'shortcuts' | 'archive'
+export type SettingsSection = 'models' | 'general' | 'shortcuts' | 'archive' | 'help'
 
 interface NavItem { id: SettingsSection; label: string; icon: IconName }
 interface NavGroup { label: string; items: NavItem[] }
@@ -15,6 +15,7 @@ const navGroups: NavGroup[] = [
       { id: 'general', label: '常规', icon: 'settings' },
       { id: 'models', label: '模型设置', icon: 'cube' },
       { id: 'shortcuts', label: '快捷键与外观', icon: 'panel' },
+      { id: 'help', label: '帮助与数据说明', icon: 'message' },
     ],
   },
   {
@@ -64,6 +65,8 @@ export function SettingsPage(props: SettingsPageProps): React.JSX.Element {
   }
   return <div className="settings-page" ref={rootRef} tabIndex={-1} aria-label="设置" onKeyDown={onKeyDown}>
     <nav className="settings-nav" aria-label="设置导航" data-settings-region>
+      {/* The title bar above the page never changes: the back command is page
+          content and belongs below it, not in the window controls strip. */}
       <button type="button" className="settings-back" onClick={props.onBack}>
         <span className="settings-back-icon"><Icon name="arrow-left" size={14} /></span>
         <span>返回工作区</span>

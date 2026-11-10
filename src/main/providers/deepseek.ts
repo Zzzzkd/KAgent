@@ -4,9 +4,17 @@ const MAX_STREAM_BYTES = 16 * 1024 * 1024;
 const MAX_SSE_EVENT_BYTES = 2 * 1024 * 1024;
 class SSEOutputLimitError extends Error {}
 
-export interface DeepSeekConfig { apiKey: string; model: string; baseURL?: string; timeoutMs?: number }
+/** Reasoning "auto" omits the parameter, so endpoints without support keep working. */
+export type EffortValue = 'auto' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+export interface DeepSeekConfig {
+  apiKey: string; model: string; baseURL?: string; timeoutMs?: number;
+  reasoningEffort?: EffortValue;
+  /** "flat" -> reasoning_effort; "nested" -> reasoning:{effort}. */
+  effortFormat?: 'flat' | 'nested';
+}
 export interface DeepSeekRequest { messages: ChatCompletionMessageParam[]; tools?: ChatCompletionTool[]; signal?: AbortSignal }
 export type DeepSeekEvent =
+  | { type: 'reasoning'; text: string; continuation?: boolean }
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string; arguments: string; index: number }
   | { type: 'finish'; reason: string | null };
@@ -129,16 +137,27 @@ async function* events(body: Body, signal: AbortSignal): AsyncGenerator<string> 
 }
 
 /** No upstream response, request, credentials, or thrown error is logged or retained. */
+const EFFORT_VALUES = new Set<EffortValue>(['minimal', 'low', 'medium', 'high', 'xhigh']);
+/** Pure helper: only an explicitly selected, known effort reaches the wire. */
+export function reasoningParams(effort: EffortValue = 'auto', format: 'flat' | 'nested' = 'flat'): Record<string, unknown> {
+  if (effort === 'auto' || !EFFORT_VALUES.has(effort)) return {};
+  return format === 'nested' ? { reasoning: { effort } } : { reasoning_effort: effort };
+}
+
 export class DeepSeekProvider {
   readonly #apiKey: string;
   readonly #model: string;
   readonly #baseURL: string;
   readonly #timeout: number;
+  readonly #effort: EffortValue;
+  readonly #effortFormat: 'flat' | 'nested';
   readonly #fetch: NonNullable<ClientOptions['fetch']>;
   constructor(config: DeepSeekConfig, options: { fetch?: ClientOptions['fetch'] } = {}) {
     this.#apiKey = config.apiKey; this.#model = config.model;
     this.#baseURL = config.baseURL ?? 'https://api.deepseek.com';
     this.#timeout = config.timeoutMs ?? 60_000;
+    this.#effort = config.reasoningEffort ?? 'auto';
+    this.#effortFormat = config.effortFormat ?? 'flat';
     this.#fetch = options.fetch ?? (globalThis.fetch as NonNullable<ClientOptions['fetch']>);
   }
   async *stream(request: DeepSeekRequest): AsyncGenerator<DeepSeekEvent> {
@@ -157,7 +176,10 @@ export class DeepSeekProvider {
       const fetching = Promise.resolve(this.#fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.#apiKey}` },
         // Omit tools for chat-only sessions; APIs reject an empty tools array.
-        body: JSON.stringify({ model: this.#model, messages: request.messages, ...(request.tools?.length ? { tools: request.tools } : {}), stream: true }),
+        // Reasoning effort is opt-in: "auto" adds nothing to the wire format.
+        body: JSON.stringify({ model: this.#model, messages: request.messages,
+          ...(request.tools?.length ? { tools: request.tools } : {}), stream: true,
+          ...reasoningParams(this.#effort, this.#effortFormat) }),
         signal: controller.signal, redirect: 'error',
       }));
       // A nonconforming injected fetch may resolve after cancellation.
@@ -182,6 +204,7 @@ export class DeepSeekProvider {
           !choice.delta || typeof choice.delta !== 'object' || Array.isArray(choice.delta)) throw new ProviderError('invalid_response');
         if (finishReason !== null && (choice.finish_reason != null || Object.values(choice.delta).some(value =>
           value != null && value !== '' && (!Array.isArray(value) || value.length > 0)))) throw new ProviderError('invalid_response');
+        if (choice.delta.reasoning_content != null && typeof choice.delta.reasoning_content !== 'string') throw new ProviderError('invalid_response');
         if (choice.delta.content != null && typeof choice.delta.content !== 'string') throw new ProviderError('invalid_response');
         if (choice.delta.tool_calls != null && !Array.isArray(choice.delta.tool_calls)) throw new ProviderError('invalid_response');
         for (const part of choice.delta.tool_calls ?? []) {
@@ -202,8 +225,11 @@ export class DeepSeekProvider {
           if (typeof choice.finish_reason !== 'string' || !choice.finish_reason) throw new ProviderError('invalid_response');
           finishReason = choice.finish_reason;
         }
-        // Publish text only after all fields in this choice have been checked
+        // Publish model output only after all fields in this choice have been checked
         // and its tool/finish state has been accumulated successfully.
+        const reasoning = choice.delta.reasoning_content ?? (typeof choice.delta.reasoning === 'string' ? choice.delta.reasoning : undefined);
+        if (reasoning) yield { type: 'reasoning', text: reasoning,
+          ...(choice.delta.reasoning_content != null && { continuation: true }) };
         if (choice.delta.content) yield { type: 'text', text: choice.delta.content };
       }
       if (controller.signal.aborted) throw new Error('aborted');

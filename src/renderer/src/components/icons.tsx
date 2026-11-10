@@ -2,21 +2,25 @@ import React from 'react'
 
 /* Inline SVG icons: no icon package, no font request (renderer CSP is 'self'). */
 export type IconName =
-  | 'folder' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
-  | 'search' | 'settings' | 'panel' | 'lock' | 'chevron-right' | 'copy' | 'clock' | 'globe'
+  | 'folder' | 'folder-open' | 'branch' | 'message' | 'plus' | 'shield' | 'chevron' | 'check' | 'arrow-up' | 'stop'
+  | 'search' | 'settings' | 'panel' | 'panel-right' | 'lock' | 'chevron-right' | 'copy' | 'clock' | 'globe'
   | 'remote' | 'bell' | 'user' | 'file' | 'trash' | 'pin' | 'archive' | 'mic' | 'share'
-  | 'arrow-left' | 'cube' | 'refresh' | 'more' | 'edit' | 'eye' | 'eye-off' | 'alert'
+  | 'arrow-left' | 'cube' | 'refresh' | 'more' | 'edit' | 'eye' | 'eye-off' | 'alert' | 'x' | 'sliders' | 'image' | 'paperclip'
 const iconShapes: Record<IconName, React.ReactNode> = {
+  'panel-right': <><rect x="2" y="2.8" width="12" height="10.4" rx="2" /><path d="M9.8 2.8v10.4" /></>,
   folder: <path d="M2 4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2v6.1a1.5 1.5 0 0 1-1.5 1.5H3.5A1.5 1.5 0 0 1 2 12.3z" />,
+  'folder-open': <><path d="M2 12.3V4.6a1.5 1.5 0 0 1 1.5-1.5h2.7l1.4 1.6h5.4A1.5 1.5 0 0 1 14.5 6.2" /><path d="m2 12.3 1.5-4.7h11l-1.4 4.7a2 2 0 0 1-1.9 1.5H3.5A1.5 1.5 0 0 1 2 12.3Z" /></>,
   branch: <><circle cx="4.5" cy="3.6" r="1.7" /><circle cx="4.5" cy="12.4" r="1.7" /><circle cx="11.5" cy="3.6" r="1.7" /><path d="M4.5 5.3v5.4M11.5 5.3v1.2a3.2 3.2 0 0 1-3.2 3.2H6.2" /></>,
   message: <path d="M13.4 9.6a1.5 1.5 0 0 1-1.5 1.5H6.5L3 13.6V4.5A1.5 1.5 0 0 1 4.5 3h7.4a1.5 1.5 0 0 1 1.5 1.5z" />,
   plus: <path d="M8 3.2v9.6M3.2 8h9.6" />,
+  paperclip: <path d="m5.8 9.8 4.9-4.9a1.4 1.4 0 0 1 2 2l-6 6a2.8 2.8 0 0 1-4-4l6.4-6.4a2.1 2.1 0 0 1 3 3l-6.2 6.2" />,
   shield: <><path d="M8 1.9 13.1 3.7v4c0 3.1-2 5.4-5.1 6.4-3.1-1-5.1-3.3-5.1-6.4v-4z" /><path d="m6 8 1.5 1.5L10.2 6.8" /></>,
   chevron: <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />,
   'chevron-right': <path d="m6.2 3.8 4.2 4.2-4.2 4.2" />,
   check: <path d="m3.2 8.4 3.2 3.2 6.4-6.4" />,
   'arrow-up': <path d="M8 12.6V3.6M4.4 7.2 8 3.6l3.6 3.6" />,
-  stop: <rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.2" />,
+  stop: <rect x="4" y="4" width="8" height="8" rx="1.2" />,
+  image: <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><circle cx="5.4" cy="6" r="1.1" /><path d="m3 12 3.3-3.5 2.2 2 1.6-1.7 2.9 3.2" /></>,
   search: <><circle cx="7.1" cy="7.1" r="4.1" /><path d="m10.2 10.2 3.1 3.1" /></>,
   settings: <><circle cx="8" cy="8" r="2.1" /><path d="M8 1.9v1.6M8 12.5v1.6M1.9 8h1.6M12.5 8h1.6M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" /></>,
   panel: <><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" /><path d="M6.4 3.2v9.6" /></>,
@@ -41,6 +45,8 @@ const iconShapes: Record<IconName, React.ReactNode> = {
   eye: <><path d="M1.9 8S4.3 4.2 8 4.2 14.1 8 14.1 8 11.7 11.8 8 11.8 1.9 8 1.9 8z" /><circle cx="8" cy="8" r="1.8" /></>,
   'eye-off': <><path d="M6.2 4.6A6.3 6.3 0 0 1 8 4.2c3.7 0 6.1 3.8 6.1 3.8a11 11 0 0 1-2 2.4M4.4 5.6A11.3 11.3 0 0 0 1.9 8s2.4 3.8 6.1 3.8c.8 0 1.5-.2 2.2-.4" /><path d="M2.6 2.6l10.8 10.8" /></>,
   alert: <><path d="M8 2.2 14.2 13H1.8z" /><path d="M8 6.2v3.2M8 11.2v.1" /></>,
+  x: <path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8" />,
+  sliders: <><path d="M2.4 4.6h11.2M2.4 11.4h11.2" /><circle cx="6" cy="4.6" r="1.7" fill="var(--bg-raised)" /><circle cx="10.4" cy="11.4" r="1.7" fill="var(--bg-raised)" /></>,
 }
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }): React.JSX.Element {

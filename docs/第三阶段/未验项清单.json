@@ -1,7 +1,7 @@
 {
   "appVersion": "0.1.0",
-  "schemaVersion": 14,
-  "updatedAt": "2026-11-09T00:00:00+08:00",
+  "schemaVersion": 19,
+  "updatedAt": "2026-11-10T00:00:00+08:00",
   "note": "第三阶段基础版交付的未验项与不做决定。scripts/delivery-gate.cjs 会核对本文件与 package.json、数据库 schema 版本以及 docs/第三阶段/交付清单.md 的一致性。",
   "items": [
     {

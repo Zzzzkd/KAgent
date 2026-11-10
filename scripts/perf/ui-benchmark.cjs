@@ -10,7 +10,7 @@ fs.mkdirSync(out, { recursive: true });
 const requireProject = createRequire(path.join(root, 'package.json'));
 const requireVite = createRequire(requireProject.resolve('vite'));
 const esbuild = requireVite('esbuild');
-esbuild.buildSync({ entryPoints: [path.join(root, 'src/renderer/src/main.tsx')], bundle: true, minify: true, format: 'iife', platform: 'browser', outfile: path.join(out, 'app.js'), define: { 'process.env.NODE_ENV': '"production"' } });
+esbuild.buildSync({ entryPoints: [path.join(root, 'src/renderer/src/main.tsx')], bundle: true, minify: true, format: 'iife', platform: 'browser', outfile: path.join(out, 'app.js'), loader: { '.png': 'file', '.svg': 'file', '.ico': 'file', '.woff': 'file', '.woff2': 'file' }, define: { 'process.env.NODE_ENV': '"production"' } });
 fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"></head><body><div id="root"></div><script src="app.js"></script></body></html>');
 const { chromium } = require(process.env.KAGENT_PLAYWRIGHT_MODULE || 'playwright');
 const fixture = (count) => {

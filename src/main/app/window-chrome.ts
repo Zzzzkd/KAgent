@@ -24,8 +24,13 @@ export type WindowCommand =
   | 'reload'
   | 'force_reload';
 
-/** The height of the drag region, matching the header drawn by the renderer. */
-export const TITLE_BAR_HEIGHT = 52;
+/**
+ * The height of the drag region, matching the header drawn by the renderer.
+ * 40px is the floor: the native Windows caption buttons need 32px (up to
+ * ~40px when DPI-scaled). At 36px the minimise / maximise / close controls
+ * overhung the strip and spilled over the page, so do not go below this.
+ */
+export const TITLE_BAR_HEIGHT = 40;
 
 /**
  * The overlay colour follows the theme the renderer draws, so the window

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../../src/shared/api'
 import {
-  appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn,
+  appendReasoning, appendText, clearSettledTurn, confirmUser, dropTurn, markUserFailed, settleTurn, startTurn,
   visibleMessages, type LiveTurns,
 } from '../../src/renderer/src/live-turn'
 
@@ -57,6 +57,15 @@ describe('live turn: event routing is independent of the visible session', () =>
     expect(appendText(turns, 'a', 'r1', '')).toBe(turns)
     expect(appendText(turns, 'b', 'r1', 'WRONG')).toBe(turns)
     expect(appendText(turns, 'a', 'r1', 'OK').a.assistant?.content).toBe('OK')
+  })
+
+  it('keeps reasoning separate from the final answer while streaming', () => {
+    let turns = startTurn({}, 'a', 'r1', 'question')
+    turns = appendReasoning(turns, 'a', 'r1', '先想一想')
+    turns = appendText(turns, 'a', 'r1', '答案')
+    const view = visibleMessages([], turns, 'a')[1]
+    expect(view.content).toBe('答案')
+    expect(view.reasoning).toBe('先想一想')
   })
 
   it('shows the user message immediately and marks it on send failure (P0-2 regression)', () => {
@@ -117,5 +126,15 @@ describe('live turn: event routing is independent of the visible session', () =>
     expect(markUserFailed(turns, 'b', 'r1')).toBe(turns)
     expect(clearSettledTurn(turns, 'b')).toBe(turns)
     expect(turns.a.user?.state).toBe('pending')
+  })
+
+  it('keeps start and end markers for a live assistant duration', () => {
+    let turns = appendText(startTurn({}, 'a', 'r1', 'question'), 'a', 'r1', 'answer')
+    const startedAt = turns.a.startedAt
+    turns = settleTurn(turns, 'a', 'r1', true)
+    const view = visibleMessages([], turns, 'a')[1]
+    expect(view.startedAt).toBe(startedAt)
+    expect(view.endedAt).toBe(turns.a.endedAt)
+    expect(Date.parse(view.endedAt!) >= Date.parse(startedAt)).toBe(true)
   })
 })

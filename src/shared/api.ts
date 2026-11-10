@@ -2,20 +2,36 @@
 export type SessionMode = 'workspace' | 'chat';
 /** Session-scoped approval policy. Only the trusted renderer may change it. */
 export type ApprovalMode = 'ask' | 'smart' | 'full';
+/**
+ * Reasoning effort for models that expose a thinking budget. "auto" means the
+ * parameter is omitted entirely, so unsupported endpoints keep working.
+ */
+export type ReasoningEffort = 'auto' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+/** Chat Completions services disagree on the shape: a flat field or a nested object. */
+export type ReasoningEffortFormat = 'flat' | 'nested';
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = ['auto', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, string> = {
+  auto: '自动', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高',
+};
 /** modelProfileId is a per-session snapshot; null/undefined follows the current default. */
 export interface Session {
   id: string; title: string; workspace: string; mode: SessionMode; createdAt: string; updatedAt: string;
   modelProfileId?: string | null;
   /** Defaults to "ask" for new sessions and for databases upgraded from v13. */
   approvalMode: ApprovalMode;
+  /** null/absent follows the model profile's default; "auto" explicitly sends nothing. */
+  reasoningEffort?: ReasoningEffort | null;
   /** Project grouping and list state; null/absent means ungrouped or unset. */
   projectId?: string | null; pinnedAt?: string | null; archivedAt?: string | null;
 }
 export interface UpdateSessionMetaInput { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }
 export interface SetSessionApprovalModeInput { sessionId: string; mode: ApprovalMode }
-export interface Message { id: string; sessionId: string; role: 'user' | 'assistant' | 'tool' | 'system'; content: string; createdAt: string }
+export interface SetSessionEffortInput { sessionId: string; effort: ReasoningEffort | null }
+export interface ImageAttachment { name: string; dataUrl: string }
+export interface FileAttachment { name: string; content: string }
+export interface Message { id: string; sessionId: string; role: 'user' | 'assistant' | 'tool' | 'system'; content: string; reasoning?: string; images?: ImageAttachment[]; files?: FileAttachment[]; createdAt: string; elapsedMs?: number }
 // unknown indicates an interrupted record whose actual outcome (including side effects) is unknown.
-export interface AuditToolCall { id: string; sessionId: string; name: 'list_files' | 'read_file' | 'search_files' | 'propose_file_change' | 'propose_file_patch' | 'run_verification' | 'unknown'; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
+export interface AuditToolCall { id: string; sessionId: string; name: import('./tool-id').ToolId; status: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'; createdAt: string }
 export interface AuditApproval { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'conflict' | 'failed' | 'unknown'; decidedBy: 'user' | 'policy'; createdAt: string }
 export interface AuditSummary { toolCalls: AuditToolCall[]; approvals: AuditApproval[] }
 export interface VerificationView {
@@ -50,6 +66,10 @@ export interface ModelProfile {
   model: string;
   hasApiKey: boolean;
   keyStatus: KeyStatus;
+  /** Per-profile default; a session may override it. "auto" omits the parameter. */
+  reasoningEffort: ReasoningEffort;
+  /** How the effort is spelled in the request body. */
+  effortFormat: ReasoningEffortFormat;
 }
 export interface ModelConfig {
   profiles: ModelProfile[];
@@ -64,6 +84,8 @@ export interface ModelProfileInput {
   baseURL: string;
   model: string;
   apiKey?: string;
+  reasoningEffort?: ReasoningEffort;
+  effortFormat?: ReasoningEffortFormat;
 }
 export interface SessionModelInput { sessionId: string; profileId: string }
 /** Display-only git state of the session's workspace; name is a branch name, or a short sha when detached. */
@@ -101,7 +123,7 @@ export interface DraftView { text: string; revision: number }
 export interface SaveDraftInput { sessionId: string; text: string; /** null only when no draft exists yet. */ expectedRevision: number | null }
 
 export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown } | { type: 'audit_invalidated'; sessionId: string; requestId?: never };
-export interface SendMessageInput { sessionId: string; content: string; requestId: string;
+export interface SendMessageInput { sessionId: string; content: string; images?: ImageAttachment[]; files?: FileAttachment[]; requestId: string;
   /** Set when the user explicitly continues an interrupted run; the new run links to it. */
   parentRunId?: string }
 export interface RecoveryChangeCheck { changeId: string; relativePath: string; check: 'matches-before' | 'matches-after' | 'other' | 'unreadable' }
@@ -146,10 +168,15 @@ export interface ApplyBackOutcome {
 
 /** The window commands the interface can ask the main process to run. */
 export type WindowCommand = 'toggle_fullscreen' | 'toggle_devtools' | 'zoom_in' | 'zoom_out' | 'zoom_reset' | 'about';
+export interface ProjectFilesInput { sessionId: string; directory: string }
+export interface ProjectFileEntry { path: string; type: 'file' | 'directory' }
+export interface ProjectDirectory { entries: ProjectFileEntry[]; truncated: boolean }
+export interface ProjectFileInput { sessionId: string; path: string }
+export type ProjectFilePreview = { available: true; content: string } | { available: false; reason: 'binary' | 'too-large' };
 export interface KAgentApi {
   listSessions(): Promise<Session[]>;
-  /** Creates an unbound session. Attach a workspace later with setSessionWorkspace. */
-  createSession(): Promise<Session>;
+  /** Creates an unbound session, or a session in an existing project. */
+  createSession(projectId?: string | null): Promise<Session>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
   listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
@@ -159,17 +186,28 @@ export interface KAgentApi {
   deleteSession(sessionId: string): Promise<void>;
   /** Main process opens the directory dialog; renderer never supplies a path. Null means cancelled. */
   setSessionWorkspace(sessionId: string): Promise<Session | null>;
+  /** Opens the persisted project directory in the OS file manager; accepts no path. */
+  openSessionProject(sessionId: string): Promise<void>;
+  /** Lists immediate children inside the persisted project; accepts only a relative directory. */
+  listProjectFiles(input: ProjectFilesInput): Promise<ProjectDirectory>;
+  /** Bounded, read-only UTF-8 text preview from the persisted project. */
+  readProjectFile(input: ProjectFileInput): Promise<ProjectFilePreview>;
+  /** Reveals a validated project file in the OS file manager without launching it. */
+  revealProjectFile(input: ProjectFileInput): Promise<void>;
   /** Read-only display info. Null means no session, chat-only, or the workspace is not a git checkout. */
   getSessionBranch(sessionId: string): Promise<BranchInfo | null>;
   getSettings(): Promise<Settings>;
   saveSettings(input: SettingsInput): Promise<Settings>;
   testConnection(): Promise<void>;
   listModels(): Promise<ModelConfig>;
+  discoverModels(input: { baseURL: string; apiKey: string }): Promise<string[]>;
   saveModel(input: ModelProfileInput): Promise<ModelConfig>;
   deleteModel(profileId: string): Promise<ModelConfig>;
   setDefaultModel(profileId: string): Promise<ModelConfig>;
   testModel(profileId: string): Promise<void>;
   setSessionModel(input: SessionModelInput): Promise<Session>;
+  /** Null clears the override so the session follows its model profile again. */
+  setSessionEffort(input: SetSessionEffortInput): Promise<Session>;
   /** Changes only later tool calls; pending approvals are never auto-accepted. */
   setSessionApprovalMode(input: SetSessionApprovalModeInput): Promise<Session>;
   listSessionsPage(input: SessionQueryInput): Promise<SessionPage>;
