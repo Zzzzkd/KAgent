@@ -3,6 +3,7 @@ import type { ToolPermission } from '../../shared/agent-protocol';
 import type { VerificationServiceOutcome } from '../execution/verification-service';
 import type { VerificationRecord } from '../storage/verification-store';
 import type { CatalogTool, ToolCatalog, ToolExecutionStatus, ToolId, ToolResult } from './types';
+import type { FileOutputInput } from '../../shared/file-output';
 
 /** A deliberately small view of the bound workspace exposed to a tool. */
 export type WorkspaceHandle = Pick<Workspace, 'root' | 'resolve'>;
@@ -13,7 +14,13 @@ export interface ApprovalGate {
   proposeFilePatch(input: FilePatchInput, signal: AbortSignal): Promise<ToolResult>;
 }
 
+export interface OutputGate {
+  /** Prepare bytes only; the host waits for exact user target selection and approval. */
+  propose(input: FileOutputInput, signal: AbortSignal): Promise<ToolResult>;
+}
+
 export interface FileChangeInput {
+  readonly scopeId?: string;
   readonly path: string;
   readonly operation: 'create' | 'modify';
   readonly content: string;
@@ -21,6 +28,7 @@ export interface FileChangeInput {
 }
 
 export interface FilePatchInput {
+  readonly scopeId?: string;
   readonly path: string;
   readonly expectedVersion: string;
   readonly edits: readonly { readonly oldText: string; readonly newText: string }[];
@@ -56,8 +64,11 @@ export interface ToolInvocationContext {
   readonly toolCallId: string;
   readonly signal: AbortSignal;
   readonly workspace?: WorkspaceHandle;
+  readonly resource?: (scopeId: string | undefined, purpose: 'read' | 'write') => Promise<{ scopeId: string; workspace: WorkspaceHandle }>;
   readonly approval: ApprovalGate;
+  readonly output?: OutputGate;
   readonly verification?: VerificationBridge;
+  readonly external?: { query(query: string): Promise<ToolResult> };
 }
 
 /** The executor owns audit/events; handlers receive only per-call capabilities. */
@@ -81,8 +92,12 @@ export interface ToolHostOptions {
   readonly audit: ToolAuditRecorder;
   readonly events: ToolEventSink;
   readonly workspace?: WorkspaceHandle;
+  readonly resource?: (scopeId: string | undefined, purpose: 'read' | 'write') => Promise<{ scopeId: string; workspace: WorkspaceHandle }>;
   readonly fileApproval?: (toolCallId: string) => ApprovalGate;
+  readonly fileOutput?: (toolCallId: string) => OutputGate;
+  readonly externalCall?: (toolCallId: string, query: string, signal: AbortSignal) => Promise<ToolResult>;
   readonly verification?: VerificationBridge;
+  readonly assertCurrent?: () => Promise<void>;
 }
 
 const deniedApproval: ApprovalGate = Object.freeze({
@@ -107,23 +122,48 @@ export function createToolHostContext(options: ToolHostOptions): ToolHostContext
   };
   return Object.freeze({
     sessionId, runId, signal, audit, events,
-    async authorize(tool: CatalogTool) {
+    async authorize(tool: CatalogTool, args: unknown) {
       checkTool(tool);
       if (signal.aborted) return 'cancelled' as const;
-      if (tool.permission === 'read') return 'allowed' as const;
-      return workspace && (tool.permission === 'file_write' ? fileApproval : scopedVerification && profiles.size) ? 'allowed' as const : 'denied' as const;
+      try {
+        await options.assertCurrent?.();
+        if (tool.semantic === 'file_output') return options.fileOutput ? 'allowed' as const : 'denied' as const;
+        if (tool.semantic === 'external_call') return options.externalCall ? 'allowed' as const : 'denied' as const;
+        if (options.resource && (tool.semantic === 'workspace_read' || tool.semantic === 'workspace_change')) {
+          const scopeId = (args as { scopeId?: string } | undefined)?.scopeId;
+          const selected = await options.resource(scopeId, tool.semantic === 'workspace_read' ? 'read' : 'write');
+          await selected.workspace.resolve();
+          return tool.semantic === 'workspace_change' && !fileApproval ? 'denied' as const : 'allowed' as const;
+        }
+        if (tool.semantic === 'workspace_read' || tool.permission !== 'read') {
+          if (!workspace) return 'denied' as const;
+          await workspace.resolve();
+        }
+      } catch { return 'denied' as const; }
+      if (tool.permission === 'read') return tool.semantic === 'generic' || tool.semantic === 'workspace_read' ? 'allowed' as const : 'denied' as const;
+      if (tool.permission === 'file_write') return workspace && fileApproval ? 'allowed' as const : 'denied' as const;
+      return tool.permission === 'verification' && workspace && scopedVerification && profiles.size ? 'allowed' as const : 'denied' as const;
     },
     forInvocation(tool: CatalogTool, toolCallId: string): ToolInvocationContext {
       checkTool(tool);
-      const gate = tool.permission === 'file_write' && workspace && fileApproval ? fileApproval(toolCallId) : deniedApproval;
+      const gate = tool.permission === 'file_write' && tool.semantic !== 'file_output' && (workspace || options.resource) && fileApproval ? fileApproval(toolCallId) : deniedApproval;
       const cancelled = (): ToolResult => ({ ok: false, error: { code: 'cancelled', message: 'Cancelled.' } });
       return Object.freeze({ sessionId, runId, toolCallId, signal,
-        ...(tool.permission !== 'verification' && workspace && { workspace }),
+        ...((tool.semantic === 'workspace_read' || tool.semantic === 'workspace_change') && workspace && { workspace }),
+        ...((tool.semantic === 'workspace_read' || tool.semantic === 'workspace_change') && options.resource && {
+          resource: (scopeId: string | undefined) => options.resource!(scopeId, tool.semantic === 'workspace_read' ? 'read' : 'write'),
+        }),
         approval: Object.freeze({
           async proposeFileChange(input: FileChangeInput) { return signal.aborted ? cancelled() : gate.proposeFileChange(input, signal); },
           async proposeFilePatch(input: FilePatchInput) { return signal.aborted ? cancelled() : gate.proposeFilePatch(input, signal); },
         }),
+        ...(tool.semantic === 'file_output' && options.fileOutput && { output: Object.freeze({
+          async propose(input: FileOutputInput) { return signal.aborted ? cancelled() : options.fileOutput!(toolCallId).propose(input, signal); },
+        }) }),
         ...(tool.permission === 'verification' && workspace && scopedVerification && { verification: scopedVerification }),
+        ...(tool.semantic === 'external_call' && options.externalCall && { external: Object.freeze({
+          query: (query: string) => signal.aborted ? Promise.resolve(cancelled()) : options.externalCall!(toolCallId, query, signal),
+        }) }),
       });
     },
   });

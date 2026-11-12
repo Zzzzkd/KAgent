@@ -34,6 +34,8 @@ function copyJson(value: unknown, depth = 0): unknown {
 
 function availabilityContext(context: ToolAvailabilityContext): ToolAvailabilityContext {
   if (!context || typeof context.workspaceAvailable !== 'boolean' || typeof context.verificationAvailable !== 'boolean' ||
+      ['fileOutputAvailable', 'readableResourcesAvailable', 'writableResourcesAvailable'].some(key =>
+        context[key as keyof ToolAvailabilityContext] !== undefined && typeof context[key as keyof ToolAvailabilityContext] !== 'boolean') ||
       !['verified', 'unverified', 'unavailable'].includes(context.toolCalls)) throw new TypeError('Invalid tool availability context');
   return Object.freeze({ ...context });
 }
@@ -51,14 +53,15 @@ class Registration {
     validateToolId(input.id);
     if (input.apiVersion !== 1) throw new TypeError('Unsupported tool API version');
     if (!['builtin', 'trusted_plugin'].includes(input.source)) throw new TypeError('Invalid tool source');
-    if (!['workspace_read', 'workspace_change', 'verification', 'generic'].includes(input.semantic)) throw new TypeError('Invalid tool semantic');
-    if (!['read', 'file_write', 'verification'].includes(input.permission)) throw new TypeError('Invalid tool permission');
+    if (!['workspace_read', 'workspace_change', 'file_output', 'verification', 'external_call', 'generic'].includes(input.semantic)) throw new TypeError('Invalid tool semantic');
+    if (!['read', 'file_write', 'verification', 'external_call'].includes(input.permission)) throw new TypeError('Invalid tool permission');
     if (!['evictable_read', 'durable_fact', 'full'].includes(input.contextRetention)) throw new TypeError('Invalid context retention');
     if (input.contextFormat !== undefined && !['file_chunk', 'result_list', 'opaque'].includes(input.contextFormat)) throw new TypeError('Invalid context format');
     if (input.contextRetention === 'evictable_read' && input.permission !== 'read') throw new TypeError('Only read tools may evict results');
     if (input.semantic === 'workspace_read' && input.permission !== 'read' ||
-        input.semantic === 'workspace_change' && input.permission !== 'file_write' ||
-        input.semantic === 'verification' && input.permission !== 'verification') throw new TypeError('Tool permission does not match semantic');
+        (input.semantic === 'workspace_change' || input.semantic === 'file_output') && input.permission !== 'file_write' ||
+        input.semantic === 'verification' && input.permission !== 'verification' ||
+        (input.semantic === 'external_call') !== (input.permission === 'external_call')) throw new TypeError('Tool permission does not match semantic');
     if (typeof input.schema?.safeParse !== 'function' || typeof input.invoke !== 'function' ||
         input.availability !== undefined && typeof input.availability !== 'function' ||
         input.dispose !== undefined && typeof input.dispose !== 'function') throw new TypeError('Invalid tool handlers');
@@ -84,7 +87,10 @@ class Registration {
   available(context: ToolAvailabilityContext): boolean {
     const { semantic, permission } = this.tool;
     if (context.toolCalls === 'unavailable') return false;
-    if (!context.workspaceAvailable && (semantic !== 'generic' || permission !== 'read')) return false;
+    if (semantic === 'workspace_read' && !(context.readableResourcesAvailable ?? context.workspaceAvailable)) return false;
+    if (semantic === 'workspace_change' && !(context.writableResourcesAvailable ?? context.workspaceAvailable)) return false;
+    if (semantic === 'verification' && !context.workspaceAvailable) return false;
+    if (semantic === 'generic' && permission !== 'read' && !context.workspaceAvailable) return false;
     if (permission === 'verification' && (!context.verificationAvailable || context.toolCalls !== 'verified')) return false;
     if (!this.availability) return true;
     const result = this.availability(context);

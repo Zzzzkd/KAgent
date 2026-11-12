@@ -1,12 +1,34 @@
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
-import { runWindowCommand } from '../app/window-shell';
+import { applyAppearanceTheme, runWindowCommand } from '../app/window-shell';
 import type { AppEvent, ApplyBackOutcome, ApplyBackPreview, AuditSummary, BranchInfo, ManagedWorkspaceView, Message, ModelConfig, ModelProfileInput, RecoverySummary, RunHistoryItem, SaveDraftInput, SendMessageInput, Session, SessionModelInput, SetSessionApprovalModeInput, SetSessionEffortInput, SessionQueryInput, SessionSearchInput, Settings, SettingsInput, UpdateSessionMetaInput, VerificationApprovalDecision, VerificationLogPage } from '../../shared/api';
 import { REASONING_EFFORTS, type ReasoningEffort } from '../../shared/api';
 import { publishEvent } from '../app/events';
+import type { FileOutputView, FileOutputActionInput, FileOutputRecordInput } from '../../shared/file-output';
+import type { DirectoryScopeView, GrantDirectoryInput, NarrowDirectoryInput } from '../../shared/directory-scopes';
+import type { SkillSummary, SkillContent, SessionSkillSelection, SetSessionSkillInput } from '../../shared/skills';
+import type { McpServiceView, SessionMcpView, SetSessionMcpInput, ExternalCallView, ExternalCallDecision } from '../../shared/mcp';
 
 /** Internal service boundary; IPC cannot supply workspace roots or executable operations. */
 export interface AppService {
+  listSkills(): Promise<SkillSummary[]>;
+  importSkill(window: BrowserWindow): Promise<SkillSummary | null>;
+  readSkill(skillId: string): Promise<SkillContent>;
+  getSessionSkills(sessionId: string): Promise<SessionSkillSelection>;
+  setSessionSkill(input: SetSessionSkillInput): Promise<SessionSkillSelection>;
+  getMcpService(): Promise<McpServiceView>;
+  testMcpService(): Promise<McpServiceView>;
+  getSessionMcp(sessionId: string): Promise<SessionMcpView>;
+  setSessionMcp(input: SetSessionMcpInput): Promise<SessionMcpView>;
+  listExternalCalls(sessionId: string): Promise<ExternalCallView[]>;
+  respondExternalCall(input: ExternalCallDecision): Promise<void>;
+  listDirectoryScopes(sessionId: string): Promise<DirectoryScopeView[]>;
+  grantDirectory(input: GrantDirectoryInput, window: BrowserWindow): Promise<DirectoryScopeView | null>;
+  narrowDirectory(input: NarrowDirectoryInput): Promise<DirectoryScopeView>;
+  listFileOutputs(sessionId: string): Promise<FileOutputView[]>;
+  actFileOutput(input: FileOutputActionInput, window: BrowserWindow): Promise<FileOutputView>;
+  revealFileOutput(input: FileOutputRecordInput): Promise<void>;
+  requestOutputRestore(input: FileOutputRecordInput): Promise<FileOutputView>;
   listProjectFiles(input: import('../../shared/api').ProjectFilesInput): Promise<import('../../shared/api').ProjectDirectory>;
   readProjectFile(input: import('../../shared/api').ProjectFileInput): Promise<import('../../shared/api').ProjectFilePreview>;
   revealProjectFile(input: import('../../shared/api').ProjectFileInput): Promise<void>;
@@ -30,8 +52,10 @@ export interface AppService {
   getPreference(key: string): Promise<unknown>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
+  updateProjectName(input: { projectId: string; displayName: string }): Promise<void>;
   setPreference(key: string, value: unknown): Promise<void>;
-  createSession(projectId?: string | null): Promise<Session>;
+  createSession(projectId?: string | null, workspaceSelectionId?: string): Promise<Session>;
+  selectDraftWorkspace(window: BrowserWindow): Promise<import('../../shared/api').DraftWorkspaceSelection | null>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
   listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
@@ -59,6 +83,17 @@ export interface AppService {
 }
 
 const id = z.string().uuid();
+const sessionSkill = z.object({ sessionId: id, skillId: id, enabled: z.boolean() }).strict();
+const sessionMcp = z.object({ sessionId: id, enabled: z.boolean() }).strict();
+const externalDecision = z.object({ sessionId: id, id, version: z.string().regex(/^[a-f0-9]{64}$/),
+  decision: z.enum(['approved', 'rejected']) }).strict();
+const grantDirectory = z.object({ sessionId: id, access: z.enum(['read', 'read_write']) }).strict();
+const narrowDirectory = z.object({ sessionId: id, scopeId: id,
+  expectedRevision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), action: z.enum(['downgrade', 'revoke']) }).strict();
+const outputAction = z.object({ sessionId: id, pendingOutputId: id,
+  version: z.string().regex(/^[a-f0-9]{64}$/),
+  action: z.enum(['desktop', 'choose', 'overwrite', 'approve', 'reject', 'cancel']) }).strict();
+const outputRecord = z.object({ sessionId: id, outputRecordId: id }).strict();
 const projectFiles = z.object({ sessionId: id, directory: z.string().max(4096) }).strict();
 const projectFile = z.object({ sessionId: id, path: z.string().min(1).max(4096) }).strict();
 const settings = z.object({ baseURL: z.string().min(1).max(2048), model: z.string().trim().min(1).max(200), apiKey: z.string().max(4096).optional() }).strict();
@@ -84,13 +119,16 @@ const sessionQuery = z.object({ cursor: sessionCursor.nullable().optional(), lim
 const sessionSearch = z.object({ query: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(50).optional(), scope: z.enum(['active', 'archived', 'all']).optional() }).strict();
 const saveDraftInput = z.object({ sessionId: id, text: z.string().max(64 * 1024), expectedRevision: z.number().int().min(1).nullable() }).strict();
 const preferenceKey = z.string().regex(/^[a-z0-9._-]{1,64}$/);
-const createSession = z.object({ projectId: id.nullable().optional() }).strict();
+const createSession = z.object({ projectId: id.nullable().optional(), workspaceSelectionId: id.optional() }).strict()
+  .refine(input => !input.projectId || !input.workspaceSelectionId);
+const updateProjectName = z.object({ projectId: id, displayName: z.string().trim().min(1).max(200) }).strict();
 const updateSessionMeta = z.object({ sessionId: id, title: z.string().trim().min(1).max(200).optional(),
   pinned: z.boolean().optional(), archived: z.boolean().optional() }).strict().refine(value =>
     value.title !== undefined || value.pinned !== undefined || value.archived !== undefined);
-const changeId = z.string().regex(/^[a-f0-9]{64}$/);
+const changeQuery = z.object({ sessionId: id, changeId: id }).strict();
 const runEventsQuery = z.object({ sessionId: id, runId: id, afterSeq: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const preferenceSet = z.object({ key: preferenceKey, value: z.unknown() }).strict();
+const appearanceTheme = z.enum(['light', 'dark', 'system']);
 // The renderer may only ask for the window commands the interface offers.
 const windowCommand = z.enum(['toggle_fullscreen', 'toggle_devtools', 'zoom_in', 'zoom_out', 'zoom_reset', 'about']);
 const verificationDecision = z.object({ approvalId: id, proposalVersion: z.string().regex(/^[a-f0-9]{64}$/),
@@ -107,14 +145,31 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     if (url.protocol !== trusted.protocol || url.host !== trusted.host || url.pathname !== trusted.pathname || url.search !== trusted.search) throw new Error('Unauthorized request');
   }
   const handlers: Record<string, (arg: unknown) => unknown> = {
+    'kagent:listSkills': arg => { z.undefined().parse(arg); return service.listSkills(); },
+    'kagent:importSkill': arg => { z.undefined().parse(arg); return service.importSkill(window); },
+    'kagent:readSkill': arg => service.readSkill(id.parse(arg)),
+    'kagent:getSessionSkills': arg => service.getSessionSkills(id.parse(arg)),
+    'kagent:setSessionSkill': arg => service.setSessionSkill(sessionSkill.parse(arg)),
+    'kagent:getMcpService': arg => { z.undefined().parse(arg); return service.getMcpService(); },
+    'kagent:testMcpService': arg => { z.undefined().parse(arg); return service.testMcpService(); },
+    'kagent:getSessionMcp': arg => service.getSessionMcp(id.parse(arg)),
+    'kagent:setSessionMcp': arg => service.setSessionMcp(sessionMcp.parse(arg)),
+    'kagent:listExternalCalls': arg => service.listExternalCalls(id.parse(arg)),
+    'kagent:respondExternalCall': arg => service.respondExternalCall(externalDecision.parse(arg)),
+    'kagent:listDirectoryScopes': arg => service.listDirectoryScopes(id.parse(arg)),
+    'kagent:grantDirectory': arg => service.grantDirectory(grantDirectory.parse(arg), window),
+    'kagent:narrowDirectory': arg => service.narrowDirectory(narrowDirectory.parse(arg)),
     'kagent:listProjectFiles': arg => service.listProjectFiles(projectFiles.parse(arg)),
     'kagent:readProjectFile': arg => service.readProjectFile(projectFile.parse(arg)),
     'kagent:revealProjectFile': arg => service.revealProjectFile(projectFile.parse(arg)),
     'kagent:listSessions': () => service.listSessions(),
     'kagent:createSession': arg => {
       if (arg === undefined) return service.createSession();
-      return service.createSession(createSession.parse(arg).projectId);
+      const input = createSession.parse(arg);
+      return input.workspaceSelectionId === undefined ? service.createSession(input.projectId)
+        : service.createSession(input.projectId, input.workspaceSelectionId);
     },
+    'kagent:selectDraftWorkspace': arg => { z.undefined().parse(arg); return service.selectDraftWorkspace(window); },
     'kagent:listMessages': arg => service.listMessages(id.parse(arg)),
     'kagent:listAudit': arg => service.listAudit(id.parse(arg)),
     'kagent:listRunHistory': arg => service.listRunHistory(id.parse(arg)),
@@ -144,9 +199,14 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:readRunEvents': arg => service.readRunEvents(runEventsQuery.parse(arg)),
     'kagent:updateSessionMeta': arg => service.updateSessionMeta(updateSessionMeta.parse(arg)),
     'kagent:listProjects': arg => { z.undefined().parse(arg); return service.listProjects(); },
+    'kagent:updateProjectName': arg => service.updateProjectName(updateProjectName.parse(arg)),
     'kagent:listSessionChanges': arg => service.listSessionChanges(id.parse(arg)),
-    'kagent:readChangeDiff': arg => service.readChangeDiff(id.parse(arg), changeId.parse(arg)),
-    'kagent:proposeRevert': arg => service.proposeRevert(id.parse(arg), changeId.parse(arg)),
+    'kagent:listFileOutputs': arg => service.listFileOutputs(id.parse(arg)),
+    'kagent:actFileOutput': arg => service.actFileOutput(outputAction.parse(arg), window),
+    'kagent:revealFileOutput': arg => service.revealFileOutput(outputRecord.parse(arg)),
+    'kagent:requestOutputRestore': arg => service.requestOutputRestore(outputRecord.parse(arg)),
+    'kagent:readChangeDiff': arg => { const input = changeQuery.parse(arg); return service.readChangeDiff(input.sessionId, input.changeId); },
+    'kagent:proposeRevert': arg => { const input = changeQuery.parse(arg); return service.proposeRevert(input.sessionId, input.changeId); },
     'kagent:getManagedWorkspace': arg => service.getManagedWorkspace(id.parse(arg)),
     'kagent:createManagedWorkspace': arg => service.createManagedWorkspace(id.parse(arg)),
     'kagent:previewApplyBack': arg => service.previewApplyBack(id.parse(arg)),
@@ -155,7 +215,14 @@ export function registerIpc(window: BrowserWindow, trustedUrl: string, service: 
     'kagent:cleanupManagedWorkspace': arg => service.cleanupManagedWorkspace(id.parse(arg)),
     'kagent:getWorkspaceChanges': arg => service.getWorkspaceChanges(id.parse(arg)),
     'kagent:getRecoverySummary': arg => service.getRecoverySummary(id.parse(arg)),
-    'kagent:setPreference': arg => { const input = preferenceSet.parse(arg); return service.setPreference(input.key, input.value); },
+    'kagent:setPreference': async arg => {
+      const input = preferenceSet.parse(arg);
+      const value = input.key === 'ui.theme' ? appearanceTheme.parse(input.value) : input.value;
+      // Runtime appearance is independent of saving. Even if storage fails,
+      // system mode must release a previous forced native light/dark source.
+      if (input.key === 'ui.theme') applyAppearanceTheme(window, value);
+      await service.setPreference(input.key, value);
+    },
     'kagent:sendMessage': arg => service.sendMessage(message.parse(arg)),
     'kagent:stopTask': arg => service.stopTask(id.parse(arg)),
     'kagent:respondToApproval': arg => service.respondToApproval(approval.parse(arg)),

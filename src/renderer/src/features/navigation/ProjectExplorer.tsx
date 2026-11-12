@@ -15,20 +15,25 @@ export interface ProjectExplorerProps {
   onClose: () => void
   resizeHandle?: React.ReactNode
   openFile?: { path: string; revision: number } | null
+  revealTreeRevision?: number
 }
 
 /** Directories are loaded on expansion; closing or switching projects discards pending results. */
-export function ProjectExplorer({ sessionId, projectName, hasProject, onList, onRead, onClose, resizeHandle, openFile }: ProjectExplorerProps): React.JSX.Element {
+export function ProjectExplorer({ sessionId, projectName, hasProject, onList, onRead, onClose, resizeHandle, openFile, revealTreeRevision }: ProjectExplorerProps): React.JSX.Element {
   const [directories, setDirectories] = useState<Record<string, DirectoryState>>({})
   const [expanded, setExpanded] = useState(() => new Set(['']))
   const [selected, setSelected] = useState('')
   const [filter, setFilter] = useState('')
   const [revision, setRevision] = useState(0)
   const [focusedPath, setFocusedPath] = useState('')
+  const [treeOpen, setTreeOpen] = useState(true)
   const generation = useRef(0)
   const pending = useRef(new Set<string>())
   const treeRef = useRef<HTMLUListElement>(null)
+  const treeToggleRef = useRef<HTMLButtonElement>(null)
   const previewRef = useRef<HTMLElement>(null)
+
+  useEffect(() => { if (revealTreeRevision) setTreeOpen(true) }, [revealTreeRevision])
 
   const load = useCallback(async (directory: string): Promise<void> => {
     if (!sessionId || !onList || !hasProject || pending.current.has(directory)) return
@@ -149,19 +154,24 @@ export function ProjectExplorer({ sessionId, projectName, hasProject, onList, on
       {selected && <button type="button" aria-label="关闭文件预览" title="关闭文件预览" onClick={() => {
         setSelected('')
         const items = Array.from(treeRef.current?.querySelectorAll<HTMLButtonElement>('[role="treeitem"]') ?? [])
-        focusItem(items.find(item => item.dataset.path === selected) ?? items[0])
+        if (treeOpen) focusItem(items.find(item => item.dataset.path === selected) ?? items[0])
+        else treeToggleRef.current?.focus()
       }}><Icon name="x" /></button>}</div><div className="explorer-actions">
+      <button type="button" className="explorer-tree-toggle" ref={treeToggleRef}
+        aria-label={treeOpen ? '收起文件树' : '展开文件树'} title={treeOpen ? '收起文件树' : '展开文件树'}
+        aria-expanded={treeOpen} aria-controls="project-explorer-directory" disabled={!hasProject || !onList}
+        onClick={() => setTreeOpen(value => !value)}><Icon name={treeOpen ? 'folder-open' : 'folder'} size={16} /></button>
       <button type="button" aria-label="刷新项目文件" title="刷新项目文件" disabled={!hasProject || !onList} onClick={refresh}><Icon name="refresh" size={16} /></button>
       <button type="button" aria-label="关闭侧面板" title="关闭侧面板" onClick={onClose}><Icon name="x" size={16} /></button>
     </div></header>
-    {!hasProject ? <div className="explorer-empty"><Icon name="folder" size={28} /><strong>尚未绑定项目</strong><span>绑定工作区后，在这里浏览项目文件。</span></div>
+    {!hasProject ? <div className="explorer-empty"><Icon name="folder" size={28} /><strong>尚未绑定项目</strong></div>
       : !onList ? <div className="explorer-empty" role="status">文件服务暂不可用，请重启应用后重试。</div>
       : <>
         <div className="explorer-body">
         <section className="explorer-preview" aria-label="文件预览" tabIndex={-1} ref={previewRef}>
-          <ProjectFilePreview key={selected} sessionId={sessionId} projectName={projectName} path={selected} revision={revision} onRead={onRead} />
+          <ProjectFilePreview key={selected} sessionId={sessionId} projectName={projectName} path={selected} revision={revision} onRead={onRead} treeOpen={treeOpen} />
         </section>
-        <div className="explorer-directory">
+        <div id="project-explorer-directory" className="explorer-directory" hidden={!treeOpen}>
         <label className="explorer-filter"><Icon name="search" size={14} /><input type="search" aria-label="筛选文件" placeholder="筛选文件…" value={filter} onChange={event => { setFilter(event.target.value); setFocusedPath('') }} /></label>
         <ul className="explorer-tree" role="tree" aria-label="项目文件" ref={treeRef} onKeyDown={onTreeKeyDown}>
           <li role="none"><button type="button" role="treeitem" className="explorer-row explorer-root" tabIndex={focusedPath === '' ? 0 : -1} aria-level={1}

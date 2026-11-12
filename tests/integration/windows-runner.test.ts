@@ -19,7 +19,7 @@ async function profile(testPath: string, timeoutMs = 5000) {
 it.skipIf(!helper)('runs a fixed Node test with read-only source and isolated control output', async () => {
   let folder = '';
   const logs: Buffer[] = [];
-  const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+  const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
     profile: await profile('test/value.test.cjs'), onLog: bytes => logs.push(bytes),
     prepareSnapshot: async profileFolder => {
       folder = profileFolder;
@@ -60,7 +60,7 @@ it.skipIf(!helper)('blocks disposable host files, inherited credentials, loopbac
   process.env.KAGENT_TEST_SECRET = 'synthetic-never-inherit';
   try {
     const logs: Buffer[] = [];
-    const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+    const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
       profile: await profile('test/attack.test.cjs', 10_000),
       onLog: bytes => logs.push(bytes),
       prepareSnapshot: async profileFolder => {
@@ -121,7 +121,7 @@ it.skipIf(!helper)('rejects snapshot hard links before granting AppContainer acc
   const bait = join(host, 'secret.txt');
   writeFileSync(bait, 'disposable-host-secret');
   try {
-    const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+    const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
       profile: await profile('test/placeholder.test.cjs'), prepareSnapshot: async folder => {
         const snapshot = join(folder, 'snapshot');
         mkdirSync(join(snapshot, 'test'), { recursive: true });
@@ -140,7 +140,7 @@ it.skipIf(!helper)('rejects a snapshot junction pointing outside the private sou
   mkdirSync(host, { recursive: true });
   writeFileSync(join(host, 'secret.txt'), 'disposable-host-secret');
   try {
-    const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+    const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
       profile: await profile('test/placeholder.test.cjs'), prepareSnapshot: async folder => {
         const snapshot = join(folder, 'snapshot');
         mkdirSync(join(snapshot, 'test'), { recursive: true });
@@ -155,7 +155,7 @@ it.skipIf(!helper)('rejects a snapshot junction pointing outside the private sou
 
 it.skipIf(!helper)('drains oversized output and reports truncation without hanging', async () => {
   let received = 0;
-  const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+  const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
     profile: await profile('test/flood.test.cjs', 20_000), onLog: bytes => { received += bytes.length; },
     prepareSnapshot: async folder => {
       const snapshot = join(folder, 'snapshot');
@@ -174,7 +174,7 @@ it.skipIf(!helper)('drains oversized output and reports truncation without hangi
 
 it.skipIf(!helper)('terminates an over-budget test and removes its AppContainer profile', async () => {
   let folder = '';
-  const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+  const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
     profile: await profile('test/hang.test.cjs', 1000),
     prepareSnapshot: async profileFolder => {
       folder = profileFolder;
@@ -189,7 +189,7 @@ it.skipIf(!helper)('terminates an over-budget test and removes its AppContainer 
 it.skipIf(!helper)('cancels a running test without treating child text as status', async () => {
   let folder = '';
   const controller = new AbortController();
-  const result = await runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+  const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
     profile: await profile('test/hang.test.cjs', 10_000), signal: controller.signal,
     onLog: bytes => { if (bytes.toString().includes('started')) controller.abort(); },
     prepareSnapshot: async profileFolder => {
@@ -205,7 +205,7 @@ it.skipIf(!helper)('cancels a running test without treating child text as status
 
 it.skipIf(!helper)('recovers the private profile after the helper process is killed', async () => {
   let folder = '';
-  await expect(runWindowsVerification({ helperPath: helper, expectedHelperDigest: fileHash(helper),
+  await expect(runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper, expectedHelperDigest: fileHash(helper),
     profile: await profile('test/hang.test.cjs', 10_000),
     onLog: bytes => { if (bytes.toString().includes('started')) throw new Error('simulate helper loss'); },
     prepareSnapshot: async profileFolder => {
@@ -254,7 +254,7 @@ it.skipIf(!helper || !process.env.KAGENT_WMI_PROBE)(
         kind: 'node_test', runtimePath: probe, runtimeVersion: process.version,
         expectedRuntimeDigest: fileHash(probe), testPaths: [targetFile.replaceAll('\\', '/')],
         timeoutMs: 15_000 });
-      const result = await runWindowsVerification({ helperPath: helper,
+      const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper,
         expectedHelperDigest: fileHash(helper), profile: attackProfile,
         onLog: bytes => logs.push(bytes), prepareSnapshot: async folder => {
           const test = join(folder, 'snapshot', targetFile);
@@ -309,7 +309,7 @@ it.skipIf(!helper || !process.env.KAGENT_SCM_PROBE)(
         kind: 'node_test', runtimePath: probe, runtimeVersion: process.version,
         expectedRuntimeDigest: fileHash(probe), testPaths: ['test/target.test.cjs'],
         timeoutMs: 15_000 });
-      const result = await runWindowsVerification({ helperPath: helper,
+      const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper,
         expectedHelperDigest: fileHash(helper), profile: attackProfile,
         onLog: bytes => logs.push(bytes), prepareSnapshot: async folder => {
           const test = join(folder, 'snapshot', targetFile);

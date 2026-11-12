@@ -24,6 +24,7 @@
     "e2e:build": "node tests/e2e/build.cjs",
     "e2e:desktop": "node tests/e2e/desktop.cjs",
     "e2e:acceptance": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-acceptance.ps1",
+    "test:e2e-fixtures": "node --test tests/e2e/desktop-fixture.node.cjs tests/e2e/desktop-acceptance.node.cjs && vitest run tests/integration/desktop-fixture.test.ts",
     "test:runtime": "tsc --noEmit -p tests/runtime/tsconfig.json && node tests/runtime/run.cjs",
     "native:node": "node scripts/verify-node-native.cjs",
     "native:electron": "node scripts/force-native-rebuild.cjs",
@@ -33,8 +34,6 @@
     "interaction:ui": "node scripts/perf/ui-interaction.cjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "better-sqlite3": "13.0.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",

@@ -77,7 +77,7 @@ describe('flat project tree styling', () => {
     // A neutral grey, not the blue accent plate used elsewhere in the app.
     expect(tokens).toMatch(/--bg-selected-soft:\s*var\(--p-gray-150\)/)
     expect(tokens).toMatch(/--p-gray-150:\s*#e8e8e8/)
-    expect(css).toMatch(/@media \(prefers-color-scheme: dark\)[\s\S]*?--bg-selected-soft:\s*var\(--p-gray-800\)/)
+    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*?--bg-selected-soft:\s*var\(--p-gray-800\)/)
   });
 
   it('draws the selection as a full-width rounded rectangle', () => {
@@ -127,7 +127,8 @@ describe('flat project tree styling', () => {
 
   it('folds the sidebar away completely, leaving no icon rail behind', () => {
     // Folding used to keep a 121px strip with the K logo, new-session icon,
-    // user avatar and settings gear. None of it may survive.
+    // user avatar and settings gear. The column must disappear; the brand
+    // moves to the window title bar alongside the reopen control.
     expect(tokens).toMatch(/--sidebar-collapsed-width:\s*0px/)
     const folded = rule('.sidebar.collapsed')
     expect(folded).toMatch(/display:\s*none/)
@@ -136,8 +137,9 @@ describe('flat project tree styling', () => {
     expect(folded).toMatch(/padding:\s*0/)
     expect(style).not.toMatch(/\.sidebar\.collapsed \.rail\s*\{/)
     expect(style).not.toMatch(/\.sidebar\.collapsed \.nav-label/)
-    expect(sidebarTsx).toMatch(/if \(props\.collapsed\) return <aside className="sidebar collapsed" aria-hidden="true" \/>/)
-    // The 40px strip itself is untouched: it only gains one reopen control.
+    // AppShell interaction tests verify the folded aside has no controls;
+    // search remains mounted independently when a resize folds navigation.
+    // The 40px strip keeps the logo and gains one reopen control.
     expect(tokens).toMatch(/--topbar-height:\s*40px/)
     expect(rule('.sidebar-reopen')).toMatch(/width:\s*var\(--rail-icon-size\)/)
     expect(style).toMatch(/\.topbar:has\(\.sidebar-reopen\) \.topbar-title\s*\{[^}]*margin-right:\s*auto/)

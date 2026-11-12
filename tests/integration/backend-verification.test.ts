@@ -17,16 +17,19 @@ import { VerificationService } from '../../src/main/execution/verification-servi
 import type { WindowsRunnerOptions } from '../../src/main/execution/windows-adapter';
 import { SecretStore } from '../../src/main/security/secret-store';
 import { SqliteStore } from '../../src/main/storage/sqlite';
+import { PermissionService } from '../../src/main/permissions/permission-service';
 
 it('routes a verified model tool call through durable verification approval and summary', async () => {
   const root = mkdtempSync(join(tmpdir(), 'kagent-backend-verify-'));
+  const userData = join(root, 'private'); mkdirSync(userData);
+  const permissions = new PermissionService({ userData, systemPaths: [] });
   const workspace = join(root, 'workspace');
   mkdirSync(join(workspace, 'test'), { recursive: true });
   writeFileSync(join(workspace, 'test', 'example.test.cjs'),
     "require('node:test').test('works', () => {});\n");
-  const store = new SqliteStore(join(root, 'data.db'));
-  const artifacts = new ArtifactStore(join(root, 'artifacts'), store.verifications);
-  const stagingParent = join(root, 'staging');
+  const store = new SqliteStore(join(userData, 'data.db'));
+  const artifacts = new ArtifactStore(join(userData, 'artifacts'), store.verifications);
+  const stagingParent = join(userData, 'staging');
   mkdirSync(stagingParent);
   const session = store.createSession({ title: 'verify', workspacePath: workspace });
   const nativeHelper = process.env.KAGENT_NATIVE_RUNNER ? resolve(process.env.KAGENT_NATIVE_RUNNER) : undefined;
@@ -39,7 +42,7 @@ it('routes a verified model tool call through durable verification approval and 
     return { runId: randomUUID(), status: 'exited' as const, exitCode: 0, elapsedMs: 1,
       truncated: false, logBytes: bytes.length };
   };
-  const service = new VerificationService({ store, artifacts, stagingParent,
+  const service = new VerificationService({ permissions, store, artifacts, stagingParent,
     helperPath: nativeHelper ?? join(root, 'unused-helper.exe'),
     expectedHelperDigest: nativeHelper
       ? createHash('sha256').update(readFileSync(nativeHelper)).digest('hex') : '0'.repeat(64),
@@ -51,9 +54,9 @@ it('routes a verified model tool call through durable verification approval and 
     workspace, [{ relativePath: 'test/example.test.cjs', source: 'project' }]);
   const secrets = new SecretStore({ isEncryptionAvailable: () => false,
     encryptString: () => { throw new Error('unavailable'); },
-    decryptString: () => { throw new Error('unavailable'); } }, join(root, 'secret.bin'));
+    decryptString: () => { throw new Error('unavailable'); } }, join(userData, 'secret.bin'));
   secrets.set('synthetic-key');
-  const backend = new DesktopBackend(store, secrets, join(root, 'settings.json'), () => {}, undefined,
+  const backend = new DesktopBackend(store, secrets, join(userData, 'settings.json'), () => {}, undefined,
     async () => ({ service, profileIds: [profile.id] }));
   backend.setSettings({ baseURL: 'https://example.invalid', model: 'test-model' });
   const requests: DeepSeekRequest[] = [];

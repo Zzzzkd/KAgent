@@ -2,28 +2,31 @@ import { useLayoutEffect, useState } from 'react'
 
 export const SIDEBAR_MIN_WIDTH = 200
 export const SIDE_PANEL_MIN_WIDTH = 280
-const CONVERSATION_MIN_WIDTH = 400
+const CONVERSATION_MIN_WIDTH = 560
 const SIDEBAR_MAX_WIDTH = 440
 const SIDE_PANEL_MAX_WIDTH = 880
-const OVERLAY_BREAKPOINT = 1100
 
 const clamp = (value: number, min: number, max: number): number => Math.round(Math.max(min, Math.min(value, max)))
 
 export function panelWidths(viewport: number, sidebarCollapsed: boolean, sidePanelOpen: boolean,
   preferred: { sidebar: number | null; sidePanel: number | null }) {
-  const overlay = viewport <= OVERLAY_BREAKPOINT
+  const compact = viewport < SIDEBAR_MIN_WIDTH + CONVERSATION_MIN_WIDTH + SIDE_PANEL_MIN_WIDTH
+  // A temporary layout constraint must not overwrite the user's collapse choice.
+  const sidebarHidden = sidebarCollapsed || (sidePanelOpen && compact)
+  const conversationMin = Math.min(CONVERSATION_MIN_WIDTH, Math.max(0,
+    viewport - (sidebarHidden ? 0 : SIDEBAR_MIN_WIDTH) - (sidePanelOpen ? SIDE_PANEL_MIN_WIDTH : 0)))
   const sidebarDefault = viewport <= 700 ? SIDEBAR_MIN_WIDTH : viewport <= 900 ? 210 : 248
   const sidebarLimit = Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH,
-    viewport - CONVERSATION_MIN_WIDTH - (sidePanelOpen && !overlay ? SIDE_PANEL_MIN_WIDTH : 0)))
+    viewport - conversationMin - (sidePanelOpen ? SIDE_PANEL_MIN_WIDTH : 0)))
   const sidebar = clamp(preferred.sidebar ?? sidebarDefault, SIDEBAR_MIN_WIDTH, sidebarLimit)
-  const available = viewport - (sidebarCollapsed ? 0 : sidebar)
+  const available = viewport - (sidebarHidden ? 0 : sidebar)
   const sidePanelMax = Math.max(SIDE_PANEL_MIN_WIDTH, Math.min(SIDE_PANEL_MAX_WIDTH,
-    available - (overlay ? 16 : CONVERSATION_MIN_WIDTH)))
-  const sidePanelDefault = overlay ? Math.min(700, available - 16) : Math.max(560, viewport * 0.48)
+    available - conversationMin))
+  const sidePanelDefault = Math.max(560, viewport * 0.48)
   const sidePanel = clamp(preferred.sidePanel ?? sidePanelDefault, SIDE_PANEL_MIN_WIDTH, sidePanelMax)
-  const sidebarMax = Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebarLimit,
-    viewport - CONVERSATION_MIN_WIDTH - (sidePanelOpen && !overlay ? sidePanel : 0)))
-  return { sidebar, sidePanel, sidebarMax, sidePanelMax }
+  const sidebarMax = sidebarHidden ? sidebarLimit : Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebarLimit,
+    viewport - conversationMin - (sidePanelOpen ? sidePanel : 0)))
+  return { sidebar, sidePanel, sidebarMax, sidePanelMax, sidebarHidden, compact }
 }
 
 /** Keep both pages and the prompt gutter on the same sidebar width. */

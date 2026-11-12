@@ -11,6 +11,7 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; docume
 
 function change(id: string, relativePath: string, status = 'applied'): SessionChangeSummary {
   return { changeId: id, runId: 'r1', relativePath, operation: 'modify', decision: 'approved', status,
+    targetId: `target:${relativePath}`, targetState: 'resolved',
     beforeHash: 'before', afterHash: 'after', evidenceAvailable: true, createdAt: '' }
 }
 
@@ -31,35 +32,42 @@ function click(host: HTMLElement, text: string) {
   act(() => button!.click())
 }
 
-describe('task change card', () => {
-  it('renders nothing in the conversation until a file has actually changed', () => {
+describe('scoped change review', () => {
+  it('keeps legacy differences readable without offering an unverified restore', () => {
+    const { host } = mount([{ ...change('old', 'a.ts'), targetId: null, targetState: 'legacy_unresolved' }])
+    expect(host.textContent).toContain('原始文件位置无法核验')
+    expect([...host.querySelectorAll('button')].some(button => button.textContent?.includes('撤销本次修改'))).toBe(false)
+  })
+  it('keeps pending operations visible in details without claiming applied edits', () => {
     const { host } = mount([change('pending', 'pending.ts', 'pending')])
     expect(host.querySelector('.change-card')).toBeNull()
-    expect(host.querySelector('.review-details')).toBeNull()
-    expect(host.textContent).toBe('')
-    expect(host.querySelector('.review-tabs')).toBeNull()
+    expect(host.querySelector('.review-details')?.textContent).toContain('待审批')
+    expect(host.querySelector('.review-change-card')).toBeNull()
   })
 
-  it('counts unique applied files, folds the list and opens the task ledger', () => {
-    const { host } = mount([change('1', 'a.ts'), change('2', 'a.ts'), change('3', 'b.ts'),
-      change('4', 'c.ts'), change('5', 'd.ts'), change('6', 'rejected.ts', 'rejected')])
-    expect(host.textContent).toContain('本次任务修改过 · 4 个文件')
-    expect(host.querySelectorAll('.change-card-file')).toHaveLength(3)
-    expect(host.querySelector('.change-card')?.textContent).not.toContain('rejected.ts')
-    click(host, '显示另外 1 个文件')
-    expect(host.querySelectorAll('.change-card-file')).toHaveLength(4)
-    click(host, '查看改动')
-    expect(host.querySelector('.review-details')?.textContent).toContain('a.ts')
-    expect(host.querySelector('.review-details')?.textContent).toContain('已拒绝')
-    click(host, '收起改动')
-    expect(host.querySelector('.review-details')).toBeNull()
+  it('limits turn review to its own run and opens the selected file', async () => {
+    const { host, props } = mount([change('1', 'old.ts'), { ...change('2', 'current.ts'), runId: 'r2' }], false, true,
+      { scopeRunId: 'r2', selectedChangeId: '2' })
+    await act(async () => {})
+    expect(host.textContent).toContain('本轮改动')
+    expect(host.textContent).not.toContain('old.ts')
+    expect(host.querySelector('details')?.open).toBe(true)
+    expect(props.onExpandChange).toHaveBeenCalledExactlyOnceWith('2')
+    expect(host.querySelector('pre')?.textContent).toBe('diff')
   })
 
-  it('indicates an active task without session-wide controls in the conversation', () => {
-    const { host, props } = mount([change('1', 'a.ts')], true)
-    expect(host.textContent).toContain('任务进行中 · 1 个文件')
-    expect(host.querySelector('.review-tabs')).toBeNull()
-    expect(props.onLoadWorkspace).not.toHaveBeenCalled()
+  it('retains reverted history without offering another revert', () => {
+    const { host } = mount([{ ...change('1', 'a.ts'), revertedAt: '2026-11-10T10:00:00Z' }])
+    expect(host.textContent).toContain('已撤销')
+    expect(host.textContent).not.toContain('撤销本次修改')
+  })
+
+  it('keeps expiry distinct from a temporary read failure', async () => {
+    const { host } = mount([change('1', 'a.ts')], false, true,
+      { selectedChangeId: '1', onExpandChange: vi.fn(async () => { throw new Error('offline') }) })
+    await act(async () => {})
+    expect(host.textContent).toContain('变更内容读取失败')
+    expect(host.textContent).not.toContain('原始修改内容已过保留期')
   })
 
   it('opens the full task ledger and loads workspace state only on request', () => {
@@ -70,7 +78,7 @@ describe('task change card', () => {
     click(host, '工作区全部改动')
     expect(props.onLoadWorkspace).toHaveBeenCalledOnce()
     expect(host.textContent).toContain('正在读取工作区状态')
-    click(host, '本次任务改动')
+    click(host, '本会话改动')
     expect(host.querySelector('.review-details')?.textContent).toContain('a.ts')
   })
 

@@ -30,8 +30,8 @@ describe('reference chat surfaces', () => {
     expect(tokens).toMatch(/--bg-segment-track:\s*var\(--p-warm-100\)/)
     expect(tokens).toMatch(/--border-segment:\s*var\(--p-warm-300\)/)
     // The dark scheme re-maps the same semantic tokens, not the components.
-    expect(css).toMatch(/@media \(prefers-color-scheme: dark\)[\s\S]*?--bg-user-bubble:\s*var\(--p-gray-800\)/)
-    expect(css).toMatch(/@media \(prefers-color-scheme: dark\)[\s\S]*?--bg-segment-track:\s*var\(--p-gray-850\)/)
+    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*?--bg-user-bubble:\s*var\(--p-gray-800\)/)
+    expect(css).toMatch(/:root\[data-theme="dark"\][\s\S]*?--bg-segment-track:\s*var\(--p-gray-850\)/)
   })
 
   it('keeps assistant replies on the plain page', () => {
@@ -72,7 +72,7 @@ const session = {
   createdAt: '2026-11-09T00:00:00Z', updatedAt: '2026-11-09T00:00:00Z', approvalMode: 'ask',
 } as Session
 
-function markup(assistantState: 'saved' | 'streaming' | 'unpersisted' = 'saved'): string {
+function markup(assistantState: 'saved' | 'streaming' | 'unpersisted' = 'saved', visible?: MessageColumnProps['visible']): string {
   const props = {
     session,
     canListMessages: true,
@@ -91,7 +91,7 @@ function markup(assistantState: 'saved' | 'streaming' | 'unpersisted' = 'saved')
     managed: undefined,
     recovery: null,
     onContinueRun: vi.fn(),
-    visible: [
+    visible: visible ?? [
       { id: 'u1', sessionId: 's1', role: 'user', content: '你是', createdAt: '2026-11-09T05:55:00Z', state: 'saved' },
       { id: 'a1', sessionId: 's1', role: 'assistant', content: '你好，有什么可以帮你的吗？', createdAt: '2026-11-09T05:56:00Z', elapsedMs: 60_000, state: assistantState },
     ],
@@ -150,11 +150,11 @@ describe('rendered message structure', () => {
     expect(html.indexOf('思考内容')).toBeLessThan(html.indexOf('答案'))
   })
 
-  it('renders the user bubble with a full timestamp, edit and copy actions', () => {
+  it('renders the user bubble with a compact timestamp, edit and copy actions', () => {
     const html = markup()
     expect(html).toContain('class="message user live-saved"')
     expect(html).toContain('class="message-meta"')
-    expect(html).toMatch(/<time[^>]*>2026-11-09 \d{2}:\d{2}<\/time>/)
+    expect(html).toMatch(/<time[^>]*>11\/9 \d{2}:\d{2}<\/time>/)
     expect(html).toContain('aria-label="编辑这条消息"')
     expect(html).toContain('aria-label="复制这条消息"')
     expect(html).not.toContain('class="message-meta-sep"')
@@ -174,5 +174,40 @@ describe('rendered message structure', () => {
     expect(formatElapsed(26_000)).toBe('26秒')
     expect(formatElapsed(65_000)).toBe('1分钟 5秒')
     expect(formatElapsed(120_000)).toBe('2分钟')
+  })
+
+  it.each([
+    { name: 'uses the earlier dated prompt across an undated prompt', latestUserAt: '', reply: {}, expected: '1分钟' },
+    { name: 'does not skip an invalid nonempty prompt timestamp', latestUserAt: 'invalid-date', reply: {}, expected: null },
+    { name: 'prefers an explicit reply start over the prompt timestamp', latestUserAt: 'invalid-date', reply: { startedAt: '2026-11-09T05:55:20Z' }, expected: '40秒' },
+    { name: 'prefers recorded elapsed time over timestamp inference', latestUserAt: 'invalid-date', reply: { elapsedMs: 2500 }, expected: '2秒' },
+    { name: 'uses the recorded end for an interrupted reply', latestUserAt: '', reply: { endedAt: '2026-11-09T05:55:10Z', state: 'unpersisted' as const }, expected: '10秒' },
+  ])('$name', ({ latestUserAt, reply, expected }) => {
+    const html = markup('saved', [
+      { id: 'dated', sessionId: 's1', role: 'user', content: 'earlier prompt', createdAt: '2026-11-09T05:55:00Z', state: 'saved' },
+      { id: 'latest', sessionId: 's1', role: 'user', content: 'latest prompt', createdAt: latestUserAt, state: 'saved' },
+      { id: 'reply', sessionId: 's1', role: 'assistant', content: 'reply', createdAt: '2026-11-09T05:56:00Z', state: 'saved', ...reply },
+    ])
+    if (expected === null) expect(html).not.toContain('class="message-elapsed"')
+    else expect(html).toContain(`aria-label="用时 ${expected}"`)
+  })
+
+  it('does not invent elapsed time when history has no dated prompt', () => {
+    const html = markup('saved', [
+      { id: 'undated', sessionId: 's1', role: 'user', content: 'prompt', createdAt: '', state: 'saved' },
+      { id: 'reply', sessionId: 's1', role: 'assistant', content: 'reply', createdAt: '2026-11-09T05:56:00Z', state: 'saved' },
+    ])
+    expect(html).not.toContain('class="message-elapsed"')
+  })
+
+  it('uses the current time for a streaming reply without a recorded end', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-09T05:55:26Z'))
+    try {
+      const html = markup('streaming', [
+        { id: 'prompt', sessionId: 's1', role: 'user', content: 'prompt', createdAt: '2026-11-09T05:55:00Z', state: 'saved' },
+        { id: 'reply', sessionId: 's1', role: 'assistant', content: 'reply', createdAt: '2026-11-09T05:55:00Z', state: 'streaming' },
+      ])
+      expect(html).toContain('aria-label="用时 26秒"')
+    } finally { now.mockRestore() }
   })
 })

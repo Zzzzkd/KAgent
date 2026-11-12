@@ -1,8 +1,8 @@
 {
   "appVersion": "0.1.0",
-  "schemaVersion": 19,
-  "updatedAt": "2026-11-10T00:00:00+08:00",
-  "note": "第三阶段基础版交付的未验项与不做决定。scripts/delivery-gate.cjs 会核对本文件与 package.json、数据库 schema 版本以及 docs/第三阶段/交付清单.md 的一致性。",
+  "schemaVersion": 23,
+  "updatedAt": "2026-11-12",
+  "note": "当前开发源码为schema 23（P4-06），新增外部调用摘要、一次性审批状态和会话MCP启停配置，保留独立输出与恢复记录；宿主、界面和安装验收以第四阶段任务为准。2026-11-11 P4-00 的schema 20完整门禁9/9、新包v10兼容及真实v19→20升级证据保留于docs/第四阶段/P4-00-收尾记录.md，不代替新源码验收。未将可选跳过或本清单未验项计作通过，五项公开发布阻断继续保留。scripts/delivery-gate.cjs核对版本及清单一致性。",
   "items": [
     {
       "id": "U-02",
@@ -63,9 +63,9 @@
       "title": "三档审批模式的真实桌面按钮级验收",
       "decision": "未验",
       "blocksRelease": false,
-      "reason": "「切换智能授权」「启用始终授权」「切回主动询问」三条按钮级用例已写入 tests/e2e/desktop-acceptance.ps1 与 desktop-labels.json，但本批未在真实桌面实例上执行；自动化覆盖限于 Vitest 单元与集成用例。",
-      "evidence": "tests/e2e/desktop-acceptance.ps1 第 7–9 步；tests/integration/approval-modes.test.ts",
-      "recheck": "在可运行的 Windows 桌面环境执行 pnpm e2e:acceptance，记录界面证据与文件字节核对结果。"
+      "reason": "2026-11-12已取得ask普通文件原生审批写入及敏感package.json拒绝后全目录字节不变、binding未claim的子范围证据；切换smart已持久化，但后续普通写入动作被官方Computer Use以surface_replaced/action_sent=false拒绝，full及三档完整矩阵仍未验。工具可观察窗口但不可靠派发动作，不再记为未接入；自动化回归不替代剩余按钮验收。",
+      "evidence": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/observer-preparation/ask-complete-before-smart.json；同目录smart-tool-blocked-no-new-run.json；output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/files-ask-sensitive-before-reject.json与files-ask-sensitive-after-reject.json；docs/第四阶段/剩余工作与接续断点.md",
+      "recheck": "恢复官方原生动作或取得用户操作证据后，重新确认隔离根和本次进程，补smart/full普通实际写入及三档敏感强制确认/拒绝零写入；记录模式、独立审批、执行次数和精确文件字节，未满足前保留未验。"
     }
   ]
 }

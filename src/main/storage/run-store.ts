@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { foldRunEvent, RUN_EVENT_SCHEMA_VERSION, runRequestKey, type RunEvent, type RunProjection, type RunStatus } from '../../shared/agent-protocol';
+import { ResourceStore, type RunResourceSnapshotInput } from './resource-store';
 
 export type RunEventBody = RunEvent extends infer E ? E extends RunEvent
   ? Omit<E, 'schemaVersion' | 'sessionId' | 'runId' | 'seq' | 'occurredAt'> : never : never;
@@ -63,7 +64,8 @@ export class RunStore {
     return rows.map(item => this.row(item.id)!);
   }
 
-  begin(input: { sessionId: string; requestId: string; content: string; modelProfileSnapshot: string; parentRunId?: string }): { run: RunRecord; created: boolean } {
+  begin(input: { sessionId: string; requestId: string; content: string; modelProfileSnapshot: string; parentRunId?: string;
+    resourceSnapshot?: Omit<RunResourceSnapshotInput, 'runId' | 'sessionId'> }): { run: RunRecord; created: boolean } {
     runRequestKey(input.sessionId, input.requestId);
     if (typeof input.content !== 'string' || typeof input.modelProfileSnapshot !== 'string' ||
       Buffer.byteLength(input.modelProfileSnapshot, 'utf8') > 2048) throw new TypeError('Invalid run input');
@@ -79,6 +81,9 @@ export class RunStore {
       const now = new Date().toISOString();
       this.db.prepare("INSERT INTO runs (id,session_id,request_id,request_digest,parent_run_id,status,model_profile_snapshot,started_at) VALUES (?,?,?,?,?,'queued',?,?)")
         .run(id, input.sessionId, input.requestId, digest, input.parentRunId ?? null, input.modelProfileSnapshot, now);
+      if (input.resourceSnapshot) new ResourceStore(this.db).saveRunSnapshot({
+        ...input.resourceSnapshot, runId: id, sessionId: input.sessionId,
+      });
       this.append(id, { type: 'run_started', requestId: input.requestId });
       return { run: this.row(id)!, created: true };
     })();

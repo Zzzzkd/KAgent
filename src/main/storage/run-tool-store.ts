@@ -25,9 +25,38 @@ export class RunToolStore {
     if (['run_id', 'name', 'permission', 'status', 'result_code', 'started_at', 'ended_at']
       .some(name => !columns.has(name))) throw new Error('Invalid run tool schema');
   }
+  /** Rebuild the referencing output table before its parent, keeping FK enforcement on. */
+  static migrateExternalCallPermission(db: Database.Database): void {
+    const parent = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='run_tool_calls'").get() as { sql: string };
+    if (parent.sql.includes("'external_call'")) return;
+    const child = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='output_records'").get() as { sql: string } | undefined;
+    if (!child) throw new Error('Missing output schema during run tool migration');
+    const childSql = child.sql.replace(/^CREATE TABLE(?: IF NOT EXISTS)?\s+"?output_records"?\s*\(/i, 'CREATE TABLE output_records_v23 (')
+      .replace(/\bREFERENCES\s+"?run_tool_calls"?\s*\(/gi, 'REFERENCES run_tool_calls_v23(')
+      .replace(/\bREFERENCES\s+"?output_records"?\s*\(/gi, 'REFERENCES output_records_v23(');
+    if (!childSql.startsWith('CREATE TABLE output_records_v23 (')) throw new Error('Invalid output schema during run tool migration');
+    const dependentSql = db.prepare(`SELECT sql FROM sqlite_master WHERE tbl_name IN ('run_tool_calls','output_records')
+      AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY rowid`).all() as { sql: string }[];
+    db.exec(`CREATE TABLE run_tool_calls_v23 (
+      id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, permission TEXT NOT NULL CHECK(permission IN ('read','file_write','verification','external_call')),
+      status TEXT NOT NULL CHECK(status IN ('started','succeeded','failed','cancelled','unknown')),
+      result_code TEXT, started_at TEXT NOT NULL, ended_at TEXT
+    );
+    INSERT INTO run_tool_calls_v23(rowid,id,run_id,name,permission,status,result_code,started_at,ended_at)
+      SELECT rowid,id,run_id,name,permission,status,result_code,started_at,ended_at FROM run_tool_calls ORDER BY rowid;`);
+    db.exec(childSql);
+    db.exec(`INSERT INTO output_records_v23 SELECT * FROM output_records ORDER BY rowid;
+      DROP TABLE output_records;
+      DROP TABLE run_tool_calls;
+      ALTER TABLE run_tool_calls_v23 RENAME TO run_tool_calls;
+      ALTER TABLE output_records_v23 RENAME TO output_records;`);
+    for (const statement of dependentSql) db.exec(statement.sql);
+    if ((db.pragma('foreign_key_check') as unknown[]).length) throw new Error('Invalid external call migration foreign keys');
+  }
   begin(input: { id: string; runId: string; name: string; permission: ToolPermission }): RunToolRecord {
     if (!input.id || !input.runId || !input.name || input.name.length > 64 ||
-      !['read', 'file_write', 'verification'].includes(input.permission)) throw new TypeError('Invalid run tool');
+      !['read', 'file_write', 'verification', 'external_call'].includes(input.permission)) throw new TypeError('Invalid run tool');
     const owner = this.db.prepare(`SELECT r.session_id AS runSession,t.session_id AS toolSession
       FROM runs r JOIN tool_calls t ON t.id=? WHERE r.id=?`).get(input.id, input.runId) as
       { runSession: string; toolSession: string } | undefined;

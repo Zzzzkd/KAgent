@@ -1,0 +1,74 @@
+/* A shared viewport-aligned background carries the wallpaper through the
+   navigation and scroll masks. Tint only the background, never the text. */
+:root {
+  --wallpaper-preview-min-width: 148px;
+  --wallpaper-aspect-ratio: 2720 / 1472;
+  --wallpaper-tint: color-mix(in srgb, var(--bg-app) 30%, transparent);
+  --wallpaper-sidebar-tint: color-mix(in srgb, var(--bg-sidebar) 50%, transparent);
+  --wallpaper-sidebar-text: color-mix(in srgb, var(--text-1) 55%, var(--text-3));
+}
+
+:root[data-wallpaper="ocean"],
+:root[data-wallpaper="mist"] {
+  --wallpaper-tint: color-mix(in srgb, var(--bg-app) 65%, transparent);
+  --wallpaper-sidebar-tint: color-mix(in srgb, var(--bg-sidebar) 85%, transparent);
+}
+
+:root[data-theme="dark"] {
+  --wallpaper-tint: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  --wallpaper-sidebar-tint: color-mix(in srgb, var(--bg-sidebar) 97%, transparent);
+}
+
+:root[data-wallpaper] .sidebar,
+:root[data-wallpaper] .settings-nav,
+:root[data-wallpaper] .project-explorer,
+:root[data-wallpaper] .workspace-content,
+:root[data-wallpaper] .settings-content,
+:root[data-wallpaper] .conversation::before,
+:root[data-wallpaper] .main-panel:not(:has(.approval)) .conversation-panel:not(.conversation-panel--new)::after {
+  background-color: var(--bg-app);
+  background-image: linear-gradient(var(--wallpaper-tint), var(--wallpaper-tint)), var(--app-wallpaper-image);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+:root[data-wallpaper] .sidebar,
+:root[data-wallpaper] .settings-nav,
+:root[data-wallpaper] .project-explorer {
+  --wallpaper-tint: var(--wallpaper-sidebar-tint);
+  --text-2: var(--wallpaper-sidebar-text);
+  --text-3: var(--wallpaper-sidebar-text);
+}
+
+:root[data-wallpaper] .explorer-body { background: transparent; }
+
+/* Honor accessibility preferences without changing the selected wallpaper. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-wallpaper] .sidebar,
+  :root[data-wallpaper] .settings-nav,
+  :root[data-wallpaper] .project-explorer {
+    background-image: none;
+    background-color: var(--bg-sidebar);
+  }
+}
+
+@media (forced-colors: active) {
+  :root[data-wallpaper] .sidebar,
+  :root[data-wallpaper] .settings-nav,
+  :root[data-wallpaper] .project-explorer,
+  :root[data-wallpaper] .workspace-content,
+  :root[data-wallpaper] .settings-content,
+  :root[data-wallpaper] .conversation::before,
+  :root[data-wallpaper] .main-panel:not(:has(.approval)) .conversation-panel:not(.conversation-panel--new)::after {
+    background-image: none;
+    background-color: Canvas;
+  }
+  :root[data-wallpaper] .sidebar,
+  :root[data-wallpaper] .settings-nav,
+  :root[data-wallpaper] .project-explorer {
+    --text-2: CanvasText;
+    --text-3: CanvasText;
+  }
+}

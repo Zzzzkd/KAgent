@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -21,21 +21,31 @@ vi.mock('node:fs/promises', async importOriginal => {
       handle.write = (async (buffer: Buffer, offset: number, _length: number, position: number) => {
         await write(buffer, offset, 2, position);
         throw new Error('injected I/O failure');
-      }) as typeof handle.write;
+      }) as unknown as typeof handle.write;
     }
     return handle;
   } };
 });
 import { ChangeApprovalManager } from '../../../src/main/permissions/change-approval';
 import { FileRecoveryStore } from '../../../src/main/permissions/file-recovery';
+import { PermissionService } from '../../../src/main/permissions/permission-service';
 
+let base = '';
 let root = '';
-afterEach(async () => { fault.enabled = false; fault.sensitiveFailure = false; fault.stage = ''; if (root) await rm(root, { recursive: true, force: true }); });
+const authorization = { assertCurrent: async () => {} };
+async function fixture() {
+  base = await mkdtemp(path.join(tmpdir(), 'kagent-stage-fault-'));
+  root = path.join(base, 'workspace');
+  const privatePath = path.join(base, 'private');
+  await mkdir(root); await mkdir(privatePath);
+  const permissions = new PermissionService({ userData: privatePath, systemPaths: [] });
+  return new ChangeApprovalManager(new FileRecoveryStore(path.join(privatePath, 'recovery')), permissions);
+}
+afterEach(async () => { fault.enabled = false; fault.sensitiveFailure = false; fault.stage = ''; if (base) await rm(base, { recursive: true, force: true }); });
 it.each(['backup', 'truncate', 'sync'])('retains a valid original across %s failure', async stage => {
-  root = await mkdtemp(path.join(tmpdir(), 'kagent-stage-fault-'));
+  const manager = await fixture();
   const file = path.join(root, 'file.txt'); await writeFile(file, 'before');
-  const manager = new ChangeApprovalManager(new FileRecoveryStore(path.join(root, '.kagent-recovery')));
-  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'new', description: 'test' });
+  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'new', description: 'test' }, authorization);
   fault.stage = stage;
   const result = await manager.approve(proposal.id);
   expect(result.status).toBe('failed');
@@ -49,11 +59,10 @@ it.each(['backup', 'truncate', 'sync'])('retains a valid original across %s fail
   }
 });
 it('does not expose sensitive pre-mutation error details', async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'kagent-sensitive-'));
+  const manager = await fixture();
   const file = path.join(root, 'file.txt');
   await writeFile(file, 'before');
-  const manager = new ChangeApprovalManager(new FileRecoveryStore(path.join(root, '.kagent-recovery')));
-  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'after', description: 'test' });
+  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'after', description: 'test' }, authorization);
   fault.sensitiveFailure = true;
   const result = await manager.approve(proposal.id);
   expect(result.status).toBe('failed');
@@ -64,11 +73,10 @@ it('does not expose sensitive pre-mutation error details', async () => {
   expect(await readFile(file, 'utf8')).toBe('before');
 });
 it('reports possible partial changes after a write fails', async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'kagent-write-fault-'));
+  const manager = await fixture();
   const file = path.join(root, 'file.txt');
   await writeFile(file, 'before');
-  const manager = new ChangeApprovalManager(new FileRecoveryStore(path.join(root, '.kagent-recovery')));
-  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'after!', description: 'test' });
+  const proposal = await manager.propose({ workspaceRoot: root, relativePath: 'file.txt', operation: 'modify', newContent: 'after!', description: 'test' }, authorization);
   fault.enabled = true;
   const result = await manager.approve(proposal.id);
   expect(result.status).toBe('failed');

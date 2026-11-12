@@ -87,11 +87,13 @@ describe('Node HTTPS backend integration (not desktop E2E)', () => {
         req.on('error', reject); req.end();
       })).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
       vi.stubGlobal('fetch', localFetch(origin, ca));
-      const db = join(root, 'test.sqlite');
-      const secrets = new SecretStore({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('unavailable'); }, decryptString: () => { throw new Error('unavailable'); } }, join(root, 'secret'));
+      const userData = join(root, 'userData');
+      mkdirSync(userData);
+      const db = join(userData, 'test.sqlite');
+      const secrets = new SecretStore({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('unavailable'); }, decryptString: () => { throw new Error('unavailable'); } }, join(userData, 'secret'));
       secrets.set('test-key');
       store = new SqliteStore(db);
-      backend = new DesktopBackend(store, secrets, join(root, 'settings.json'));
+      backend = new DesktopBackend(store, secrets, join(userData, 'settings.json'));
       backend.setSettings({ baseURL: `${origin}/v1`, model: 'deepseek-chat' });
       sessionId = (await backend.createSession(workspace)).id;
       const events: AppEvent[] = [];

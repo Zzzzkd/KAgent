@@ -76,7 +76,7 @@ const fixture = () => {
       await page.getByRole('button', { name: '打开侧面板', exact: true }).click();
       const explorer = page.getByRole('complementary', { name: '资源管理器', exact: true });
       await explorer.getByRole('treeitem', { name: 'README.md', exact: true }).click();
-      await explorer.getByRole('region', { name: '文件内容 README.md', exact: true }).getByText('# Project explorer', { exact: false }).waitFor();
+      await explorer.getByRole('region', { name: '文件内容 README.md', exact: true }).getByRole('heading', { name: 'Project explorer', exact: true }).waitFor();
       const explorerFits = await explorer.evaluate(el => {
         const bounds = el.getBoundingClientRect();
         return bounds.left >= 0 && bounds.right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
@@ -104,8 +104,9 @@ const fixture = () => {
       // Session details stay reachable without adding disclosures to a greeting.
       const quietGreeting = await page.locator('.conversation').evaluate(el =>
         !['技术详情 · 模型文本', '工作区与审查选项', '技术详情 · 审计记录'].some(text => el.textContent.includes(text)));
-      const reviewTrigger = page.locator('.composer-tools').getByRole('button', { name: '查看改动', exact: true });
+      const reviewTrigger = page.getByRole('button', { name: '会话改动', exact: true });
       await reviewTrigger.click();
+      await page.getByRole('button', { name: '查看全部改动', exact: true }).click();
       const reviewDialog = page.getByRole('dialog', { name: '查看改动', exact: true });
       await reviewDialog.getByRole('button', { name: '工作区全部改动', exact: true }).click();
       await reviewDialog.getByText('该目录不是 Git 仓库', { exact: false }).waitFor();
@@ -138,19 +139,29 @@ const fixture = () => {
         return getComputedStyle(document.body).backgroundColor + '|' + value;
       });
       await page.emulateMedia({ colorScheme: 'dark' });
+      await page.waitForFunction(expected => document.documentElement.dataset.theme === expected
+        && document.documentElement.style.colorScheme === expected
+        && matchMedia('(prefers-color-scheme: dark)').matches === (expected === 'dark'), 'dark', { timeout: 5000 });
       const darkBg = await readAppBg();
       await reviewTrigger.click();
+      await page.getByRole('button', { name: '查看全部改动', exact: true }).click();
       await page.screenshot({ path: path.join(resultDirectory, `review-${viewport.name}-dark.png`) });
       await page.keyboard.press('Escape');
       await page.emulateMedia({ forcedColors: 'active' });
       await reviewTrigger.click();
+      await page.getByRole('button', { name: '查看全部改动', exact: true }).click();
       const forcedBorders = await reviewDialog.evaluate(el => getComputedStyle(el).borderTopStyle !== 'none');
       await page.screenshot({ path: path.join(resultDirectory, `review-${viewport.name}-contrast.png`) });
       await page.keyboard.press('Escape');
       await page.emulateMedia({ forcedColors: 'none' });
       await page.emulateMedia({ colorScheme: 'light' });
+      await page.waitForFunction(expected => document.documentElement.dataset.theme === expected
+        && document.documentElement.style.colorScheme === expected
+        && matchMedia('(prefers-color-scheme: dark)').matches === (expected === 'dark'), 'light', { timeout: 5000 });
       const lightBg = await readAppBg();
       const darkWorks = darkBg !== lightBg;
+      results.cases.at(-1).darkBg = darkBg;
+      results.cases.at(-1).lightBg = lightBg;
       results.cases.at(-1).darkSchemeFlips = darkWorks;
       results.cases.at(-1).forcedBorders = forcedBorders;
       passed = passed && darkWorks && forcedBorders;

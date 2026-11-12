@@ -83,7 +83,7 @@ function VerificationCard(props: {
       {verification.status === 'stale' && <p className="help">测试过的代码后来已变化；此结果只对应旧版本，需要重新验证。</p>}
       {canReadLog && open
         ? <LogViewer sessionId={props.sessionId} runId={props.runId!} verification={verification} readLog={props.readLog!} />
-        : <p className="help">{verification.logAvailable ? '展开以查看日志。' : '日志正文已过期或不可用；事实元数据仍在本页。'}</p>}
+        : !verification.logAvailable && <p className="help">日志正文已过期或不可用；事实元数据仍在本页。</p>}
     </details>
   </div>
 }

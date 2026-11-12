@@ -24,6 +24,56 @@ const empty: ProjectDirectory = { entries: [], truncated: false }
 const listing: ProjectDirectory = { entries: [{ path: 'src', type: 'directory' }, { path: 'README.md', type: 'file' }], truncated: false }
 
 describe('project explorer', () => {
+  it('toggles only the file tree while preserving the preview, filter and expanded folders', async () => {
+    const onList = vi.fn(async ({ directory }: ProjectFilesInput) => directory === '' ? listing
+      : { entries: [{ path: 'src/main.ts', type: 'file' as const }], truncated: false })
+    const onRead = vi.fn(async () => ({ available: true as const, content: '# 项目说明' }))
+    const { host, onClose } = mount(onList, onRead)
+    await act(async () => { await Promise.resolve() })
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-path="src"]')!.click())
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-path="README.md"]')!.click())
+    act(() => host.querySelector<HTMLButtonElement>('.explorer-preview-toggle')!.click())
+    const preview = host.querySelector('.explorer-file-content')
+    const filter = host.querySelector<HTMLInputElement>('[aria-label="筛选文件"]')!
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => { set.call(filter, 'read'); filter.dispatchEvent(new Event('input', { bubbles: true })) })
+    const toggle = host.querySelector<HTMLButtonElement>('.explorer-tree-toggle')!
+    const directory = host.querySelector<HTMLElement>(`#${toggle.getAttribute('aria-controls')}`)!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-label')).toBe('展开文件树')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(directory.hidden).toBe(true)
+    expect(host.querySelector('.explorer-file-content')).toBe(preview)
+    expect(preview?.querySelector('pre')?.textContent).toBe('# 项目说明')
+    expect(host.querySelector('.explorer-tab strong')?.textContent).toBe('README.md')
+    expect(onClose).not.toHaveBeenCalled()
+
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-label')).toBe('收起文件树')
+    expect(directory.hidden).toBe(false)
+    expect(filter.value).toBe('read')
+    expect(host.querySelector('[data-path="README.md"]')?.getAttribute('aria-selected')).toBe('true')
+    act(() => { set.call(filter, ''); filter.dispatchEvent(new Event('input', { bubbles: true })) })
+    expect(host.querySelector('[data-path="src"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelector('[data-path="src/main.ts"]')).not.toBeNull()
+    expect(onList).toHaveBeenCalledTimes(2)
+    expect(onRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns focus to the folder toggle when the preview closes with the tree hidden', async () => {
+    const { host } = mount(vi.fn(async () => listing), vi.fn(async () => ({ available: true as const, content: 'hello' })))
+    await act(async () => { await Promise.resolve() })
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-path="README.md"]')!.click())
+    const toggle = host.querySelector<HTMLButtonElement>('.explorer-tree-toggle')!
+    act(() => toggle.click())
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="关闭文件预览"]')!.click())
+    expect(document.activeElement).toBe(toggle)
+    expect(host.querySelector<HTMLElement>('.explorer-directory')?.hidden).toBe(true)
+    expect(host.querySelector('.explorer-preview')?.textContent).toContain('点击右上角的文件夹图标选择文件')
+  })
+
   it('opens an external nested file, expands its ancestors and rereads the same file on another request', async () => {
     const onList = vi.fn(async ({ directory }: ProjectFilesInput) => directory === '' ? listing
       : { entries: directory === 'src' ? [{ path: 'src/nested', type: 'directory' as const }]

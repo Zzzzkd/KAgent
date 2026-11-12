@@ -23,6 +23,8 @@ export const TOOL_ERRORS = Object.freeze({
   verification_failed: 'Verification failed.', verification_stale: 'Verification is stale.',
   verification_unknown: 'Verification outcome is unknown.', verification_cancelled: 'Verification was cancelled.',
   verification_environment_unavailable: 'Verification environment is unavailable.',
+  external_unknown: 'External request may have been received; its outcome is unknown. Do not retry automatically.',
+  external_authentication: 'External service authentication failed. Check the connection.',
 });
 export type ToolErrorCode = keyof typeof TOOL_ERRORS;
 export function safeCode(value: string): ToolErrorCode {

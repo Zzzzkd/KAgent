@@ -14,9 +14,11 @@ import { ProjectExplorer } from '../features/navigation/ProjectExplorer'
 import { MessageColumn } from '../features/conversation/MessageColumn'
 import { PromptRail } from '../features/conversation/PromptRail'
 import { Composer } from '../features/conversation/Composer'
+import { NewConversationHeader, NewConversationSuggestions } from '../features/conversation/NewConversation'
 import { SessionActions } from '../features/conversation/SessionActions'
 import { OperationHistory, SessionDetailsDialog } from '../features/conversation/SessionDetailsDialog'
 import { ReviewPanel } from '../features/review/ReviewPanel'
+import { SessionChangesButton } from '../features/review/SessionChangesButton'
 import { type Pending } from '../action-state'
 import type { Phase } from '../load-phase'
 import type { AuditSummary, ModelProfile } from '../../../shared/api'
@@ -28,6 +30,12 @@ import type { ToolActivities } from '../tool-activity'
 import type { LiveView } from '../live-turn'
 import type { RunTimeline } from '../state/run-events'
 import type { ChangeDiffPage, RecoverySummary, RevertOutcome, SessionChangeSummary, WorkspaceChanges } from '../../../shared/api'
+import type { FileOutputActionInput, FileOutputRecordInput, FileOutputView } from '../../../shared/file-output'
+import type { DirectoryScopeView, GrantDirectoryInput, NarrowDirectoryInput } from '../../../shared/directory-scopes'
+import { isPendingFileOutput, OutputSaveCard } from '../features/outputs/OutputSaveCard'
+import { DirectoryScopesPanel } from '../features/permissions/DirectoryScopesPanel'
+import { SkillsSection, type SkillsSectionProps } from '../features/settings/SkillsSection'
+import { ExternalCallsPanel, McpPanel } from '../features/permissions/McpPanel'
 
 export type Approval = ApprovalContent & { id: string; sessionId: string; proposalVersion: string }
 
@@ -40,6 +48,7 @@ export interface AppShellProps {
   searchResults: Session[] | null
   searchFailed: boolean
   projects: ProjectSummary[]
+  hiddenProjectIds?: string[]
   query: string
   selectedId: string | undefined
   sessionsPhase: Phase
@@ -54,18 +63,31 @@ export interface AppShellProps {
   onArchiveSession: (session: Session) => void
   onNewSession: () => void
   onNewProjectSession?: (projectId: string) => void
+  onRenameProject?: (projectId: string, displayName: string) => Promise<void>
+  onDeleteProject?: (projectId: string) => void
   onDeleteSession: (session: Session) => void
   onRetrySessions: () => void
   onOpenSettings: () => void
   // Main header
   session: Session | undefined
+  draftContext?: Pick<Session, 'workspace' | 'approvalMode'>
   canRenameSession: boolean
   canOpenSessionProject: boolean
+  canOpenAnyProject?: boolean
   onRenameSession: (session: Session, title: string) => Promise<void>
   onOpenSessionProject: (session: Session) => void
   onListProjectFiles?: import('../../../shared/api').KAgentApi['listProjectFiles']
   onReadProjectFile?: import('../../../shared/api').KAgentApi['readProjectFile']
   onRevealProjectFile?: import('../../../shared/api').KAgentApi['revealProjectFile']
+  directoryScopes?: DirectoryScopeView[]
+  directoryScopesPhase?: Phase
+  directoryScopesError?: string
+  onRetryDirectoryScopes?: () => void
+  onGrantDirectory?: (input: GrantDirectoryInput) => Promise<DirectoryScopeView | null>
+  onNarrowDirectory?: (input: NarrowDirectoryInput) => Promise<DirectoryScopeView>
+  skillsApi?: SkillsSectionProps['api']
+  extensionApi?: Partial<import('../../../shared/api').KAgentApi>
+  onExternalCallPending?: () => void
   runView: RunView | undefined
   shownGlobal: Issue | null
   onDismissGlobal: () => void
@@ -84,6 +106,12 @@ export interface AppShellProps {
   timelines: RunTimeline[]
   showRunTimelines: boolean
   changes: SessionChangeSummary[]
+  fileOutputs?: FileOutputView[]
+  fileOutputsError?: string
+  onRetryFileOutputs?: () => void
+  onFileOutputAction?: (input: FileOutputActionInput) => Promise<void>
+  onRevealFileOutput?: (input: FileOutputRecordInput) => Promise<void>
+  onRestoreFileOutput?: (input: FileOutputRecordInput) => Promise<void>
   workspace: WorkspaceChanges | null
   onExpandChange: (changeId: string) => Promise<ChangeDiffPage>
   onRevertChange: (changeId: string) => Promise<RevertOutcome>
@@ -104,7 +132,7 @@ export interface AppShellProps {
   running: boolean
   onCopyLink: (ok: boolean) => void
   onCopyMessage: (ok: boolean) => void
-  onResendMessage: (content: string, images?: import('../../../shared/api').ImageAttachment[], files?: import('../../../shared/api').FileAttachment[]) => boolean
+  onResendMessage: (content: string, images?: import('../../../shared/api').ImageAttachment[], files?: import('../../../shared/api').FileAttachment[]) => boolean | Promise<boolean>
   onRetryMessages: () => void
   onRetryRunHistory: () => void
   onRetryAuditSync: () => void
@@ -160,12 +188,23 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
   const { session } = props
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [sidePanelOpen, setSidePanelOpen] = useState(false)
+  const [revealTreeRevision, setRevealTreeRevision] = useState(0)
   const panels = usePanelWidths(sidebarCollapsed, sidePanelOpen)
   const sidePanelTrigger = useRef<HTMLButtonElement>(null)
   const closeSidePanel = (): void => { setSidePanelOpen(false); sidePanelTrigger.current?.focus() }
   const project = props.projects.find(item => item.id === session?.projectId)
   const projectRoot = session?.workspace || project?.canonicalRoot || ''
   const projectName = project?.displayName || projectRoot.split(/[\\/]/).filter(Boolean).at(-1) || '项目文件'
+  const projectSession = (projectId: string): Session | undefined =>
+    (session?.projectId === projectId ? session : undefined)
+    ?? props.sessions.find(item => item.projectId === projectId && !item.archivedAt)
+  const openProjectFiles = (projectId: string): void => {
+    const target = projectSession(projectId)
+    if (!target) return
+    if (target.id !== session?.id) props.onSelectSession(target.id)
+    setSidePanelOpen(true)
+    setRevealTreeRevision(value => value + 1)
+  }
   const [openFile, setOpenFile] = useState<{ sessionId: string; path: string; revision: number } | null>(null)
   const openProjectFile = useCallback((path: string): void => {
     if (!session) return
@@ -176,20 +215,36 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
     if (session) void props.onRevealProjectFile?.({ sessionId: session.id, path })
   }, [session?.id, props.onRevealProjectFile])
   useEffect(() => { setOpenFile(null) }, [session?.id, projectRoot])
-  const [details, setDetails] = useState<{ sessionId: string; kind: 'review' | 'history' } | null>(null)
+  const [details, setDetails] = useState<{ sessionId: string; kind: 'review' | 'history' | 'directories' | 'skills' | 'mcp'; runId?: string; changeId?: string } | null>(null)
+  const pendingCallback = useRef(props.onExternalCallPending)
+  pendingCallback.current = props.onExternalCallPending
+  const revealExternalCall = useCallback(() => { setDetails(null); pendingCallback.current?.() }, [])
   const detailsOpen = Boolean(session && details?.sessionId === session.id && !props.settingsOpen)
-  const openDetails = (kind: 'review' | 'history'): void => {
-    if (session) setDetails({ sessionId: session.id, kind })
+  const openDetails = (kind: 'review' | 'history' | 'directories' | 'skills' | 'mcp', runId?: string, changeId?: string): void => {
+    if (session) setDetails({ sessionId: session.id, kind, runId, changeId })
   }
   useEffect(() => { setDetails(null) }, [session?.id, props.settingsOpen])
   // An arriving approval must be reachable even while someone is reading history.
   useEffect(() => {
-    if (props.approval || props.verificationApproval) setDetails(null)
-  }, [props.approval?.id, props.verificationApproval?.approvalId])
+    if (props.approval || props.verificationApproval || props.fileOutputs?.some(isPendingFileOutput)) setDetails(null)
+  }, [props.approval?.id, props.verificationApproval?.approvalId, props.fileOutputs])
   const shellRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
-  // Only a user-initiated fold moves focus. Without this guard the initial
-  // render would steal focus from the composer.
+  // Wait for history before treating a session as new; preserve any run,
+  // recovery or error evidence even when it has no persisted message yet.
+  const newConversation = !session || Boolean(props.canListMessages && props.messagePhase === 'ready'
+    && !props.visible.length && !props.running && !props.run && !props.runView && !props.runHistory.length
+    && !props.toolItems.length && !props.executionItems.length && !props.timelines.length && !props.changes.length
+    && !props.fileOutputs?.length && !props.fileOutputsError
+    && !props.recovery?.runs.length && !props.approval && !props.verificationApproval
+    && !props.contextAdjusted && !props.runHistoryError && !props.auditError && !props.auditSyncError)
+  const chooseSuggestion = (prompt: string): void => {
+    props.onDraftChange(props.draft.trim() ? `${props.draft}\n\n${prompt}` : prompt)
+    mainRef.current?.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+  }
+  // Automatic folding only moves focus if its control was removed, so the
+  // composer and any open search dialog keep their current focus.
+  const sidebarFocus = useRef<HTMLElement | null>(null)
   const toggledSidebar = useRef(false)
 
   useEffect(() => {
@@ -206,19 +261,25 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
 
   const toggleSidebar = useCallback(() => {
     toggledSidebar.current = true
-    setSidebarCollapsed(current => !current)
-  }, [])
+    if (panels.sidebarHidden) {
+      if (panels.compact && sidePanelOpen) setSidePanelOpen(false)
+      setSidebarCollapsed(false)
+    } else setSidebarCollapsed(true)
+  }, [panels.sidebarHidden, panels.compact, sidePanelOpen])
 
   // The fold button disappears together with the sidebar. Hand focus to the
   // control that replaces it (and back again on expand) rather than dropping
   // it on <body>.
   useEffect(() => {
-    if (!toggledSidebar.current) return
-    const selector = sidebarCollapsed
+    const removedFocus = panels.sidebarHidden && sidebarFocus.current
+      && !sidebarFocus.current.isConnected && document.activeElement === document.body
+    if (!toggledSidebar.current && !removedFocus) return
+    const selector = panels.sidebarHidden
       ? '.sidebar-reopen'
       : '.sidebar .rail-button[aria-label="折叠侧栏"]'
     shellRef.current?.querySelector<HTMLButtonElement>(selector)?.focus()
-  }, [sidebarCollapsed])
+    toggledSidebar.current = false
+  }, [panels.sidebarHidden])
 
   // With the sidebar gone there is no on-screen fold button left, so the same
   // action is reachable from the keyboard and listed in Settings > Shortcuts.
@@ -244,7 +305,10 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
     else shell.removeAttribute('inert')
   }, [props.settingsOpen, detailsOpen])
   return <>
-    <div className="app-shell" ref={shellRef} aria-hidden={props.settingsOpen || detailsOpen ? 'true' : undefined} onKeyDown={event => {
+    <div className="app-shell" ref={shellRef} aria-hidden={props.settingsOpen || detailsOpen ? 'true' : undefined}
+    onFocusCapture={event => {
+      sidebarFocus.current = event.target.closest('.sidebar, .panel-resize-handle-left') ? event.target : null
+    }} onKeyDown={event => {
       if (event.key !== 'F6') return
       event.preventDefault()
       const regions = [
@@ -252,21 +316,26 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         props.conversationRef.current,
         document.querySelector<HTMLElement>('textarea[aria-label="消息内容"]'),
         document.querySelector<HTMLElement>('.approval-body'),
+        document.querySelector<HTMLElement>('.output-save-body'),
         document.querySelector<HTMLElement>('.explorer-tree [role="treeitem"][tabindex="0"]'),
       ].filter((region): region is HTMLElement => Boolean(region) && !region!.closest('[hidden]'))
       const target = cycleRegion(regions, document.activeElement, event.shiftKey)
       target?.focus()
     }}>
-      <AppSidebar sessions={props.sessions} searchResults={props.searchResults} searchFailed={props.searchFailed} projects={props.projects} query={props.query}
+      <AppSidebar sessions={props.sessions} searchResults={props.searchResults} searchFailed={props.searchFailed} projects={props.projects.filter(item => !props.hiddenProjectIds?.includes(item.id))} query={props.query}
         selectedId={props.selectedId} sessionsPhase={props.sessionsPhase} pending={props.pending}
         connected={props.connected} canCreate={props.canCreateSession} canDelete={props.canDeleteSession}
         runningSessions={props.runningSessions}
-        collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar}
+        collapsed={panels.sidebarHidden} onToggleCollapsed={toggleSidebar}
         onSelect={props.onSelectSession} onNew={props.onNewSession} onDelete={props.onDeleteSession}
         onNewProject={props.onNewProjectSession}
+        onRenameSession={props.canRenameSession ? props.onRenameSession : undefined}
+        onOpenProjectFiles={props.onListProjectFiles ? openProjectFiles : undefined}
+        onOpenProject={props.canOpenAnyProject ? projectId => { const target = projectSession(projectId); if (target) props.onOpenSessionProject(target) } : undefined}
+        onRenameProject={props.onRenameProject} canRenameProject={Boolean(props.onRenameProject)} onDeleteProject={props.onDeleteProject}
         onRetrySessions={props.onRetrySessions} onOpenSettings={props.onOpenSettings}
         onQueryChange={props.onQueryChange} onPin={props.onPinSession} onArchive={props.onArchiveSession} />
-      {!sidebarCollapsed && !props.settingsOpen && !detailsOpen && <PanelResizeHandle side="left"
+      {!panels.sidebarHidden && !props.settingsOpen && !detailsOpen && <PanelResizeHandle side="left"
         width={panels.sidebar} min={SIDEBAR_MIN_WIDTH} max={panels.sidebarMax} onResize={panels.resizeSidebar} />}
       {/* Sits in the gutter beside the sidebar, outside the scrolling
           conversation, so it stays vertically centred while messages move.
@@ -275,32 +344,44 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         sessionKey={props.selectedId} onJump={props.onJumpToPrompt} />
       <main className="main-panel" ref={mainRef}>
         <header className="topbar" data-window-drag>
-          {sidebarCollapsed && <button type="button" className="sidebar-reopen"
-            aria-label="展开侧栏" aria-pressed="true" aria-keyshortcuts="Control+B Meta+B"
-            title="展开侧栏 (Ctrl+B)" onClick={toggleSidebar}><Icon name="panel" size={16} /></button>}
-          <div className="topbar-title" data-window-no-drag>
+          {panels.sidebarHidden && <div className="topbar-brand">
+            <span className="brand-mark" role="img" aria-label="KAgent" />
+            <button type="button" className="sidebar-reopen"
+              aria-label="展开侧栏" aria-pressed="true" aria-keyshortcuts="Control+B Meta+B"
+              title="展开侧栏 (Ctrl+B)" onClick={toggleSidebar}><Icon name="panel" size={16} /></button>
+          </div>}
+          {!props.settingsOpen && <div className="topbar-title" data-window-no-drag>
             {session ? <SessionMenu key={`${session.id}:${props.settingsOpen}`} session={session}
               canRename={props.canRenameSession} canOpenProject={props.canOpenSessionProject}
               onRename={title => props.onRenameSession(session, title)} onOpenProject={() => props.onOpenSessionProject(session)} />
-              : <span className="title-button topbar-title-text">开始使用 KAgent</span>}
-            {session && <SessionActions key={session.id} onOpenHistory={() => openDetails('history')} />}
-          </div>
+              : <span className="title-button topbar-title-text">新会话</span>}
+            {session && <SessionActions key={session.id} onOpenHistory={() => openDetails('history')}
+              onOpenDirectories={() => openDetails('directories')} onOpenSkills={() => openDetails('skills')} onOpenMcp={() => openDetails('mcp')} />}
+          </div>}
+          <div className="topbar-actions" data-window-no-drag>
+          {session && !props.settingsOpen && <SessionChangesButton
+            key={`${session.id}:${props.approval?.id ?? ''}:${props.verificationApproval?.approvalId ?? ''}`}
+            sessionId={session.id} title={session.title} changes={props.changes}
+            onOpen={changeId => openDetails('review', undefined, changeId)} onOpenHistory={() => openDetails('history')} />}
           <button type="button" className="side-panel-toggle" ref={sidePanelTrigger} data-window-no-drag
             aria-label={sidePanelOpen ? '收起侧面板' : '打开侧面板'} aria-expanded={sidePanelOpen} aria-controls="project-explorer"
             title={sidePanelOpen ? '收起侧面板' : '打开侧面板'} onClick={() => setSidePanelOpen(current => !current)}>
             <Icon name="panel-right" size={16} />
           </button>
+          </div>
         </header>
         <div className="workspace-content">
-        <div className="conversation-panel">
+        <div className={`conversation-panel${newConversation ? ' conversation-panel--new' : ''}`}>
         <RunStatusBar view={props.runView} />
         {!props.connected && <div className="integration-banner" role="status"><span>应用未完全就绪：部分操作不可用。请重启 KAgent 后重试。</span><details className="tech"><summary>技术详情</summary><code>本地服务接口未连接：会话、消息与事件订阅不可用。</code></details></div>}
         {props.shownGlobal && <ErrorNote issue={props.shownGlobal} onDismiss={props.onDismissGlobal} />}
         <div className="conversation" ref={props.conversationRef as React.RefObject<HTMLDivElement>} onScroll={props.onConversationScroll} tabIndex={-1} aria-label="对话内容">
-          <MessageColumn session={session} canListMessages={props.canListMessages} canListAudit={props.canListAudit}
+          {newConversation ? <NewConversationHeader sessionKey={session?.id ?? 'new-conversation'} /> : <MessageColumn session={session} canListMessages={props.canListMessages} canListAudit={props.canListAudit}
             readLog={props.readLog} run={props.run} runHistory={props.runHistory} runHistoryError={props.runHistoryError} executionItems={props.executionItems}
             timelines={props.timelines} showRunTimelines={props.showRunTimelines}
             changes={props.changes} workspace={props.workspace}
+            fileOutputs={props.fileOutputs} fileOutputsError={props.fileOutputsError} onRetryFileOutputs={props.onRetryFileOutputs}
+            onRevealFileOutput={props.onRevealFileOutput} onRestoreFileOutput={props.onRestoreFileOutput}
             onExpandChange={props.onExpandChange} onRevertChange={props.onRevertChange}
             onRevertOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace} managed={props.managed}
             recovery={props.recovery} onContinueRun={props.onContinueRun}
@@ -313,8 +394,14 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
             onRevealFile={props.onRevealProjectFile ? revealProjectFile : undefined}
             onResendMessage={props.onResendMessage}
             onRetryMessages={props.onRetryMessages} onRetryRunHistory={props.onRetryRunHistory}
-            onRetryAuditSync={props.onRetryAuditSync} onOpenHistory={() => openDetails('history')} />
+            onRetryAuditSync={props.onRetryAuditSync} onOpenHistory={() => openDetails('history')}
+            onOpenReview={(runId, changeId) => openDetails('review', runId, changeId)} />}
         </div>
+        {session && <ExternalCallsPanel key={session.id} api={props.extensionApi} sessionId={session.id} onPending={revealExternalCall} />}
+        {props.fileOutputs?.some(isPendingFileOutput) && <div className="output-save-stack">
+          {props.fileOutputs.filter(output => output.sessionId === props.selectedId && isPendingFileOutput(output)).map(output =>
+            <OutputSaveCard key={output.pendingOutputId} output={output} onAction={props.onFileOutputAction} />)}
+        </div>}
         {props.approval && props.approval.sessionId === props.selectedId && <section className="approval" aria-label="文件修改审批">
           <div className="approval-body" role="region" aria-label="审批核对内容" tabIndex={0}>
             <div className="approval-header"><div><span className="approval-tag">需要审批</span><strong>检查文件变更</strong><ApprovalIdentity proposal={props.approval} /></div><span>变更尚未批准</span></div>
@@ -328,23 +415,24 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
           </div>
         </section>}
         {props.verificationApproval && <VerificationApprovalCard key={props.verificationApproval.approvalId} approval={props.verificationApproval} onDecision={props.onVerificationDecision} />}
-        <Composer session={session} draft={props.draft} images={props.images} files={props.files} addingFiles={props.addingFiles} onAddFiles={props.onAddFiles} onRemoveImage={props.onRemoveImage} onRemoveFile={props.onRemoveFile} sessionDraft={props.sessionDraft} readiness={props.readiness}
+        <Composer variant={newConversation ? 'welcome' : 'conversation'} session={session} draft={props.draft} images={props.images} files={props.files} addingFiles={props.addingFiles} onAddFiles={props.onAddFiles} onRemoveImage={props.onRemoveImage} onRemoveFile={props.onRemoveFile} sessionDraft={props.sessionDraft} readiness={props.readiness}
           readinessNudge={props.readinessNudge} readinessRef={props.readinessRef} follow={props.follow} pending={props.pending}
-          running={props.running} branchInfo={props.branchInfo} workspaceName={props.workspaceName}
+          running={props.running} branchInfo={props.branchInfo} workspaceName={props.workspaceName} draftWorkspace={props.draftContext?.workspace}
           modelProfiles={props.modelProfiles} activeProfile={props.activeProfile} activeProfileId={props.activeProfileId}
           shownSession={props.shownSession} canBindWorkspace={props.canBindWorkspace} canSendMessage={props.canSendMessage}
           canStop={props.canStop} canSetSessionModel={props.canSetSessionModel}
           effectiveEffort={props.effectiveEffort}
           canSetSessionEffort={props.canSetSessionEffort}
-          approvalMode={props.session?.approvalMode ?? 'ask'} canSetApprovalMode={props.canSetApprovalMode}
+          approvalMode={props.session?.approvalMode ?? props.draftContext?.approvalMode ?? 'ask'} canSetApprovalMode={props.canSetApprovalMode}
           onDraftChange={props.onDraftChange}
           onRecoverDraft={props.onRecoverDraft} onSend={props.onSend} onStop={props.onStop} onBindWorkspace={props.onBindWorkspace}
           onGoToLatest={props.onGoToLatest} onDismissSessionError={props.onDismissSessionError}
           onOpenSettings={props.onOpenSettings} onChangeSessionModel={props.onChangeSessionModel}
-          onOpenReview={() => openDetails('review')}
           onChangeEffort={props.onChangeEffort} onChangeApprovalMode={props.onChangeApprovalMode} />
+        {newConversation && <NewConversationSuggestions onChoose={chooseSuggestion}
+          disabled={!props.canSendMessage} hasWorkspace={Boolean(session?.workspace || props.draftContext?.workspace)} />}
         </div>
-        {sidePanelOpen && <ProjectExplorer key={`${session?.id}:${projectRoot}`} sessionId={session?.id} projectName={projectName}
+        {sidePanelOpen && <ProjectExplorer key={`${session?.id}:${projectRoot}`} sessionId={session?.id} projectName={projectName} revealTreeRevision={revealTreeRevision}
           resizeHandle={!props.settingsOpen && !detailsOpen && <PanelResizeHandle side="right"
             width={panels.sidePanel} min={SIDE_PANEL_MIN_WIDTH} max={panels.sidePanelMax} onResize={panels.resizeSidePanel} />}
           hasProject={Boolean(projectRoot || session?.projectId)} onList={props.onListProjectFiles} onRead={props.onReadProjectFile} onClose={closeSidePanel}
@@ -352,14 +440,20 @@ export function AppShell(props: AppShellProps): React.JSX.Element {
         </div>
       </main>
     </div>
-    {detailsOpen && session && <SessionDetailsDialog key={`${session.id}-${details!.kind}`}
-      title={details!.kind === 'review' ? '查看改动' : '操作记录'} onClose={() => setDetails(null)}>
+    {detailsOpen && session && <SessionDetailsDialog key={`${session.id}-${details!.kind}-${details!.runId ?? ''}-${details!.changeId ?? ''}`}
+      title={details!.kind === 'review' ? details!.runId ? '本轮改动' : '查看改动' : details!.kind === 'directories' ? '目录授权' : details!.kind === 'skills' ? '本地技能' : details!.kind === 'mcp' ? '文档服务' : '操作记录'} onClose={() => setDetails(null)}>
       {details!.kind === 'review'
         ? <ReviewPanel sessionId={session.id} hasWorkspace={Boolean(session.workspace)} running={props.running} full
+          scopeRunId={details!.runId} selectedChangeId={details!.changeId}
           changes={props.changes} workspace={props.workspace} onExpandChange={props.onExpandChange}
           onRevert={props.onRevertChange}
           onOutcome={props.onRevertOutcome} onLoadWorkspace={props.onLoadWorkspace}
           managed={props.managed} />
+        : details!.kind === 'directories' ? <DirectoryScopesPanel sessionId={session.id} scopes={props.directoryScopes ?? []}
+          phase={props.directoryScopesPhase ?? 'loading'} error={props.directoryScopesError}
+          onRetry={props.onRetryDirectoryScopes} onGrant={props.onGrantDirectory} onNarrow={props.onNarrowDirectory} />
+        : details!.kind === 'skills' ? <SkillsSection api={props.skillsApi} sessions={[session]} initialSessionId={session.id} sessionOnly />
+        : details!.kind === 'mcp' ? <McpPanel api={props.extensionApi} sessionId={session.id} />
         : <OperationHistory audit={props.audit} phase={props.auditPhase} canList={props.canListAudit}
           error={props.auditError} syncError={props.auditSyncError} canRetrySync={props.canRetryAuditSync}
           onRetrySync={props.onRetryAuditSync} />}

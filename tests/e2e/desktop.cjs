@@ -6,10 +6,13 @@ const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
+const { buildFixtureResponse, outputFixture } = require('./desktop-fixture.cjs');
 const project = path.resolve(__dirname, '../..');
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 2 || args[0] !== '--resume')) throw Error('Usage: desktop.cjs [--resume previous-run.json]');
 const previous = args.length ? JSON.parse(fs.readFileSync(path.resolve(args[1]), 'utf8')) : null;
+const scenario = process.env.KAGENT_TEST_SCENARIO || previous?.scenario || 'default';
+if (!['default', 'file-output'].includes(scenario)) throw Error('Invalid desktop fixture scenario');
 let port = 0;
 if (previous) {
   const url = new URL(previous.url);
@@ -36,37 +39,38 @@ const server = https.createServer({ key: fs.readFileSync(path.join(output, 'serv
     try {
       if (req.method !== 'POST' || req.url !== '/chat/completions' || req.headers.authorization !== 'Bearer synthetic-test-only') throw Error('invalid request');
       const body = JSON.parse(Buffer.concat(chunks));
-      const results = body.messages.filter(m => m.role === 'tool');
       const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
-      let delta, reason = 'stop';
-      if (!hasTools) delta = { content: '本机测试连接成功。' };
-      else if (!results.length) {
-        reason = 'tool_calls';
-        delta = { tool_calls: [{ index: 0, id: `read-${++calls}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'config.txt' }) } }] };
-      } else if (results.length === 1) {
-        reason = 'tool_calls';
-        delta = { tool_calls: [{ index: 0, id: `change-${++calls}`, type: 'function', function: { name: 'propose_file_change', arguments: JSON.stringify({ path: 'config.txt', operation: 'modify', content: 'port=8080\n', description: '本机样本：把端口从 3000 改为 8080' }) } }] };
-      } else {
-        const outcome = JSON.parse(results.at(-1).content);
-        delta = { content: '本机测试已结束。实际工具结果：' + JSON.stringify(outcome) };
-      }
+      const fixture = buildFixtureResponse({ scenario, messages: body.messages, tools: body.tools || [], callNumber: calls });
+      calls = fixture.nextCallNumber;
+      const { delta, reason } = fixture;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: reason }] }) + '\n\ndata: [DONE]\n\n');
-      fs.appendFileSync(path.join(output, 'requests.jsonl'), JSON.stringify({ time: new Date().toISOString(), tools: hasTools, results: results.length, finish: reason }) + '\n');
+      fs.appendFileSync(path.join(output, 'requests.jsonl'), JSON.stringify({ time: new Date().toISOString(), scenario,
+        tools: hasTools, ...fixture.metrics }) + '\n');
     } catch { res.writeHead(400); res.end(); }
   });
 });
 server.on('error', error => { console.error(error.message); process.exitCode = 1; });
 server.listen(port, '127.0.0.1', () => {
-  const env = { ...process.env, KAGENT_TEST_ROOT: root, KAGENT_TEST_NONCE: nonce, NODE_EXTRA_CA_CERTS: path.join(output, 'ca.pem') };
+  const env = { ...process.env, KAGENT_TEST_ROOT: root, KAGENT_TEST_NONCE: nonce, KAGENT_TEST_SCENARIO: scenario,
+    NODE_EXTRA_CA_CERTS: path.join(output, 'ca.pem') };
   for (const key of ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'NODE_TLS_REJECT_UNAUTHORIZED', 'KAGENT_TEST_RESUME']) delete env[key];
   if (previous) env.KAGENT_TEST_RESUME = '1';
-  const details = { root, nonce, output, url: `https://127.0.0.1:${server.address().port}`, key: 'synthetic-test-only', executable: require('electron'), entry: path.join(project, 'out/e2e/entry.cjs') };
-  fs.writeFileSync(path.join(output, 'run.json'), JSON.stringify(details, null, 2));
+  const details = { root, nonce, output, scenario, ...(scenario === 'file-output' ? { outputFixture } : {}),
+    url: `https://127.0.0.1:${server.address().port}`, key: 'synthetic-test-only', executable: require('electron'),
+    entry: path.join(project, 'out/e2e/entry.cjs'), resumed: !!previous };
   // windowsHide must stay false: STARTF_USESHOWWINDOW+SW_HIDE overrides the
   // child's first ShowWindow, so the app's window.show() would leave the
   // BrowserWindow permanently hidden and no desktop interaction could happen.
   child = spawn(details.executable, [details.entry], { env, cwd: project, windowsHide: false, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Publish the exact child as soon as it starts, before waiting for its window
+  // or ready marker. Never identify a test instance by a shared window title.
+  if (Number.isInteger(child.pid) && child.pid > 0) {
+    details.pid = child.pid;
+    const runFile = path.join(output, 'run.json');
+    fs.writeFileSync(runFile + '.tmp', JSON.stringify(details, null, 2));
+    fs.renameSync(runFile + '.tmp', runFile);
+  }
   child.stdout.pipe(fs.createWriteStream(path.join(output, 'electron-stdout.txt')));
   child.stderr.pipe(fs.createWriteStream(path.join(output, 'electron-stderr.txt')));
   child.once('error', error => { console.error(error.message); server.close(); process.exitCode = 1; });
@@ -84,7 +88,7 @@ server.listen(port, '127.0.0.1', () => {
     verified = true; clearTimeout(timer);
     // A restart preserves both test data and the model endpoint port.
     if (!previous) fs.writeFileSync(path.join(root, 'workspace', 'config.txt'), 'port=3000\n', { flag: 'wx' });
-    console.log(JSON.stringify({ ...details, pid: child.pid, resumed: !!previous }, null, 2));
+    console.log(JSON.stringify(details, null, 2));
   });
   child.once('exit', () => clearTimeout(timer));
   child.once('error', () => clearTimeout(timer));

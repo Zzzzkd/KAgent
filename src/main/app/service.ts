@@ -1,6 +1,12 @@
 import { discoverModels } from '../providers/model-discovery';
 import { lstat } from 'node:fs/promises';
-import { dialog, shell, type BrowserWindow } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { app, dialog, shell, type BrowserWindow } from 'electron';
+import path from 'node:path';
+import type { FileOutputView, FileOutputActionInput, FileOutputRecordInput } from '../../shared/file-output';
+import type { DirectoryScopeView, GrantDirectoryInput, NarrowDirectoryInput } from '../../shared/directory-scopes';
+import type { SkillContent, SkillSummary, SessionSkillSelection, SetSessionSkillInput } from '../../shared/skills';
+import type { McpServiceView, SessionMcpView, SetSessionMcpInput, ExternalCallView, ExternalCallDecision } from '../../shared/mcp';
 import { DeepSeekProvider, ProviderError } from '../providers/deepseek';
 import { SecretDecryptionError, SecretStorageUnavailableError, SecretStore } from '../security/secret-store';
 import { Workspace } from '../workspace/workspace';
@@ -15,6 +21,25 @@ import type { ModelRegistry, ResolvedModel } from './model-config';
 
 /** Implemented by the persistence and agent adapters, never directly exposed to renderer. */
 export interface ApplicationBackend {
+  listSkills(): Promise<SkillSummary[]>;
+  importSkill(select: () => Promise<string | null>): Promise<SkillSummary | null>;
+  readSkill(skillId: string): Promise<SkillContent>;
+  getSessionSkills(sessionId: string): Promise<SessionSkillSelection>;
+  setSessionSkill(input: SetSessionSkillInput): Promise<SessionSkillSelection>;
+  getMcpService(): Promise<McpServiceView>;
+  testMcpService(): Promise<McpServiceView>;
+  getSessionMcp(sessionId: string): Promise<SessionMcpView>;
+  setSessionMcp(input: SetSessionMcpInput): Promise<SessionMcpView>;
+  listExternalCalls(sessionId: string): Promise<ExternalCallView[]>;
+  respondExternalCall(input: ExternalCallDecision): Promise<void>;
+  listDirectoryScopes(sessionId: string): Promise<DirectoryScopeView[]>;
+  grantDirectory(input: GrantDirectoryInput, select: () => Promise<string | null>): Promise<DirectoryScopeView | null>;
+  narrowDirectory(input: NarrowDirectoryInput): Promise<DirectoryScopeView>;
+  listFileOutputs(sessionId: string): Promise<FileOutputView[]>;
+  actFileOutput(input: FileOutputActionInput, select: (basename: string) => Promise<string | null>): Promise<FileOutputView>;
+  resolveFileOutput(input: FileOutputRecordInput): Promise<string>;
+  requestOutputRestore(input: FileOutputRecordInput, publish: (event: AppEvent) => void): Promise<FileOutputView>;
+  authorizeWorkspace(root: string, sessionId?: string): Promise<Workspace>;
   getSetting(key: string): string | undefined;
   getSettingsState(): 'valid' | 'missing' | 'corrupt';
   requireConfiguredTarget(): void;
@@ -44,6 +69,7 @@ export interface ApplicationBackend {
   getPreference(key: string): Promise<unknown>;
   updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
+  updateProjectName(input: { projectId: string; displayName: string }): Promise<void>;
   setPreference(key: string, value: unknown): Promise<void>;
   createSession(workspace: string, modelProfileId?: string | null): Promise<Session>;
   setSessionModelProfile(sessionId: string, profileId: string | null): Promise<Session>;
@@ -62,6 +88,53 @@ export interface ApplicationBackend {
 }
 
 export class ApplicationService implements AppService {
+  async listSkills(): Promise<SkillSummary[]> { return this.backend.listSkills(); }
+  async readSkill(skillId: string): Promise<SkillContent> { return this.backend.readSkill(skillId); }
+  async getSessionSkills(sessionId: string): Promise<SessionSkillSelection> { return this.backend.getSessionSkills(sessionId); }
+  async setSessionSkill(input: SetSessionSkillInput): Promise<SessionSkillSelection> { return this.backend.setSessionSkill(input); }
+  async importSkill(window: BrowserWindow): Promise<SkillSummary | null> {
+    return this.backend.importSkill(async () => {
+      const selected = await dialog.showOpenDialog(window, { title: '导入文本技能包', properties: ['openDirectory', 'dontAddToRecent'] });
+      return selected.canceled ? null : selected.filePaths[0] ?? null;
+    });
+  }
+  async getMcpService(): Promise<McpServiceView> { return this.backend.getMcpService(); }
+  async testMcpService(): Promise<McpServiceView> { return this.backend.testMcpService(); }
+  async getSessionMcp(sessionId: string): Promise<SessionMcpView> { return this.backend.getSessionMcp(sessionId); }
+  async setSessionMcp(input: SetSessionMcpInput): Promise<SessionMcpView> { return this.backend.setSessionMcp(input); }
+  async listExternalCalls(sessionId: string): Promise<ExternalCallView[]> { return this.backend.listExternalCalls(sessionId); }
+  async respondExternalCall(input: ExternalCallDecision): Promise<void> { return this.backend.respondExternalCall(input); }
+  async listDirectoryScopes(sessionId: string): Promise<DirectoryScopeView[]> { return this.backend.listDirectoryScopes(sessionId); }
+  async grantDirectory(input: GrantDirectoryInput, window: BrowserWindow): Promise<DirectoryScopeView | null> {
+    const granted = await this.backend.grantDirectory(input, async () => {
+      const selected = await dialog.showOpenDialog(window, { title: input.access === 'read' ? '授权只读目录' : '授权读写目录',
+        properties: ['openDirectory', 'dontAddToRecent'] });
+      return selected.canceled ? null : selected.filePaths[0] ?? null;
+    });
+    if (granted) this.emit({ type: 'directory_scopes_changed', sessionId: input.sessionId });
+    return granted;
+  }
+  async narrowDirectory(input: NarrowDirectoryInput): Promise<DirectoryScopeView> {
+    const narrowed = await this.backend.narrowDirectory(input);
+    this.emit({ type: 'directory_scopes_changed', sessionId: input.sessionId });
+    return narrowed;
+  }
+  private readonly draftWorkspaces = new Map<string, { workspace: string; creating: boolean }>();
+  async listFileOutputs(sessionId: string): Promise<FileOutputView[]> { return this.backend.listFileOutputs(sessionId); }
+  async actFileOutput(input: FileOutputActionInput, window: BrowserWindow): Promise<FileOutputView> {
+    return this.backend.actFileOutput(input, async basename => {
+      if (input.action === 'desktop') return path.join(app.getPath('desktop'), basename);
+      const result = await dialog.showSaveDialog(window, { title: '保存文件', defaultPath: basename,
+        properties: ['showOverwriteConfirmation', 'dontAddToRecent'] });
+      return result.canceled ? null : result.filePath ?? null;
+    });
+  }
+  async revealFileOutput(input: FileOutputRecordInput): Promise<void> {
+    shell.showItemInFolder(await this.backend.resolveFileOutput(input));
+  }
+  async requestOutputRestore(input: FileOutputRecordInput): Promise<FileOutputView> {
+    return this.backend.requestOutputRestore(input, this.emit);
+  }
   constructor(private readonly backend: ApplicationBackend, private readonly secrets: SecretStore, private readonly emit: (event: AppEvent) => void, private readonly registry?: ModelRegistry,
     private readonly selectWorkspace: (window: BrowserWindow) => Promise<string | null> = async window => {
       const result = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
@@ -111,7 +184,7 @@ export class ApplicationService implements AppService {
     const selected = await this.selectWorkspace(window);
     if (!selected) return null;
     let root: string;
-    try { root = (await Workspace.bind(selected)).root; }
+    try { root = (await this.backend.authorizeWorkspace(selected)).root; }
     catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
     return this.backend.bindSessionWorkspace(sessionId, root);
   }
@@ -119,7 +192,10 @@ export class ApplicationService implements AppService {
   async getSessionBranch(sessionId: string): Promise<BranchInfo | null> {
     const session = (await this.backend.listSessions()).find(item => item.id === sessionId);
     if (!session || !session.workspace) return null;
-    try { return await readGitBranch((await Workspace.bind(session.workspace)).root); }
+    try {
+      const workspace = await this.backend.authorizeWorkspace(session.workspace, sessionId);
+      return await readGitBranch(workspace.root, workspace);
+    }
     catch { return null; }
   }
   /** Resolve the project from persisted metadata, never from a renderer-supplied root. */
@@ -129,7 +205,7 @@ export class ApplicationService implements AppService {
     const project = session.projectId ? (await this.backend.listProjects()).find(item => item.id === session.projectId) : undefined;
     const directory = (currentWorkspace && session.workspace) || project?.canonicalRoot || session.workspace;
     if (!directory) throw new SafeAppError('当前任务尚未绑定项目。');
-    try { return await Workspace.bind(directory); }
+    try { return await this.backend.authorizeWorkspace(directory, sessionId); }
     catch { throw new SafeAppError('项目目录不存在或无法访问。'); }
   }
   async listProjectFiles(input: ProjectFilesInput): Promise<ProjectDirectory> {
@@ -192,6 +268,7 @@ export class ApplicationService implements AppService {
   async getPreference(key: string): Promise<unknown> { return this.backend.getPreference(key); }
   async updateSessionMeta(input: { sessionId: string; title?: string; pinned?: boolean; archived?: boolean }) { return this.backend.updateSessionMeta(input); }
   async listProjects() { return this.backend.listProjects(); }
+  async updateProjectName(input: { projectId: string; displayName: string }): Promise<void> { return this.backend.updateProjectName(input); }
   async setPreference(key: string, value: unknown): Promise<void> { return this.backend.setPreference(key, value); }
   async listMessages(sessionId: string): Promise<Message[]> { return this.backend.listMessages(sessionId); }
   async listAudit(sessionId: string): Promise<AuditSummary> { return this.backend.listAudit(sessionId); }
@@ -200,14 +277,42 @@ export class ApplicationService implements AppService {
     return this.backend.readVerificationLog(input);
   }
   async deleteSession(sessionId: string): Promise<void> { return this.backend.deleteSession(sessionId); }
-  /** The renderer may select an existing project by ID, never supply a path. */
-  async createSession(projectId?: string | null): Promise<Session> {
+  /** Retain native dialog choices until the first message creates a session. */
+  async selectDraftWorkspace(window: BrowserWindow): Promise<import('../../shared/api').DraftWorkspaceSelection | null> {
+    const selected = await this.selectWorkspace(window);
+    if (!selected) return null;
+    let workspace: string;
+    try { workspace = (await this.backend.authorizeWorkspace(selected)).root; }
+    catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
+    const selectionId = randomUUID();
+    this.draftWorkspaces.set(selectionId, { workspace, creating: false });
+    // Unsent drafts must not accumulate directory selections indefinitely.
+    if (this.draftWorkspaces.size > 8) this.draftWorkspaces.delete(this.draftWorkspaces.keys().next().value!);
+    return { selectionId, workspace };
+  }
+  /** The renderer supplies only a project ID or a previously issued directory selection. */
+  async createSession(projectId?: string | null, workspaceSelectionId?: string): Promise<Session> {
     const modelProfileId = this.registry?.defaultId() ?? null;
+    if (workspaceSelectionId !== undefined) {
+      if (projectId) throw new SafeAppError('请选择一个工作区来源。');
+      const selection = this.draftWorkspaces.get(workspaceSelectionId);
+      if (!selection) throw new SafeAppError('工作区选择已失效，请重新选择。');
+      if (selection.creating) throw new SafeAppError('正在创建会话，请稍候。');
+      selection.creating = true;
+      try {
+        let root: string;
+        try { root = (await this.backend.authorizeWorkspace(selection.workspace)).root; }
+        catch { throw new SafeAppError('无法访问所选工作区，或目录包含链接。'); }
+        const session = await this.backend.createSession(root, modelProfileId);
+        this.draftWorkspaces.delete(workspaceSelectionId);
+        return session;
+      } finally { selection.creating = false; }
+    }
     if (!projectId) return this.backend.createSession('', modelProfileId);
     const project = (await this.backend.listProjects()).find(item => item.id === projectId);
     if (!project) throw new SafeAppError('文件夹不存在，请刷新后重试。');
     let root: string;
-    try { root = (await Workspace.bind(project.canonicalRoot)).root; }
+    try { root = (await this.backend.authorizeWorkspace(project.canonicalRoot)).root; }
     catch { throw new SafeAppError('无法访问该文件夹，或目录包含链接。'); }
     return this.backend.createSession(root, modelProfileId);
   }

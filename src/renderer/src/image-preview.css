@@ -1,0 +1,150 @@
+/* Full-screen image viewer. The native dialog supplies modal behaviour while
+   the stage and image form one uninterrupted canvas, like a desktop preview. */
+.image-preview-dialog {
+  position: fixed;
+  inset: var(--topbar-height) 0 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-inverse);
+  font: inherit;
+  -webkit-app-region: no-drag;
+}
+
+.image-preview-dialog[open] { display: block; }
+.image-preview-dialog::backdrop {
+  background: color-mix(in srgb, var(--overlay) 78%, var(--bg-app));
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.image-preview-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.image-preview-stage[data-dragging="true"] { cursor: grabbing; }
+
+.image-preview-image {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.image-preview-close {
+  position: absolute;
+  z-index: 2;
+  top: var(--space-4);
+  right: var(--space-4);
+  display: grid;
+  place-items: center;
+  width: var(--space-10);
+  height: var(--space-10);
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--p-white) 22%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--p-gray-900) 58%, transparent);
+  color: var(--p-white);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.image-preview-close:hover {
+  border-color: color-mix(in srgb, var(--p-white) 42%, transparent);
+  background: color-mix(in srgb, var(--p-gray-900) 76%, transparent);
+}
+.image-preview-close:active { background: var(--p-gray-900); }
+.image-preview-close:focus-visible { outline: 2px solid var(--p-white); outline-offset: 2px; }
+
+.image-preview-toolbar {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--space-10);
+  padding: var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--p-white) 20%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--p-gray-900) 64%, transparent);
+  box-shadow: var(--shadow-md);
+  color: var(--p-white);
+  transform: translateX(-50%);
+  -webkit-app-region: no-drag;
+}
+
+.image-preview-tool,
+.image-preview-scale {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-8);
+  height: var(--space-8);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--p-white);
+  font: inherit;
+  font-size: var(--fs-2);
+  cursor: pointer;
+}
+.image-preview-tool:hover,
+.image-preview-scale:hover { background: color-mix(in srgb, var(--p-white) 18%, transparent); }
+.image-preview-tool:active,
+.image-preview-scale:active { background: color-mix(in srgb, var(--p-white) 28%, transparent); }
+.image-preview-tool:disabled { opacity: .38; cursor: default; }
+.image-preview-tool:focus-visible,
+.image-preview-scale:focus-visible { outline: 2px solid var(--p-white); outline-offset: -2px; }
+.image-preview-count {
+  min-width: var(--space-8);
+  padding-inline: var(--space-1);
+  color: color-mix(in srgb, var(--p-white) 88%, transparent);
+  font-size: var(--fs-2);
+  line-height: var(--space-8);
+  text-align: center;
+}
+.image-preview-divider {
+  width: 1px;
+  height: var(--space-6);
+  margin-inline: var(--space-1);
+  background: color-mix(in srgb, var(--p-white) 28%, transparent);
+}
+
+@media (max-width: 560px) {
+  .image-preview-close { top: var(--space-2); right: var(--space-2); }
+  .image-preview-toolbar { bottom: var(--space-2); max-width: calc(100vw - var(--space-4)); overflow-x: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-preview-close { transition: none; }
+}
+@media (forced-colors: active) {
+  .image-preview-dialog::backdrop { background: Canvas; opacity: .8; }
+  .image-preview-close,
+  .image-preview-toolbar { border-color: CanvasText; background: Canvas; color: CanvasText; }
+  .image-preview-tool,
+  .image-preview-scale,
+  .image-preview-count { color: CanvasText; }
+  .image-preview-tool:focus-visible,
+  .image-preview-scale:focus-visible,
+  .image-preview-close:focus-visible { outline-color: Highlight; }
+}

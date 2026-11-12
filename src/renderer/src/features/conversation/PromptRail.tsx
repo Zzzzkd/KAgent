@@ -27,16 +27,25 @@ function clip(text: string, limit: number): string {
 
 /** Only ordinary user prompts become marks; empty rows never do. */
 export function railMarks(messages: LiveView[]): PromptRailMark[] {
-  return messages
-    .filter(message => message.role === 'user' && message.content.trim().length > 0)
-    .map(message => {
-      const lines = message.content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-      return {
-        id: message.id,
-        title: clip(lines[0] ?? '提问', TITLE_LIMIT),
-        preview: clip(lines.slice(1).join(' '), PREVIEW_LIMIT),
-      }
+  const marks: PromptRailMark[] = []
+  for (const message of messages) {
+    if (message.role !== 'user' || !message.content.trim()) continue
+    if (!/[\r\n]/.test(message.content)) {
+      marks.push({ id: message.id, title: clip(message.content, TITLE_LIMIT), preview: '' })
+      continue
+    }
+    const lines: string[] = []
+    for (const line of message.content.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (trimmed) lines.push(trimmed)
+    }
+    marks.push({
+      id: message.id,
+      title: clip(lines[0] ?? '提问', TITLE_LIMIT),
+      preview: clip(lines.slice(1).join(' '), PREVIEW_LIMIT),
     })
+  }
+  return marks
 }
 
 /** Distance from the active mark: the active one is longest, neighbours taper. */
@@ -59,7 +68,7 @@ export interface PromptRailProps {
   onJump?: () => void
 }
 
-export function PromptRail(props: PromptRailProps): React.JSX.Element | null {
+export const PromptRail = React.memo(function PromptRail(props: PromptRailProps): React.JSX.Element | null {
   const marks = useMemo(() => railMarks(props.messages), [props.messages])
   const [hovered, setHovered] = useState<number | null>(null)
   const [focused, setFocused] = useState<number | null>(null)
@@ -145,4 +154,4 @@ export function PromptRail(props: PromptRailProps): React.JSX.Element | null {
       {activeMark.preview && <p>{activeMark.preview}</p>}
     </div>}
   </nav>
-}
+})

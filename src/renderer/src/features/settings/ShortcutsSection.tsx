@@ -20,8 +20,7 @@ export function ShortcutsSection(props: ShortcutsSectionProps): React.JSX.Elemen
   return <section className="settings-section" aria-labelledby="settings-shortcuts-title">
     <header className="settings-head">
       <div className="settings-head-text">
-        <h1 id="settings-shortcuts-title">快捷键与外观</h1>
-        <p>窗口没有原生菜单栏，这些是全部可用的快捷键。</p>
+        <h1 id="settings-shortcuts-title">快捷键</h1>
       </div>
     </header>
 
@@ -100,6 +99,6 @@ export function ShortcutsSection(props: ShortcutsSectionProps): React.JSX.Elemen
       </dl>
     </div>
 
-    <p className="settings-note">KAgent {props.version} · 本地优先的桌面 Agent：会话与文件都保存在本机，文件修改默认逐次批准，可在会话内切换审批模式。</p>
+    <p className="settings-note">KAgent {props.version}</p>
   </section>
 }

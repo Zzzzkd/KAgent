@@ -13,8 +13,14 @@ export type DraftAction =
   | { type: 'failed'; sessionId: string; requestId: string }
   | { type: 'recover'; sessionId: string; index: number }
   | { type: 'drop'; sessionId: string }
+  | { type: 'move'; sessionId: string; toSessionId: string }
 
 export function updateDrafts(drafts: Drafts, action: DraftAction): Drafts {
+  if (action.type === 'move') {
+    const next = { ...drafts, [action.toSessionId]: getDraft(drafts, action.sessionId) }
+    delete next[action.sessionId]
+    return next
+  }
   if (action.type === 'drop') {
     const next = { ...drafts }; delete next[action.sessionId]; return next
   }

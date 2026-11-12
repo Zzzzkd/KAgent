@@ -20,15 +20,23 @@ function viewport(width: number): void {
 
 function Harness({ collapsed = false, open = true }: { collapsed?: boolean; open?: boolean }): React.JSX.Element {
   const panels = usePanelWidths(collapsed, open)
-  return <>
-    {!collapsed && <PanelResizeHandle side="left" width={panels.sidebar} min={SIDEBAR_MIN_WIDTH} max={panels.sidebarMax} onResize={panels.resizeSidebar} />}
+  return <div data-compact={panels.compact} data-sidebar-hidden={panels.sidebarHidden}>
+    {!panels.sidebarHidden && <PanelResizeHandle side="left" width={panels.sidebar} min={SIDEBAR_MIN_WIDTH} max={panels.sidebarMax} onResize={panels.resizeSidebar} />}
     {open && <PanelResizeHandle side="right" width={panels.sidePanel} min={SIDE_PANEL_MIN_WIDTH} max={panels.sidePanelMax} onResize={panels.resizeSidePanel} />}
-  </>
+  </div>
 }
 
 function render(props = {}): void { act(() => root.render(<React.StrictMode><Harness {...props} /></React.StrictMode>)) }
 const handle = (side: 'left' | 'right'): HTMLElement => host.querySelector(`.panel-resize-handle-${side}`)!
 const width = (side: 'left' | 'right'): number => Number(handle(side).getAttribute('aria-valuenow'))
+const conversationWidth = (): number => window.innerWidth - (handle('left') ? width('left') : 0) - (handle('right') ? width('right') : 0)
+function expectValidBounds(): void {
+  for (const separator of host.querySelectorAll('[role="separator"]')) {
+    const value = Number(separator.getAttribute('aria-valuenow'))
+    expect(value).toBeGreaterThanOrEqual(Number(separator.getAttribute('aria-valuemin')))
+    expect(value).toBeLessThanOrEqual(Number(separator.getAttribute('aria-valuemax')))
+  }
+}
 function pointer(element: HTMLElement, type: string, clientX: number, button = 0): void {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button })
   Object.defineProperty(event, 'pointerId', { value: 1 })
@@ -69,10 +77,10 @@ describe('panel resizing', () => {
     render()
     const left = width('left')
     const right = width('right')
+    drag('right', 832, 912)
     drag('left', 248, 308)
     expect(width('left')).toBe(left + 60)
     expect(document.documentElement.style.getPropertyValue('--sidebar-width')).toBe(`${left + 60}px`)
-    drag('right', 832, 912)
     expect(width('right')).toBe(right - 80)
     expect(document.body.classList.contains('panel-resizing')).toBe(false)
     pointer(handle('left'), 'pointermove', 500)
@@ -87,17 +95,91 @@ describe('panel resizing', () => {
     expect(width('right')).toBe(280)
   })
 
-  it('limits expansion to preserve a 400px conversation and fits again after a window resize', () => {
+  it('limits expansion to preserve a 560px conversation and fits again after a window resize', () => {
     render()
     drag('right', 832, -1000)
     drag('left', 248, 2000)
-    expect(1600 - width('left') - width('right')).toBeGreaterThanOrEqual(400)
+    expect(1600 - width('left') - width('right')).toBeGreaterThanOrEqual(560)
     viewport(1200)
     expect(width('left')).toBeGreaterThanOrEqual(200)
     expect(width('right')).toBeGreaterThanOrEqual(280)
-    expect(1200 - width('left') - width('right')).toBeGreaterThanOrEqual(400)
+    expect(1200 - width('left') - width('right')).toBeGreaterThanOrEqual(560)
     viewport(640)
-    expect(width('right')).toBeLessThanOrEqual(640 - width('left') - 16)
+    expect(handle('left')).toBeNull()
+    expect(width('right')).toBe(280)
+    expect(conversationWidth()).toBe(360)
+    expectValidBounds()
+  })
+
+  it.each([1100, 1040])('keeps both panels in the layout and a readable conversation at %i px', available => {
+    viewport(available)
+    render()
+    expect(handle('left')).not.toBeNull()
+    expect(host.firstElementChild?.getAttribute('data-compact')).toBe('false')
+    expect(conversationWidth()).toBeGreaterThanOrEqual(560)
+    key('right', 'End')
+    key('left', 'End')
+    expect(conversationWidth()).toBeGreaterThanOrEqual(560)
+    expectValidBounds()
+  })
+
+  it.each([1039, 1000, 879, 800, 700, 640])('automatically hides only the left sidebar to preserve the conversation at %i px', available => {
+    viewport(available)
+    render()
+    expect(host.firstElementChild?.getAttribute('data-compact')).toBe('true')
+    expect(host.firstElementChild?.getAttribute('data-sidebar-hidden')).toBe('true')
+    expect(handle('left')).toBeNull()
+    expect(handle('right')).not.toBeNull()
+    expect(conversationWidth()).toBeGreaterThanOrEqual(Math.min(560, available - 280))
+    key('right', 'End')
+    expect(conversationWidth()).toBeGreaterThanOrEqual(Math.min(560, available - 280))
+    expectValidBounds()
+  })
+
+  it('restores user widths after the window grows without replacing the preferences while constrained', () => {
+    render()
+    drag('left', 248, 328)
+    drag('right', 832, 950)
+    const left = width('left')
+    const right = width('right')
+    viewport(1100)
+    expect(width('left')).toBeLessThan(left)
+    expect(width('right')).toBeLessThan(right)
+    expect(conversationWidth()).toBeGreaterThanOrEqual(560)
+    expectValidBounds()
+    viewport(640)
+    expect(handle('left')).toBeNull()
+    expect(width('right')).toBe(280)
+    viewport(1600)
+    expect(width('left')).toBe(left)
+    expect(width('right')).toBe(right)
+    expect(host.firstElementChild?.getAttribute('data-sidebar-hidden')).toBe('false')
+    expectValidBounds()
+  })
+
+  it('restores an automatically hidden sidebar when the explorer closes in a compact window', () => {
+    viewport(800)
+    render()
+    expect(handle('left')).toBeNull()
+    render({ open: false })
+    expect(handle('left')).not.toBeNull()
+    expect(handle('right')).toBeNull()
+    expect(conversationWidth()).toBeGreaterThanOrEqual(560)
+    render()
+    expect(handle('left')).toBeNull()
+    expect(handle('right')).not.toBeNull()
+    expect(conversationWidth()).toBe(520)
+  })
+
+  it('does not reopen a manually collapsed sidebar when the window grows or the explorer closes', () => {
+    viewport(640)
+    render({ collapsed: true })
+    viewport(1600)
+    expect(handle('left')).toBeNull()
+    expect(conversationWidth()).toBeGreaterThanOrEqual(560)
+    render({ collapsed: true, open: false })
+    expect(handle('left')).toBeNull()
+    expect(handle('right')).toBeNull()
   })
 
   it('keeps chosen widths when the sidebar folds or the explorer closes and opens again', () => {

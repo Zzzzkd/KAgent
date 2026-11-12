@@ -10,6 +10,128 @@ vi.mock('electron', () => ({ ipcMain: {
 import { registerIpc, SafeAppError } from '../../src/main/ipc/register';
 
 describe('audit IPC', () => {
+  it('validates and trims project names at the trusted IPC boundary', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const updateProjectName = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { updateProjectName } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:updateProjectName')!;
+      const event = { sender: contents, senderFrame: frame };
+      const projectId = '00000000-0000-4000-8000-000000000001';
+      await invoke(event, { projectId, displayName: '  演示项目  ' });
+      expect(updateProjectName).toHaveBeenCalledExactlyOnceWith({ projectId, displayName: '演示项目' });
+      for (const bad of [undefined, { projectId, displayName: '  ' }, { projectId, displayName: 'x'.repeat(201) },
+        { projectId: 'invalid', displayName: '名称' }, { projectId, displayName: '名称', path: 'C:/private' }])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, sender: {} }, { projectId, displayName: '名称' })).rejects.toThrow('Unauthorized');
+      expect(updateProjectName).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+
+  it('accepts only session identity for listing file output evidence', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const listFileOutputs = vi.fn().mockResolvedValue([]);
+    const dispose = registerIpc(window, frame.url, { listFileOutputs } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:listFileOutputs')!;
+      const event = { sender: contents, senderFrame: frame };
+      const sessionId = '00000000-0000-4000-8000-000000000001';
+      await expect(invoke(event, sessionId)).resolves.toEqual([]);
+      expect(listFileOutputs).toHaveBeenCalledExactlyOnceWith(sessionId);
+      for (const bad of [undefined, 'invalid', 'C:\\Desktop', { sessionId }, { sessionId, path: 'C:\\Desktop' },
+        { sessionId, content: 'replacement' }, [sessionId]])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, sender: {} }, sessionId)).rejects.toThrow('Unauthorized');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, sessionId)).rejects.toThrow('Unauthorized');
+      expect(listFileOutputs).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+
+  it('accepts only version-bound file output actions and keeps native selection in the main window', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const actFileOutput = vi.fn().mockResolvedValue({ state: 'awaiting_approval' });
+    const dispose = registerIpc(window, frame.url, { actFileOutput } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get('kagent:actFileOutput')!;
+      const event = { sender: contents, senderFrame: frame };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001',
+        pendingOutputId: '00000000-0000-4000-8000-000000000002', version: 'a'.repeat(64), action: 'desktop' };
+      for (const action of ['desktop', 'choose', 'overwrite', 'approve', 'reject', 'cancel']) {
+        await invoke(event, { ...input, action });
+        expect(actFileOutput).toHaveBeenLastCalledWith({ ...input, action }, window);
+      }
+      for (const bad of [undefined, input.pendingOutputId, { ...input, sessionId: 'foreign-invalid-id' },
+        { ...input, pendingOutputId: '../file.txt' }, { ...input, pendingOutputId: 'b'.repeat(64) },
+        { ...input, version: 'old' }, { ...input, version: 'A'.repeat(64) }, { ...input, action: 'write' },
+        { ...input, path: 'C:\\Desktop\\file.txt' }, { ...input, content: 'replacement' },
+        { ...input, targetId: input.pendingOutputId }, { ...input, outputRecordId: input.pendingOutputId },
+        { ...input, runId: input.pendingOutputId }])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, sender: {} }, input)).rejects.toThrow('Unauthorized');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, input)).rejects.toThrow('Unauthorized');
+      frame.url = 'file:///app/foreign.html';
+      await expect(invoke(event, input)).rejects.toThrow('Unauthorized');
+      expect(actFileOutput).toHaveBeenCalledTimes(6);
+    } finally { dispose(); }
+  });
+
+  it.each(['revealFileOutput', 'requestOutputRestore'] as const)('forwards only paired session and output record identities for %s', async method => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const target = vi.fn().mockResolvedValue(undefined);
+    const dispose = registerIpc(window, frame.url, { [method]: target } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get(`kagent:${method}`)!;
+      const event = { sender: contents, senderFrame: frame };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001', outputRecordId: '00000000-0000-4000-8000-000000000002' };
+      await invoke(event, input);
+      expect(target).toHaveBeenCalledExactlyOnceWith(input);
+      for (const bad of [undefined, input.outputRecordId, { sessionId: input.sessionId }, { outputRecordId: input.outputRecordId },
+        { ...input, sessionId: 'foreign-invalid-id' }, { ...input, outputRecordId: 'a'.repeat(64) },
+        { ...input, outputRecordId: '../note.txt' }, { ...input, path: 'C:\\Desktop\\note.txt' },
+        { ...input, content: 'replacement' }, { ...input, targetId: input.outputRecordId },
+        { ...input, pendingOutputId: input.outputRecordId }])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, sender: {} }, input)).rejects.toThrow('Unauthorized');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, input)).rejects.toThrow('Unauthorized');
+      target.mockRejectedValueOnce(new Error('private destination C:\\secret'));
+      await expect(invoke(event, input)).rejects.toThrow('操作失败');
+      expect(target).toHaveBeenCalledTimes(2);
+    } finally { dispose(); }
+  });
+
+  it.each(['readChangeDiff', 'proposeRevert'] as const)('validates the paired session and UUID change ids for %s', async method => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const readChangeDiff = vi.fn().mockResolvedValue({ available: true, diff: '', kind: 'full' });
+    const proposeRevert = vi.fn().mockResolvedValue({ status: 'applied', path: 'note.txt' });
+    const dispose = registerIpc(window, frame.url, { readChangeDiff, proposeRevert } as unknown as AppService);
+    try {
+      const invoke = ipc.handlers.get(`kagent:${method}`)!;
+      const event = { sender: contents, senderFrame: frame };
+      const input = { sessionId: '00000000-0000-4000-8000-000000000001', changeId: '00000000-0000-4000-8000-000000000002' };
+      await invoke(event, input);
+      const target = method === 'readChangeDiff' ? readChangeDiff : proposeRevert;
+      expect(target).toHaveBeenCalledWith(input.sessionId, input.changeId);
+      for (const bad of [undefined, input.sessionId, [input.sessionId, input.changeId],
+        { sessionId: input.sessionId }, { changeId: input.changeId }, { ...input, sessionId: 'invalid' },
+        { ...input, changeId: 'a'.repeat(64) }, { ...input, changeId: '../note.txt' },
+        { ...input, root: 'C:\\private' }, { ...input, path: 'note.txt' }])
+        await expect(invoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(invoke({ ...event, sender: {} }, input)).rejects.toThrow('Unauthorized');
+      await expect(invoke({ ...event, senderFrame: { url: frame.url } }, input)).rejects.toThrow('Unauthorized');
+      expect(target).toHaveBeenCalledOnce();
+    } finally { dispose(); }
+  });
+
   it('authenticates project listings and accepts only a session id and relative-directory field', async () => {
     const frame = { url: 'file:///app/index.html' };
     const contents = { mainFrame: frame };
@@ -169,6 +291,33 @@ describe('audit IPC', () => {
         await expect(bindInvoke(event, bad)).rejects.toThrow('操作失败');
       }
       expect(setSessionWorkspace).toHaveBeenCalledTimes(1);
+    } finally { dispose(); }
+  });
+  it('selects draft workspaces in the trusted window and accepts only an opaque selection identity at creation', async () => {
+    const frame = { url: 'file:///app/index.html' };
+    const contents = { mainFrame: frame };
+    const window = { isDestroyed: () => false, webContents: contents } as unknown as BrowserWindow;
+    const selectionId = '00000000-0000-4000-8000-000000000001';
+    const selectDraftWorkspace = vi.fn().mockResolvedValue({ selectionId, workspace: 'C:\\work' });
+    const createSession = vi.fn().mockResolvedValue({ id: selectionId });
+    const dispose = registerIpc(window, frame.url, { selectDraftWorkspace, createSession } as unknown as AppService);
+    try {
+      const selectInvoke = ipc.handlers.get('kagent:selectDraftWorkspace')!;
+      const createInvoke = ipc.handlers.get('kagent:createSession')!;
+      const event = { sender: contents, senderFrame: frame };
+      await expect(selectInvoke(event, undefined)).resolves.toEqual({ selectionId, workspace: 'C:\\work' });
+      expect(selectDraftWorkspace).toHaveBeenCalledExactlyOnceWith(window);
+      await createInvoke(event, { workspaceSelectionId: selectionId });
+      expect(createSession).toHaveBeenCalledExactlyOnceWith(undefined, selectionId);
+      for (const bad of ['C:\\work', { workspace: 'C:\\work' }, { selectionId }])
+        await expect(selectInvoke(event, bad)).rejects.toThrow('操作失败');
+      for (const bad of [{ workspaceSelectionId: 'C:\\work' }, { workspaceSelectionId: selectionId, workspace: 'C:\\work' },
+        { projectId: selectionId, workspaceSelectionId: selectionId }])
+        await expect(createInvoke(event, bad)).rejects.toThrow('操作失败');
+      await expect(selectInvoke({ ...event, sender: {} }, undefined)).rejects.toThrow('Unauthorized');
+      await expect(selectInvoke({ ...event, senderFrame: { url: frame.url } }, undefined)).rejects.toThrow('Unauthorized');
+      expect(selectDraftWorkspace).toHaveBeenCalledOnce();
+      expect(createSession).toHaveBeenCalledOnce();
     } finally { dispose(); }
   });
   it('accepts only a session id and a fixed approval mode', async () => {

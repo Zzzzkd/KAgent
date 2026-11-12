@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ToolHostContext } from './host-context';
 import type { CatalogTool, ToolCatalog, ToolError, ToolExecutionStatus, ToolFact, ToolResult } from './types';
 import { exceptionFailure, safeCode, toolError, toolFailure } from './errors';
+import { safeRelativeParts } from '../permissions/resource-resolver';
 
 export interface ToolCallInput { readonly id: string; readonly name: string; readonly arguments: string }
 export interface ToolExecution {
@@ -17,14 +18,21 @@ export interface ToolExecutorOptions { readonly catalog: ToolCatalog; readonly h
 
 const facts = z.array(z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('workspace_change'), changeId: z.string(), path: z.string(),
+    scopeId: z.string().uuid().optional(), targetId: z.string().uuid().optional(), primaryExecution: z.boolean().optional(),
+    primaryPath: z.string().min(1).max(1024).refine(value => {
+      try { return safeRelativeParts(value).join('/') === value; } catch { return false; }
+    }).optional(),
     status: z.enum(['pending', 'applied', 'rejected', 'cancelled', 'conflict', 'failed', 'unknown']) }).strict(),
   z.object({ kind: z.literal('verification'), verificationId: z.string(),
     status: z.enum(['passed', 'failed', 'stale', 'environment_unavailable', 'unknown', 'cancelled']),
     exitCode: z.number().int().nullable(), fingerprint: z.string(), logId: z.string().nullable(), truncated: z.boolean() }).strict(),
-])).max(100);
+]).superRefine((fact, context) => {
+  if (fact.kind === 'workspace_change' && fact.primaryPath !== undefined && fact.primaryExecution !== true)
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['primaryPath'], message: 'A primary path requires a primary effect' });
+})).max(100);
 
 function statusOf(result: ToolResult): ToolExecutionStatus {
-  return result.ok ? 'succeeded' : ['outcome_unknown', 'verification_unknown'].includes(result.error.code) ? 'unknown'
+  return result.ok ? 'succeeded' : ['outcome_unknown', 'verification_unknown', 'external_unknown'].includes(result.error.code) ? 'unknown'
     : ['cancelled', 'verification_cancelled'].includes(result.error.code) ? 'cancelled' : 'failed';
 }
 

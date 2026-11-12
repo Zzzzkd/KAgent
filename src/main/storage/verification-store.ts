@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { assertBodyQuota, retainedBodyBytes } from './body-quota';
 import type { VerificationStatus } from '../../shared/agent-protocol';
 
 export type VerificationDecision = 'pending' | 'approved' | 'rejected' | 'cancelled';
@@ -192,13 +193,16 @@ export class VerificationStore {
   }
 
   addArtifact(input: Omit<ArtifactRecord, 'createdAt'>): ArtifactRecord {
+    return this.db.transaction(() => {
     if (input.kind !== 'verification_log' || !/^[0-9a-f-]{36}\.log$/.test(input.storageKey) ||
         !Number.isSafeInteger(input.bytes) || input.bytes < 0 || input.bytes > 10 * 1024 * 1024 ||
         !digest.test(input.hash) || this.get(input.verificationId)?.runId !== input.runId) throw new TypeError('Invalid artifact');
     const createdAt = new Date().toISOString();
+    assertBodyQuota(this.db, input.bytes);
     this.db.prepare('INSERT INTO artifacts VALUES (?,?,?,?,?,?,?,?,?)')
       .run(input.id, input.runId, input.verificationId, input.kind, input.storageKey, input.bytes, input.hash, createdAt, input.expiresAt);
     return { ...input, createdAt };
+    })();
   }
 
   getArtifact(id: string, runId: string): ArtifactRecord | undefined {
@@ -207,10 +211,7 @@ export class VerificationStore {
   }
 
   artifactUsage(): number {
-    return (this.db.prepare(`SELECT
-      (SELECT COALESCE(SUM(bytes),0) FROM artifacts) +
-      (SELECT COALESCE(SUM(length(CAST(evidence_json AS BLOB))),0) FROM file_changes WHERE evidence_json <> 'null') AS total`)
-      .get() as { total: number }).total;
+    return retainedBodyBytes(this.db);
   }
 
   expiredArtifacts(now = new Date().toISOString(), limit = 100): ArtifactRecord[] {

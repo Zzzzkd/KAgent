@@ -46,9 +46,9 @@ export function validateProfileInput(form: ProfileFormLike, context: ProfileVali
   }
   const keyHandled = context.keyProvided || context.clearKey
   if (!keyHandled && (!context.isNew && context.baseURLChanged)) {
-    errors.apiKey = '更换 API 地址须重新输入密钥，或勾选「明确清除密钥」。'
+    errors.apiKey = '地址已更改，请重新输入密钥，或在高级设置中清除密钥。'
   } else if (!keyHandled && (context.keyStatus === 'unreadable' || context.keyStatus === 'dormant')) {
-    errors.apiKey = '当前密钥不可用，请重新输入或勾选「明确清除密钥」。'
+    errors.apiKey = '密钥不可用，请重新输入，或在高级设置中清除密钥。'
   } else if (!keyHandled && context.isNew && !context.hasApiKey) {
     errors.apiKey = '新建配置需要填写 API Key。'
   }

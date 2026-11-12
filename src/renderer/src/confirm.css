@@ -1,0 +1,84 @@
+/* Native modal placement keeps confirmations above page portals and makes
+   every background surface inert without changing their existing state. */
+.confirm-dialog {
+  --confirm-dialog-width: 440px;
+  width: min(var(--confirm-dialog-width), calc(100vw - var(--space-8)));
+  max-width: none;
+  max-height: calc(100dvh - var(--topbar-height) - var(--space-8));
+  margin: auto;
+  inset: var(--topbar-height) 0 0;
+  padding: var(--space-6);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-1);
+  font: inherit;
+  -webkit-app-region: no-drag;
+}
+
+.confirm-dialog[open] { animation: confirm-dialog-enter 180ms ease-out both; }
+.confirm-dialog::backdrop { background: color-mix(in srgb, var(--overlay) 65%, transparent); }
+.confirm-dialog-heading { display: flex; align-items: center; gap: var(--space-3); }
+.confirm-dialog-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--btn-height);
+  height: var(--btn-height);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  color: var(--text-2);
+}
+.confirm-dialog-heading h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-heading);
+  font-size: var(--fs-4);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.confirm-dialog-description {
+  margin: var(--space-4) 0 var(--space-6);
+  color: var(--text-2);
+  font-size: var(--fs-3);
+  line-height: var(--lh-body);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.confirm-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.confirm-dialog-actions button {
+  min-height: var(--btn-height);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.confirm-dialog-actions .confirm-dialog-cancel { background: var(--bg-surface); border-color: var(--border); color: var(--text-2); }
+.confirm-dialog-cancel:hover { background: var(--bg-hover-soft); }
+.confirm-dialog-cancel:active { background: var(--bg-hover); }
+.confirm-dialog-accept { background: var(--composer-send-bg); color: var(--composer-send-fg); }
+.confirm-dialog-accept:hover { background: var(--composer-send-bg-hover); }
+.confirm-dialog-accept:active { background: var(--text-2); }
+.confirm-dialog--danger .confirm-dialog-accept { background: var(--danger-text); color: var(--text-inverse); }
+.confirm-dialog--danger .confirm-dialog-accept:hover { background: color-mix(in srgb, var(--danger-text) 88%, var(--text-heading)); }
+.confirm-dialog--danger .confirm-dialog-accept:active { background: color-mix(in srgb, var(--danger-text) 78%, var(--text-heading)); }
+.confirm-dialog-actions button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+
+@keyframes confirm-dialog-enter {
+  from { opacity: 0; transform: translateY(var(--space-2)); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm-dialog[open] { animation: none; }
+  .confirm-dialog-actions button { transition: none; }
+}
+@media (forced-colors: active) {
+  .confirm-dialog { border-color: CanvasText; }
+  .confirm-dialog-actions button { border-color: ButtonText; }
+}

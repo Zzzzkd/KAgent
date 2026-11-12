@@ -45,10 +45,12 @@ describe('DesktopBackend result limits', () => {
     root = mkdtempSync(join(tmpdir(), 'kagent-result-limits-'));
     workspace = join(root, 'workspace');
     mkdirSync(workspace);
-    const secrets = new SecretStore({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('unavailable'); }, decryptString: () => { throw new Error('unavailable'); } }, join(root, 'key'));
+    const userData = join(root, 'userData');
+    mkdirSync(userData);
+    const secrets = new SecretStore({ isEncryptionAvailable: () => false, encryptString: () => { throw new Error('unavailable'); }, decryptString: () => { throw new Error('unavailable'); } }, join(userData, 'key'));
     secrets.set('test-key');
-    store = new SqliteStore(join(root, 'db'));
-    backend = new DesktopBackend(store, secrets, join(root, 'settings.json'));
+    store = new SqliteStore(join(userData, 'db'));
+    backend = new DesktopBackend(store, secrets, join(userData, 'settings.json'));
     backend.setSettings({ baseURL: 'https://example.invalid', model: 'test-model' });
     sessionId = (await backend.createSession(workspace)).id;
   });

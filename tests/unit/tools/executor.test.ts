@@ -5,6 +5,9 @@ import { ToolRegistry } from '../../../src/main/tools/registry';
 import { createToolHostContext, type ToolHostContext } from '../../../src/main/tools/host-context';
 import { WorkspaceError } from '../../../src/main/workspace/workspace';
 import type { ToolCatalog, ToolRegistration, ToolResult } from '../../../src/main/tools/types';
+import { runCoordinatedAgent } from '../../../src/main/agent/run-coordinator';
+import type { DeepSeekEvent } from '../../../src/main/providers/deepseek';
+import { CONSERVATIVE_PROVIDER_CAPABILITIES } from '../../../src/main/providers/capabilities';
 
 const catalogs: ToolCatalog[] = [];
 afterEach(() => { catalogs.splice(0).forEach(catalog => catalog.dispose()); });
@@ -80,6 +83,18 @@ describe('ToolExecutor', () => {
     const executor = new ToolExecutor({ catalog: f.catalog, host: { ...f.host, authorize: undefined } });
     expect((await executor.execute(call('write', 'write'))).result).toMatchObject({ ok: false, error: { code: 'approval_required' } });
     expect(write.invoke).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when authorization throws before invoking the handler', async () => {
+    const invoke = vi.fn(async () => ({ ok: true as const, value: 'must not run' }));
+    const write = registration('write', { permission: 'file_write', invoke });
+    const f = setup([write]);
+    const authorize = vi.fn(async () => { throw new Error('authorization backend unavailable'); });
+    const executor = new ToolExecutor({ catalog: f.catalog, host: { ...f.host, authorize } });
+    const result = await executor.execute(call('write', 'write'));
+    expect(result).toMatchObject({ status: 'failed', result: { ok: false, error: { code: 'tool_failed' } } });
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it('does not invoke after cancellation while the gate is pending', async () => {
@@ -170,6 +185,59 @@ describe('ToolExecutor', () => {
     expect(result.result).toMatchObject({ ok: false, error: { code: 'tool_failed' }, facts: [fact] });
     expect(result.serialized).not.toContain('private-text');
     expect(JSON.stringify(f.audit.finish.mock.calls)).not.toContain('secret-code');
+  });
+
+  it.each([false, true])('preserves strict scoped change facts with primaryExecution=%s while keeping IDs outside audit', async primaryExecution => {
+    const fact = { kind: 'workspace_change' as const, changeId: 'change', path: 'same.txt', status: 'applied' as const,
+      scopeId: '10000000-0000-4000-8000-000000000001', targetId: '20000000-0000-4000-8000-000000000002', primaryExecution,
+      ...(primaryExecution && { primaryPath: 'src/same.txt' }) };
+    const f = setup([registration('write', { permission: 'file_write', semantic: 'workspace_change', invoke: async () => ({ ok: true, value: null, facts: [fact] }) })]);
+    const outcome = await f.executor.execute(call('write', 'write'));
+    expect(outcome).toMatchObject({ status: 'succeeded', result: { ok: true, facts: [fact] } });
+    expect(JSON.parse(outcome.serialized).facts).toEqual([fact]);
+    fact.path = 'later mutation';
+    expect(outcome.result.facts?.[0]).toMatchObject({ path: 'same.txt' });
+    expect(JSON.stringify(f.audit)).not.toContain(fact.scopeId);
+    expect(JSON.stringify(f.audit)).not.toContain(fact.targetId);
+  });
+
+  it.each([
+    { scopeId: 'not-a-uuid' }, { targetId: 3 }, { primaryExecution: 'false' }, { primaryExecution: null }, { extraAuthority: 'write' },
+    { primaryExecution: true, primaryPath: '../outside' }, { primaryExecution: true, primaryPath: '/absolute' },
+    { primaryExecution: true, primaryPath: 'src\\file.txt' }, { primaryExecution: false, primaryPath: 'file.txt' },
+    { primaryPath: 'file.txt' },
+  ])('rejects invalid resource fact fields %j and stops later effect calls', async fields => {
+    const fact = { kind: 'workspace_change', changeId: 'change', path: 'same.txt', status: 'applied', ...fields };
+    const write = registration('write', { permission: 'file_write', semantic: 'workspace_change',
+      invoke: async () => ({ ok: true, value: null, facts: [fact] } as unknown as ToolResult) });
+    const f = setup([write]); const outcome = await f.executor.execute(call('first', 'write'));
+    expect(outcome).toMatchObject({ status: 'succeeded', result: { ok: false, error: { code: 'invalid_tool_result' } }, fatalError: { code: 'invalid_tool_result' } });
+    expect(outcome.result.facts).toBeUndefined();
+    expect((await f.executor.execute(call('later', 'write'))).result).toMatchObject({ ok: false, error: { code: 'executor_stopped' } });
+  });
+
+  it.each([false, true])('uses scoped change facts for project statistics and verification freshness (primary: %s)', async primaryExecution => {
+    const change = { kind: 'workspace_change' as const, changeId: 'change', path: 'same.txt', status: 'applied' as const,
+      scopeId: '10000000-0000-4000-8000-000000000001', targetId: '20000000-0000-4000-8000-000000000002', primaryExecution,
+      ...(primaryExecution && { primaryPath: 'src/same.txt' }) };
+    const verified = { kind: 'verification' as const, verificationId: 'verified', status: 'passed' as const,
+      exitCode: 0, fingerprint: 'a'.repeat(64), logId: null, truncated: false };
+    const f = setup([
+      registration('write', { permission: 'file_write', semantic: 'workspace_change', invoke: async () => ({ ok: true, value: null, facts: [change] }) }),
+      registration('verify', { permission: 'verification', semantic: 'verification', invoke: async () => ({ ok: true, value: null, facts: [verified] }) }),
+    ]);
+    const turns: DeepSeekEvent[][] = [
+      [{ type: 'tool_call', id: 'verify', name: 'verify', arguments: '{"text":"verify"}', index: 0 }, { type: 'finish', reason: 'tool_calls' }],
+      [{ type: 'tool_call', id: 'write', name: 'write', arguments: '{"text":"write"}', index: 0 }, { type: 'finish', reason: 'tool_calls' }],
+      [{ type: 'finish', reason: 'stop' }],
+    ];
+    const provider = { async *stream() { yield* turns.shift()!; } };
+    const result = await runCoordinatedAgent({ provider, messages: [{ role: 'user', content: 'Update a file.' }],
+      capabilities: { ...CONSERVATIVE_PROVIDER_CAPABILITIES, toolCalls: 'verified' },
+      runtime: { catalog: f.catalog, createHost: signal => ({ ...f.host, signal,
+        forInvocation: (tool, callId) => ({ ...f.host.forInvocation(tool, callId), signal }) }) } });
+    expect(result.summary).toMatchObject({ changedPaths: primaryExecution ? ['src/same.txt'] : [],
+      taskStatus: primaryExecution ? 'stale' : 'verified', verificationAttempts: 1 });
   });
 
   it('preserves successful execution when output cannot be serialized', async () => {

@@ -64,7 +64,7 @@ it('upgrades restrictive v18 audit tables, retains policy/unknown facts and repl
   const added = upgraded.startToolCall({ sessionId: session.id, name: 'read_manifest' });
   upgraded.finishToolCall({ id: added.id, status: 'succeeded' });
   upgraded.close();
-  const backupNames = readdirSync(root).filter(name => name.includes('.pre-v19-'));
+  const backupNames = readdirSync(root).filter(name => name.includes('.pre-v23-'));
   expect(backupNames).toHaveLength(1);
   const backup = new Database(join(root, backupNames[0]), { readonly: true });
   try { expect(backup.pragma('user_version', { simple: true })).toBe(18); } finally { backup.close(); }
@@ -77,7 +77,7 @@ it('upgrades restrictive v18 audit tables, retains policy/unknown facts and repl
   expect(reopened.listToolCalls(session.id).find(item => item.id === pending.id)?.status).toBe('unknown');
   const check = new Database(file);
   try {
-    expect(check.pragma('user_version', { simple: true })).toBe(19);
+    expect(check.pragma('user_version', { simple: true })).toBe(23);
     expect(check.pragma('foreign_key_check')).toEqual([]);
     for (const name of ['../escape', 'Bad', '', 'a\n', 'a\0b', 'a'.repeat(65)]) {
       expect(() => reopened.startToolCall({ sessionId: session.id, name })).toThrow();

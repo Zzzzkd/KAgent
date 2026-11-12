@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { VerificationProfile } from './profiles';
 import { encodeRunnerRequest, RunnerFrameDecoder, type RunnerEndStatus } from './runner-protocol';
+import { assertResourceIdentity, captureResourceIdentity } from '../permissions/resource-resolver';
 
 export interface WindowsRunResult {
   runId: string; status: RunnerEndStatus; exitCode: number; elapsedMs: number;
@@ -17,6 +18,8 @@ export class WindowsRunnerError extends Error {
 }
 export interface WindowsRunnerOptions {
   helperPath: string; expectedHelperDigest: string; profile: VerificationProfile;
+  /** Main-process authority; checked again after asynchronous helper validation. */
+  assertCurrent(): Promise<void> | void;
   prepareSnapshot(profileFolder: string): Promise<void>;
   onLog?(bytes: Buffer): void;
   signal?: AbortSignal;
@@ -43,23 +46,29 @@ function cleanup(helper: string, runId: string): boolean {
 /** Main-process-only bridge. The child receives no model text or shell command string. */
 export async function runWindowsVerification(options: WindowsRunnerOptions): Promise<WindowsRunResult> {
   if (process.platform !== 'win32' || !path.isAbsolute(options.helperPath) ||
-      !digestPattern.test(options.expectedHelperDigest) || options.signal?.aborted)
+      !digestPattern.test(options.expectedHelperDigest) || typeof options.assertCurrent !== 'function' || options.signal?.aborted)
     throw new WindowsRunnerError('invalid_helper');
+  await options.assertCurrent();
+  if (options.signal?.aborted) throw new WindowsRunnerError('invalid_helper');
   let actual: string;
   try {
-    const before = await lstat(options.helperPath);
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) throw new Error('unsafe helper');
+    const identity = await captureResourceIdentity(options.helperPath);
+    const before = await lstat(options.helperPath, { bigint: true });
+    if (identity.kind !== 'file' || !before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || before.ino === 0n) throw new Error('unsafe helper');
     actual = await realpath(options.helperPath);
     if (actual.toLowerCase() !== path.resolve(options.helperPath).toLowerCase() ||
         await digest(actual) !== options.expectedHelperDigest) throw new Error('helper digest mismatch');
-    const after = await lstat(actual);
+    const after = await lstat(actual, { bigint: true });
     if (after.ino !== before.ino || after.size !== before.size || after.mtimeMs !== before.mtimeMs)
       throw new Error('helper changed');
+    await assertResourceIdentity(identity);
   } catch { throw new WindowsRunnerError('invalid_helper'); }
   const runId = randomUUID();
   const request = encodeRunnerRequest(options.profile, runId);
   // Keep the broker alive long enough to observe stdin EOF and tear down its Job
   // when the Electron main process disappears without a normal shutdown.
+  await options.assertCurrent();
+  if (options.signal?.aborted) throw new WindowsRunnerError('invalid_helper');
   const child = spawn(actual, [], { windowsHide: true, detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA }
@@ -79,7 +88,7 @@ export async function runWindowsVerification(options: WindowsRunnerOptions): Pro
           if (ready || done || frame.profileFolder.toLowerCase() !== expectedFolder(runId).toLowerCase())
             throw new WindowsRunnerError('environment_unavailable');
           ready = true;
-          void options.prepareSnapshot(frame.profileFolder).then(() => {
+          void Promise.resolve().then(() => options.assertCurrent()).then(() => options.prepareSnapshot(frame.profileFolder)).then(() => options.assertCurrent()).then(() => {
             if (!done && child.stdin.writable) child.stdin.write(options.signal?.aborted ? 'C' : 'S');
           }, error => { failed = error instanceof Error ? error : new Error(String(error)); abort(); });
         } else if (frame.type === 'log') {

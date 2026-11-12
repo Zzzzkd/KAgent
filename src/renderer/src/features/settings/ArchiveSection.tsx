@@ -19,7 +19,6 @@ export function ArchiveSection(props: ArchiveSectionProps): React.JSX.Element {
     <header className="settings-head">
       <div className="settings-head-text">
         <h1 id="settings-archive-title">归档管理</h1>
-        <p>已归档的任务仍保存在本机，可以恢复回会话列表。</p>
       </div>
       <div className="settings-head-actions">
         <button type="button" className="icon-button" aria-label="重新加载归档列表" title="重新加载归档列表"

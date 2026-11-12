@@ -6,6 +6,23 @@ import { Markdown } from '../../src/renderer/src/markdown-view'
 const render = (text: string): string => renderToStaticMarkup(<Markdown text={text} />)
 
 describe('markdown rendering', () => {
+  it('keeps ordinary paragraph whitespace and empty content consistent', () => {
+    expect(render('  hello   world  ')).toBe('<div class="md"><p class="md-paragraph">hello   world</p></div>')
+    expect(render('  \t ')).toBe('<div class="md"></div>')
+    expect(render('')).toBe('<div class="md"></div>')
+  })
+
+  it.each([
+    ['---', '<hr class="md-hr"/>'],
+    ['- - -', '<hr class="md-hr"/>'],
+    ['+', '<ul class="md-list"><li></li></ul>'],
+    ['1.', '<ol class="md-list" start="1"><li></li></ol>'],
+    ['\\- item', '<p class="md-paragraph">- item</p>'],
+    ['first\nsecond', '<p class="md-paragraph">first<br/>second</p>'],
+  ])('preserves syntax for %j beside ordinary text', (text, expected) => {
+    expect(render(text)).toBe(`<div class="md">${expected}</div>`)
+  })
+
   it('renders headings, paragraphs, emphasis and inline code as elements', () => {
     const html = render('## 核心定位\n\n这是一个 **KAgent** 项目，运行 `pnpm dev`。')
     expect(html).toContain('<h2 class="md-heading">核心定位</h2>')

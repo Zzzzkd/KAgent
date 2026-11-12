@@ -6,32 +6,43 @@ const state = vi.hoisted(() => ({
   errorBox: vi.fn(), messageBox: vi.fn(), unregister: vi.fn(), quit: vi.fn(), exit: vi.fn(), register: vi.fn(),
   lock: vi.fn(() => true), ready: vi.fn(() => Promise.resolve()), backendClose: vi.fn(() => Promise.resolve()), publish: vi.fn(),
   setMenu: vi.fn(),
+  backendInitialize: vi.fn(() => Promise.resolve()),
+  themePreference: undefined as unknown, themeSource: 'system', systemDark: false,
 }));
 vi.mock('electron', () => ({
   app: { requestSingleInstanceLock: state.lock, whenReady: state.ready, on: (name: string, fn: () => void) => { state.handlers[name] = fn; }, getPath: () => 'test-data', getAppPath: () => 'test-app', isPackaged: false, quit: state.quit, exit: state.exit, getVersion: () => '0.0.0-test' },
   safeStorage: {}, dialog: { showErrorBox: state.errorBox, showMessageBox: state.messageBox },
   Menu: { setApplicationMenu: state.setMenu, buildFromTemplate: (template: unknown) => template },
-  nativeTheme: { shouldUseDarkColors: false, on: vi.fn(), off: vi.fn() },
+  nativeTheme: {
+    get shouldUseDarkColors() { return state.themeSource === 'dark' || (state.themeSource === 'system' && state.systemDark); },
+    get themeSource() { return state.themeSource; },
+    set themeSource(value: string) { state.themeSource = value; },
+    on: vi.fn(), off: vi.fn(),
+  },
   BrowserWindow: class {
     static getAllWindows() { return state.windows.filter(w => !w.destroyed); }
     webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn() };
     destroyed = false; minimized = false; closed?: () => void; closing?: (event: { preventDefault: () => void }) => void;
-    show = vi.fn(); focus = vi.fn(); restore = vi.fn(() => { this.minimized = false; }); isMinimized = () => this.minimized;
+    shownTheme?: string; loadedTheme?: string;
+    show = vi.fn(() => { this.shownTheme = state.themeSource; }); focus = vi.fn(); restore = vi.fn(() => { this.minimized = false; }); isMinimized = () => this.minimized;
+    setTitleBarOverlay = vi.fn();
     constructor(public options: unknown) { if (state.failWindow) throw new Error('private window detail'); state.windows.push(this); }
     on(name: string, fn: any) { if (name === 'closed') this.closed = fn; if (name === 'close') this.closing = fn; }
     isDestroyed() { return this.destroyed; }
     destroy() { this.destroyed = true; this.closed?.(); }
     close() { let prevented = false; this.closing?.({ preventDefault: () => { prevented = true; } }); if (!prevented) this.destroy(); }
-    loadURL() { return state.failLoad ? Promise.reject(new Error('secret path')) : Promise.resolve(); }
+    loadURL() { this.loadedTheme = state.themeSource; return state.failLoad ? Promise.reject(new Error('secret path')) : Promise.resolve(); }
   },
 }));
 vi.mock('../../src/main/storage/sqlite', () => ({ SqliteStore: class {
   close = vi.fn();
   recoverInterruptedAudit = vi.fn();
+  getPreference = vi.fn(() => state.themePreference);
   constructor() { if (state.failStore) throw new Error('secret database path'); state.stores.push(this); }
 } }));
 vi.mock('../../src/main/security/secret-store', () => ({ SecretStore: class {} }));
 vi.mock('../../src/main/app/backend', () => ({ DesktopBackend: class {
+  initializeExtensions = vi.fn(() => state.backendInitialize());
   close = vi.fn(() => state.backendClose());
   cancelAll = vi.fn();
   constructor(_store: unknown, _secrets: unknown, _settingsPath: string, public onDetachedSettled: (result: { sessionId: string; writeFailed: boolean; auditFailed: boolean }) => void) { if (state.failBackend) throw new Error('secret settings path'); state.backends.push(this); }
@@ -46,10 +57,45 @@ beforeEach(() => {
   state.windows = []; state.handlers = {}; state.stores = []; state.backends = [];
   state.failStore = false; state.failBackend = false; state.failRegister = false; state.failLoad = false; state.failWindow = false;
   state.setMenu.mockReset();
+  state.backendInitialize.mockReset().mockResolvedValue(undefined);
+  state.themePreference = undefined; state.themeSource = 'system'; state.systemDark = false;
 });
 async function start() { await import('../../src/main/index'); await Promise.resolve(); }
 
 describe('startup failure handling', () => {
+  it('loads the renderer only after managed skills are initialized', async () => {
+    let finish!: () => void;
+    state.backendInitialize.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    await start();
+    expect(state.windows[0].loadedTheme).toBeUndefined();
+    expect(state.backends[0].initializeExtensions).toHaveBeenCalledOnce();
+    finish();
+    await vi.waitFor(() => expect(state.windows[0].loadedTheme).toBe('system'));
+    expect(state.errorBox).not.toHaveBeenCalled();
+  });
+  it('fails closed and cleans up when managed skill initialization fails', async () => {
+    state.backendInitialize.mockRejectedValueOnce(new Error('private imported skill path'));
+    await start();
+    await vi.waitFor(() => expect(state.errorBox).toHaveBeenCalledOnce());
+    expect(state.windows[0].loadedTheme).toBeUndefined();
+    expect(state.unregister).toHaveBeenCalledOnce();
+    expect(state.backends[0].close).toHaveBeenCalledOnce();
+    expect(JSON.stringify(state.errorBox.mock.calls)).not.toContain('private imported');
+  });
+  it.each([
+    ['light', 'light', '#ffffff'], ['dark', 'dark', '#171c23'], ['system', 'system', '#ffffff'],
+    [undefined, 'system', '#ffffff'], ['invalid', 'system', '#ffffff'],
+  ])('restores appearance %s before loading and showing the window', async (preference, expected, color) => {
+    state.themePreference = preference;
+    await start();
+    const window = state.windows[0];
+    expect(state.stores[0].getPreference).toHaveBeenCalledWith('ui.theme');
+    expect(window.loadedTheme).toBe(expected);
+    expect(window.shownTheme).toBe(expected);
+    expect(window.setTitleBarOverlay).toHaveBeenCalledWith(expect.objectContaining({ color }));
+    expect(window.setTitleBarOverlay.mock.invocationCallOrder[0]).toBeLessThan(window.show.mock.invocationCallOrder[0]);
+  });
+
   it('opens the window without a native title bar and without an application menu', async () => {
     await start();
     // The application draws its own header; the platform keeps the window

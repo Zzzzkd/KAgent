@@ -50,8 +50,8 @@ export async function runCoordinatedAgent(options: CoordinatedRunOptions): Promi
   const onEvent = (event: AgentEvent) => {
     if (event.type === 'tool_result') {
       for (const fact of event.facts ?? []) {
-        if (event.semantic === 'workspace_change' && fact.kind === 'workspace_change' && fact.status === 'applied') {
-          changes.push(fact.path);
+        if (event.semantic === 'workspace_change' && fact.kind === 'workspace_change' && fact.status === 'applied' && fact.primaryExecution !== false) {
+          changes.push(fact.primaryPath ?? fact.path);
           mutationVersion++;
         } else if (event.semantic === 'verification' && fact.kind === 'verification') {
           attempts.push(fact);

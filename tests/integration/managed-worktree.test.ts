@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -15,6 +16,9 @@ const branchExists = (repo: string, branch: string): boolean => {
   try { execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: repo, stdio: 'ignore' }); return true; }
   catch { return false; }
 };
+// These workflows run real Git and repeat filesystem identity checks on Windows.
+// Allow concurrent integration execution without changing any command timeout.
+const realGitWorkflowTimeout = 20_000;
 
 describe('managed worktree (P3-12)', () => {
   let root: string;
@@ -47,7 +51,10 @@ describe('managed worktree (P3-12)', () => {
     backend = new DesktopBackend(new SqliteStore(join(appDir, 'conversations.db')), secrets, join(appDir, 'settings.json'));
     sessionId = (await backend.createSession(repo)).id;
   });
-  afterEach(() => { backend.close(); rmSync(root, { recursive: true, force: true }); });
+  afterEach(async () => {
+    await backend.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
 
   it.skipIf(!hasGit)('creates a managed worktree and moves the task into it without touching the checkout', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -61,7 +68,7 @@ describe('managed worktree (P3-12)', () => {
     expect(readFileSync(join(repo, 'base.txt'), 'utf8')).toBe('one\n');
     expect(readFileSync(join(view.root, 'base.txt'), 'utf8')).toBe('one\n');
     expect(branchExists(repo, view.branch)).toBe(true);
-  });
+  }, realGitWorkflowTimeout);
 
   it.skipIf(!hasGit)('applies the task back to the main directory through the approval card', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -86,7 +93,7 @@ describe('managed worktree (P3-12)', () => {
     expect(outcome.status).toBe('applied');
     expect(outcome.applied).toEqual(['base.txt']);
     expect(readFileSync(join(repo, 'base.txt'), 'utf8')).toBe('one\ntask\n');
-  });
+  }, realGitWorkflowTimeout);
 
   it.skipIf(!hasGit)('stops without applying anything when the main directory changed meanwhile', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -105,7 +112,7 @@ describe('managed worktree (P3-12)', () => {
     expect(readFileSync(join(repo, 'base.txt'), 'utf8')).toBe('one\nuser\n');
     expect(readFileSync(join(view.root, 'base.txt'), 'utf8')).toBe('one\ntask\n');
     expect(existsSync(view.root)).toBe(true);
-  });
+  }, realGitWorkflowTimeout);
 
   it.skipIf(!hasGit)('keeps the worktree, branch and files when the task is archived', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -117,7 +124,7 @@ describe('managed worktree (P3-12)', () => {
     expect(existsSync(view.root)).toBe(true);
     expect(readFileSync(join(view.root, 'base.txt'), 'utf8')).toBe('one\ntask\n');
     expect(branchExists(repo, view.branch)).toBe(true);
-  });
+  }, realGitWorkflowTimeout);
 
   it.skipIf(!hasGit)('refuses to clean up work that was never applied back', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -128,7 +135,7 @@ describe('managed worktree (P3-12)', () => {
     expect(refused.guidance).toContain('成果');
     expect(existsSync(view.root)).toBe(true);
     expect(branchExists(repo, view.branch)).toBe(true);
-  });
+  }, realGitWorkflowTimeout);
 
   it.skipIf(!hasGit)('cleans up the worktree and branch once everything is applied back', async () => {
     const view = await backend.createManagedWorkspace(sessionId);
@@ -150,5 +157,5 @@ describe('managed worktree (P3-12)', () => {
     // The task returns to the checkout it started from.
     const sessions = await backend.listSessions();
     expect(sessions[0].workspace).toBe(repo);
-  });
+  }, realGitWorkflowTimeout);
 });

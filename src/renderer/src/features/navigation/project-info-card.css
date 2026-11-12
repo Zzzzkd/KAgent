@@ -1,0 +1,39 @@
+.project-info-anchor { min-width: 0; }
+.project-info-card {
+  position: fixed;
+  z-index: 800;
+  width: 240px;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  pointer-events: none;
+}
+.project-info-card::before {
+  content: '';
+  position: absolute;
+  top: calc(var(--project-info-arrow-y) - 4px);
+  left: -5px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+.project-info-card.opens-left::before {
+  left: auto;
+  right: -5px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+}
+.project-info-card strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.project-info-path { display: flex; align-items: center; min-width: 0; gap: var(--space-1); margin-top: var(--space-1); color: var(--text-3); font-size: var(--fs-1); }
+.project-info-path svg { flex: none; }
+.project-info-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) {
+  .project-info-card, .project-info-card::before { border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

@@ -11,6 +11,16 @@ try {
   const resume = process.env.KAGENT_TEST_RESUME === '1';
   const paths = validateTestPaths({ root: process.env.KAGENT_TEST_ROOT, nonce: process.env.KAGENT_TEST_NONCE, resume,
     sensitivePaths: [os.homedir(), app.getPath('appData'), path.resolve(__dirname, '../..')] }, { fs, path, platform: process.platform });
+  const scenario = process.env.KAGENT_TEST_SCENARIO || 'default';
+  if (!['default', 'file-output'].includes(scenario)) throw new Error('Invalid test scenario');
+  if (scenario === 'file-output') {
+    // The real ApplicationService still resolves Desktop and shows native save
+    // dialogs. Redirect only this isolated application's Desktop after the
+    // existing nonce and directory checks have admitted its fixture workspace.
+    app.setPath('desktop', paths.workspace);
+    if (app.getPath('desktop') !== paths.workspace
+      || fs.realpathSync(app.getPath('desktop')).toLowerCase() !== paths.workspace.toLowerCase()) throw new Error('Desktop path readback mismatch');
+  }
   // Path selection and readback precede importing the application, acquiring its
   // instance lock, any storage constructor, IPC handler, or BrowserWindow.
   app.setName('KAgent Isolated Test');

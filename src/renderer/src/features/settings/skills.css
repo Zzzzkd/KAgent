@@ -1,0 +1,14 @@
+.skill-session-label { display: block; margin-bottom: var(--space-2); font-weight: var(--fw-medium); }
+.skill-card-head { display: flex; gap: var(--space-4); align-items: flex-start; justify-content: space-between; }
+.skill-card-head > div { min-width: 0; }
+.skill-card-head > button { flex: none; }
+.skill-hash { overflow-wrap: anywhere; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-1); }
+.skill-preview { margin-top: var(--space-4); border-top: 1px solid var(--border); }
+.skill-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); line-height: var(--lh-body); }
+.skill-preview h3 { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .skill-card-head { flex-direction: column; } }
+.skills-section .settings-button { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text-1); background: var(--card-bg); cursor: pointer; }
+.skills-section .settings-button:hover:not(:disabled) { background: var(--bg-hover-soft); }
+.skills-section .settings-button:disabled { opacity: .5; cursor: default; }
+.skills-section .settings-button:focus-visible, .skills-section select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.skills-section .settings-head { flex-wrap: wrap; }

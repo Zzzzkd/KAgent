@@ -89,6 +89,30 @@ describe('ToolRegistry', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it('separates directory read/write availability from primary verification and freezes each catalog', () => {
+    const registry = new ToolRegistry();
+    registry.registerPack({ id: 'resources', tools: [
+      tool('read_directory', { semantic: 'workspace_read' }),
+      tool('write_directory', { semantic: 'workspace_change', permission: 'file_write' }),
+      tool('verify_project', { semantic: 'verification', permission: 'verification' }),
+    ] }, context);
+    const readContext = { ...context, workspaceAvailable: false, readableResourcesAvailable: true, writableResourcesAvailable: false };
+    const readOnly = snapshot(registry, readContext);
+    const writable = snapshot(registry, { ...readContext, writableResourcesAvailable: true });
+    expect(readOnly.tools.map(item => item.id)).toEqual(['read_directory']);
+    expect(writable.tools.map(item => item.id)).toEqual(['read_directory', 'write_directory']);
+    expect(readOnly.tools.map(item => item.id)).toEqual(['read_directory']);
+    expect(writable.get('verify_project')).toBeUndefined();
+    expect(snapshot(registry, { ...context, readableResourcesAvailable: false, writableResourcesAvailable: false }).tools.map(item => item.id))
+      .toEqual(['verify_project']);
+  });
+
+  it.each(['readableResourcesAvailable', 'writableResourcesAvailable'] as const)('rejects forged %s availability before invoking pack factories', field => {
+    const factory = vi.fn(); const registry = new ToolRegistry();
+    expect(() => registry.registerPack({ id: 'resources', tools: factory }, { ...context, [field]: 'true' } as never)).toThrow('availability context');
+    expect(factory).not.toHaveBeenCalled();
+  });
+
   it('uses a frozen context copy for factories and visibility callbacks', () => {
     const registry = new ToolRegistry();
     const factory = vi.fn((input: ToolAvailabilityContext) => {

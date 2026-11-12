@@ -6,7 +6,7 @@ import type { ToolInvocationContext } from './host-context';
 import type { ToolId } from '../../shared/tool-id';
 export type { ToolId } from '../../shared/tool-id';
 export type ToolSource = 'builtin' | 'trusted_plugin';
-export type ToolSemantic = 'workspace_read' | 'workspace_change' | 'verification' | 'generic';
+export type ToolSemantic = 'workspace_read' | 'workspace_change' | 'file_output' | 'verification' | 'external_call' | 'generic';
 export type ToolContextRetention = 'evictable_read' | 'durable_fact' | 'full';
 export type ToolContextFormat = 'file_chunk' | 'result_list' | 'opaque';
 export type ToolExecutionStatus = 'succeeded' | 'failed' | 'cancelled' | 'unknown';
@@ -18,7 +18,11 @@ export interface ToolAvailabilityContext {
   readonly sessionId?: string;
   readonly runId?: string;
   readonly workspaceAvailable: boolean;
+  readonly readableResourcesAvailable?: boolean;
+  readonly writableResourcesAvailable?: boolean;
   readonly verificationAvailable: boolean;
+  /** Set only when the composition root supplies an exact output gate. */
+  readonly fileOutputAvailable?: boolean;
   readonly toolCalls: 'verified' | 'unverified' | 'unavailable';
 }
 
@@ -35,7 +39,8 @@ export interface ToolError {
 /** Business facts for the coordinator, not fields for the restricted audit log. */
 export type ToolFact =
   | { readonly kind: 'workspace_change'; readonly changeId: string; readonly path: string;
-      readonly status: ChangeApplyStatus }
+      readonly status: ChangeApplyStatus; readonly scopeId?: string; readonly targetId?: string;
+      readonly primaryExecution?: boolean; readonly primaryPath?: string }
   | { readonly kind: 'verification'; readonly verificationId: string;
       readonly status: Exclude<VerificationStatus, 'not_run'>; readonly exitCode: number | null;
       readonly fingerprint: string; readonly logId: string | null; readonly truncated: boolean };

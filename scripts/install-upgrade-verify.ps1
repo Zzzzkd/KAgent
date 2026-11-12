@@ -6,15 +6,17 @@
 # root it created. The upgrade source is either an older installer or, when no
 # baseline is given, the same installer installed over itself.
 #
-# The data oracle is a session and a message written into the dedicated user
-# data directory before the upgrade. After the upgraded build has run, that
-# record must still be there and the schema version must have advanced.
+# The data oracle seeds records in the dedicated user data directory before
+# the upgrade. After the upgraded build has run, those records and change
+# evidence must survive, the schema must equal the current
+# source version, and a new intact backup must preserve the baseline shape.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Installer,
   [Parameter(Mandatory = $true)][string]$TestParent,
   [string]$BaselineInstaller,
   [switch]$DowngradeBeforeUpgrade,
+  [ValidateSet(10, 19, 22)][int]$BaselineSchema = 10,
   [switch]$PreflightOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -54,10 +56,45 @@ function Wait-ProcessExit($Process, [int]$TimeoutMs) {
   $Process.Refresh()
   return $Process.ExitCode
 }
-function Get-UserDataFacts([string]$Mode) {
-  $output = & node $helper $Mode $userData 2>&1
-  if ($LASTEXITCODE -ne 0) { throw "inspect-userdata $Mode failed: $output" }
-  return ($output | Out-String | ConvertFrom-Json)
+function Get-UserDataFacts([string]$Mode, [string]$Argument) {
+  $helperArguments = @($helper, $Mode, $userData)
+  if ($Argument) { $helperArguments += $Argument }
+  # Redirect both native streams directly. PowerShell 5.1 otherwise converts
+  # stderr into NativeCommandError and Stop can discard the actual assertion.
+  $start = New-Object System.Diagnostics.ProcessStartInfo
+  $start.FileName = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $start.Arguments = ($helperArguments | ForEach-Object {
+    $quoted = [regex]::Replace([string]$_, '(\\*)"', '$1$1\"')
+    '"' + [regex]::Replace($quoted, '(\\+)$', '$1$1') + '"'
+  }) -join ' '
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+  $start.RedirectStandardOutput = $true
+  $start.RedirectStandardError = $true
+  $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+  $start.StandardErrorEncoding = [Text.Encoding]::UTF8
+  $process = New-Object System.Diagnostics.Process
+  $process.StartInfo = $start
+  try {
+    if (-not $process.Start()) { throw 'Cannot start the data oracle' }
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(60000)) {
+      $process.Kill()
+      [void]$process.WaitForExit(5000)
+      throw 'Data oracle timed out after 60 seconds'
+    }
+    $output = $stdoutTask.GetAwaiter().GetResult()
+    $errorOutput = $stderrTask.GetAwaiter().GetResult()
+    $code = $process.ExitCode
+    if ($code -ne 0) {
+      Save-Evidence "$Mode-oracle-failure.json" @{ mode = $Mode; exitCode = $code; stdout = $output; stderr = $errorOutput }
+      throw "inspect-userdata $Mode failed (exit $code).`nSTDOUT:`n$output`nSTDERR:`n$errorOutput"
+    }
+    if ($errorOutput) { [Console]::Error.WriteLine($errorOutput) }
+    return ($output | ConvertFrom-Json)
+  } finally { $process.Dispose() }
 }
 function Install-Build([string]$Path, [string]$Label) {
   $process = Start-Process -FilePath $Path -ArgumentList "/S /currentuser /D=$install" -PassThru -WindowStyle Hidden
@@ -102,6 +139,9 @@ function Invoke-LaunchSmoke([string]$Label) {
 $Installer = (Get-Item -LiteralPath $Installer).FullName
 $TestParent = (Get-Item -LiteralPath $TestParent).FullName
 Assert-PlainDirectory $TestParent
+if (-not $PreflightOnly -and -not $BaselineInstaller -and -not $DowngradeBeforeUpgrade) { throw 'Specify BaselineInstaller or DowngradeBeforeUpgrade to prepare legacy records' }
+if ($BaselineInstaller -and $DowngradeBeforeUpgrade) { throw 'Choose either BaselineInstaller or DowngradeBeforeUpgrade' }
+if ($PSBoundParameters.ContainsKey('BaselineSchema') -and -not $DowngradeBeforeUpgrade) { throw 'BaselineSchema requires DowngradeBeforeUpgrade' }
 if ($BaselineInstaller) { $BaselineInstaller = (Get-Item -LiteralPath $BaselineInstaller).FullName }
 Assert-NoPackagedProcess
 if (@(Get-KAgentInstallation).Count -ne 0) { throw 'Existing KAgent installation found; refusing to touch it' }
@@ -114,6 +154,7 @@ $preflight = @{
   baselineInstaller = $BaselineInstaller
   baselineSha256 = if ($BaselineInstaller) { (Get-FileHash -LiteralPath $BaselineInstaller -Algorithm SHA256).Hash } else { $null }
   downgradeBeforeUpgrade = [bool]$DowngradeBeforeUpgrade
+  baselineSchema = if ($DowngradeBeforeUpgrade) { $BaselineSchema } else { $null }
   testParent = $TestParent; existingInstallations = 0; existingPackagedProcesses = 0; date = (Get-Date).ToString('o')
 }
 if ($PreflightOnly) { $preflight | ConvertTo-Json -Depth 6; Write-Output 'Upgrade preflight passed; no files or installation changed.'; return }
@@ -149,14 +190,15 @@ try {
     Write-Output "Baseline installed: schema=$($baselineFacts.schemaVersion) legacySessions=$($baselineFacts.legacySessions)"
   } elseif ($DowngradeBeforeUpgrade) {
     # No older installer is available: install the current build, roll its
-    # database back to the phase-two schema, and let the real migration path
-    # run again during the upgrade.
+    # database back to the requested fixture, and run the real migration path.
+    # v22 restores the old tool permission CHECK while retaining output/FK data.
+    # v19 also removes v20 metadata; v10 keeps the legacy CLI behavior.
     $baselineInstall = Install-Build $Installer 'baseline'
     Invoke-LaunchSmoke 'baseline'
     $seeded = Get-UserDataFacts 'seed'
-    $downgraded = Get-UserDataFacts 'downgrade'
+    $downgraded = Get-UserDataFacts 'downgrade' ([string]$BaselineSchema)
     $baselineFacts = Get-UserDataFacts 'inspect'
-    if ($baselineFacts.schemaVersion -ne 10) { throw "Downgrade did not reach the phase-two schema: $($baselineFacts.schemaVersion)" }
+    if ($baselineFacts.schemaVersion -ne $BaselineSchema) { throw "Downgrade did not reach schema ${BaselineSchema}: $($baselineFacts.schemaVersion)" }
     if ($baselineFacts.legacySessions -lt 1 -or $baselineFacts.legacyMessages -lt 1) { throw 'Baseline record was not written' }
     Save-Evidence 'baseline.json' @{ install = $baselineInstall; facts = $baselineFacts; seeded = $seeded; downgraded = $downgraded }
     Write-Output "Baseline prepared: schema=$($baselineFacts.schemaVersion) legacySessions=$($baselineFacts.legacySessions)"
@@ -169,24 +211,23 @@ try {
   Save-Evidence 'upgrade.json' @{ install = $upgradeInstall; facts = $upgradedFacts }
   Write-Output "Upgraded: schema=$($upgradedFacts.schemaVersion) legacySessions=$($upgradedFacts.legacySessions) backups=$($upgradedFacts.backups.Count)"
 
-  $failures = @()
-  if ($upgradedFacts.legacySessions -lt 1) { $failures += 'The session written before the upgrade is gone' }
-  if ($upgradedFacts.legacyMessages -lt 1) { $failures += 'The message written before the upgrade is gone' }
-  if ($baselineFacts) {
-    if ($upgradedFacts.schemaVersion -le $baselineFacts.schemaVersion) { $failures += "Schema did not advance: $($baselineFacts.schemaVersion) -> $($upgradedFacts.schemaVersion)" }
-    if ($upgradedFacts.counts.sessions -lt $baselineFacts.counts.sessions) { $failures += 'Session count dropped across the upgrade' }
-    if ($upgradedFacts.counts.messages -lt $baselineFacts.counts.messages) { $failures += 'Message count dropped across the upgrade' }
-    if ($upgradedFacts.backups.Count -lt 1) { $failures += 'No pre-migration backup was kept' }
-  }
-  if ($failures.Count -ne 0) { throw ($failures -join '; ') }
+  $verifiedFacts = Get-UserDataFacts 'verify' (Join-Path $evidence 'baseline.json')
+  Save-Evidence 'upgrade.json' @{ install = $upgradeInstall; facts = $verifiedFacts }
+  Write-Output "Upgrade data oracle passed: schema=$($verifiedFacts.upgradeVerification.expectedSchemaVersion) baseline=$($verifiedFacts.upgradeVerification.baselineSchemaVersion)"
 
   # Uninstall and confirm the machine is left clean.
   Assert-NoPackagedProcess
-  $retryUninstaller = Join-Path ([IO.Path]::GetTempPath()) ("kagent-upgrade-uninstall-{0}.exe" -f $token)
+  # Retain the test-owned retry uninstaller and its identity, including on failure.
+  $retryUninstaller = Join-Path $evidence ("kagent-upgrade-uninstall-{0}.exe" -f $token)
   Copy-Item -LiteralPath $uninstaller -Destination $retryUninstaller -Force
+  Save-Evidence 'uninstaller-retained.json' @{
+    source = $uninstaller; path = $retryUninstaller
+    bytes = (Get-Item -LiteralPath $retryUninstaller).Length; sha256 = (Get-FileHash -LiteralPath $retryUninstaller -Algorithm SHA256).Hash
+  }
   $attempts = @()
   $code = 1
   foreach ($attempt in @(1, 2)) {
+    Assert-NoPackagedProcess
     $process = Start-Process -FilePath $retryUninstaller -ArgumentList '/S /currentuser' -PassThru -WindowStyle Hidden
     $code = Wait-ProcessExit $process 120000
     $deadline = (Get-Date).AddSeconds(120)
@@ -202,7 +243,6 @@ try {
   $remaining = @(Get-KAgentInstallation)
   $success = $code -eq 0 -and -not (Test-Path -LiteralPath $install) -and $remaining.Count -eq 0
   Save-Evidence 'uninstalled.json' @{ exitCode = $code; attempts = $attempts; success = $success; installDirectoryRemains = (Test-Path -LiteralPath $install); registrations = $remaining; userDataRetained = (Test-Path -LiteralPath (Join-Path $userData 'kagent.sqlite')) }
-  Remove-Item -LiteralPath $retryUninstaller -Force -ErrorAction SilentlyContinue
   if (-not $success) { throw 'Uninstall incomplete; test root and evidence retained for inspection' }
   Write-Output "Upgrade regression verified. Evidence retained: $evidence"
 } catch {

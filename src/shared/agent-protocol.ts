@@ -1,7 +1,7 @@
 /** Phase-two run facts. Text chunks use messageId/chunkSeq instead of this durable seq. */
 export const RUN_EVENT_SCHEMA_VERSION = 1 as const;
 
-export type ToolPermission = 'read' | 'file_write' | 'verification';
+export type ToolPermission = 'read' | 'file_write' | 'verification' | 'external_call';
 export type RunStatus = 'queued' | 'running' | 'awaiting_approval' | 'verifying'
   | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 export type RunTerminalStatus = Extract<RunStatus, 'completed' | 'failed' | 'cancelled' | 'interrupted'>;

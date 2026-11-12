@@ -2,8 +2,8 @@
   "version": "2.0.0",
   "spec_name": "builtin-tool-runtime",
   "total": 12,
-  "completed": 11,
-  "current_task": "T-012",
+  "completed": 12,
+  "current_task": null,
   "tasks": [
     {
       "id": "T-001",
@@ -309,7 +309,7 @@
       "depends_on": [
         "T-011"
       ],
-      "status": "in_progress",
+      "status": "completed",
       "files_created": [
         "tests/unit/tools/builtins.test.ts",
         "tests/tool-runtime.tsconfig.json",
@@ -334,9 +334,49 @@
         ".claude/blade-spec/builtin-tool-runtime/design.md"
       ],
       "started_at": "2026-11-10T11:59:34.7535174+08:00",
-      "completed_at": null,
-      "result": "六个工具与生产路径迁移完成；全量 983 项中 968 通过、0 失败、15 跳过，类型检查、新测试显式类型检查、构建、runtime、入口守卫、评测夹具、SQLite 探针和响应式通过。交互首屏 p95 278ms 超过原 200ms 门槛；相同 Chromium 和夹具下 HEAD 渲染对照为 182ms。保留 T-012 进行中，未使用旧安装包或跳过项宣称通过。报告和开发/测试文档已同步。",
+      "completed_at": "2026-11-10T18:10:40.790Z",
+      "result": "2026-11-11由P4-00按原标准收口：当前源码9/9完整交付门禁通过，1219/1234通过、0失败、15可选跳过；历史首屏p95=109ms<=200，面板42/输入16ms，流式16.0ms按原阈值通过。新包实际v10兼容及v19→20升级、旧事实/备份/包摘要与卸载均通过。历史失败证据保留；GUI、真实模型和公开发布未验边界单列。",
       "validation": {
+        "closure_report": "docs/第四阶段/P4-00-收尾记录.md",
+        "delivery": {
+          "passed": true,
+          "evidence": "output/phase4-preflight/delivery/delivery-manifest.json",
+          "failed_gates": [],
+          "skipped_gates": []
+        },
+        "vitest": {
+          "total": 1234,
+          "passed": 1219,
+          "failed": 0,
+          "skipped": 15,
+          "evidence": "output/phase4-preflight/delivery/vitest.json"
+        },
+        "history_first_paint": {
+          "p95_ms": 109,
+          "budget_ms": 200,
+          "browser": "Chromium 156.0.8078.4"
+        },
+        "streaming": {
+          "p95_ms": 16,
+          "budget_ms": 16,
+          "evidence": "output/phase4-preflight/performance/stream-final/ui-benchmark-results.json"
+        },
+        "runtime": {
+          "passed": true,
+          "evidence": "output/phase4-preflight/runtime/results.json"
+        },
+        "build": {
+          "passed": true,
+          "evidence": "output/phase4-preflight/build-final.log"
+        },
+        "installer": {
+          "passed": true,
+          "evidence": "output/phase4-preflight/installation-manifest.json"
+        }
+      },
+      "remaining": [],
+      "updated_at": "2026-11-10T18:10:40.790Z",
+      "historical_validation": {
         "vitest": {
           "total": 983,
           "passed": 968,
@@ -373,10 +413,8 @@
           "browser": "Chromium 156.0.8078.4"
         }
       },
-      "remaining": [
-        "定位并处理当前渲染历史首屏相对 HEAD 的性能回归，按原 200ms 阈值重跑交互与交付门禁；安装升级和真实桌面按钮验收的本轮未执行边界继续单独记录。"
-      ],
-      "updated_at": "2026-11-10T04:22:23.778Z"
+      "historical_result": "六个工具与生产路径迁移完成；全量 983 项中 968 通过、0 失败、15 跳过，类型检查、新测试显式类型检查、构建、runtime、入口守卫、评测夹具、SQLite 探针和响应式通过。交互首屏 p95 278ms 超过原 200ms 门槛；相同 Chromium 和夹具下 HEAD 渲染对照为 182ms。保留 T-012 进行中，未使用旧安装包或跳过项宣称通过。报告和开发/测试文档已同步。"
     }
-  ]
+  ],
+  "updated_at": "2026-11-10T18:10:40.790Z"
 }

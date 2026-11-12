@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
 
 /** Commands for the current session, separate from the title's session switcher. */
-export function SessionActions({ onOpenHistory }: { onOpenHistory: () => void }): React.JSX.Element {
+export function SessionActions({ onOpenHistory, onOpenDirectories, onOpenSkills, onOpenMcp }: { onOpenHistory: () => void; onOpenDirectories?: () => void; onOpenSkills?: () => void; onOpenMcp?: () => void }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -24,12 +24,26 @@ export function SessionActions({ onOpenHistory }: { onOpenHistory: () => void })
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus()
         } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-          event.preventDefault(); menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+          event.preventDefault()
+          const items = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+          const index = items.indexOf(document.activeElement as HTMLButtonElement)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+          items[next]?.focus()
         }
       }}>
       <button type="button" className="session-menu-item" role="menuitem" onClick={() => {
         setOpen(false); trigger.current?.focus(); onOpenHistory()
       }}><Icon name="clock" size={14} />操作记录</button>
+      {onOpenDirectories && <button type="button" className="session-menu-item" role="menuitem" onClick={() => {
+        setOpen(false); trigger.current?.focus(); onOpenDirectories()
+      }}><Icon name="folder" size={14} />目录授权…</button>}
+      {onOpenSkills && <button type="button" className="session-menu-item" role="menuitem" onClick={() => {
+        setOpen(false); trigger.current?.focus(); onOpenSkills()
+      }}><Icon name="cube" size={14} />本地技能…</button>}
+      {onOpenMcp && <button type="button" className="session-menu-item" role="menuitem" onClick={() => {
+        setOpen(false); trigger.current?.focus(); onOpenMcp()
+      }}><Icon name="message" size={14} />文档服务…</button>}
     </div>}
   </div>
 }

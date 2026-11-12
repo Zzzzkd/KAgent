@@ -210,14 +210,14 @@ describe('reasoning effort wiring', () => {
     expect(style).toMatch(/\.effort-card\s*\{[^}]*position:\s*absolute/);
     expect(style).toMatch(/\.effort-card\s*\{[^}]*bottom:\s*calc\(100%/);
     expect(style).toMatch(/\.effort-card\s*\{[^}]*width:\s*256px/);
-    expect(style).toMatch(/\.effort-card-level\s*\{[^}]*font-size:\s*var\(--fs-3\)/);
+    expect(style).toMatch(/\.effort-trigger,\s*\.effort-card,\s*\.model-menu\s*\{[^}]*font-family:\s*var\(--composer-toolbar-font\);[^}]*font-size:\s*var\(--composer-toolbar-font-size\);[^}]*font-weight:\s*var\(--fw-regular\)/);
     expect(style).not.toContain('.effort-clear');
     expect(style).toMatch(/\.effort-slider-wrap::before\s*\{[\s\S]*?var\(--effort-fill/);
     expect(style).toMatch(/\.effort-slider::-webkit-slider-thumb\s*\{[^}]*border-radius:\s*50%/);
     expect(style).toMatch(/@media \(max-width: 900px\)[\s\S]*?\.effort-trigger-effort \{ display: none/);
     expect(style).toContain('.effort-trigger-effort');
     expect(style).toMatch(/\.effort-trigger\s*\{[\s\S]*?background:\s*transparent/);
-    expect(style).toMatch(/\.effort-trigger-model\s*\{[\s\S]*?font-weight:\s*400/);
+    expect(style).toMatch(/\.effort-trigger-model\s*\{[^}]*font-weight:\s*var\(--fw-regular\)/);
     expect(style).toContain('.model-menu-title');
     expect(style).not.toContain('.model-trigger');
   });

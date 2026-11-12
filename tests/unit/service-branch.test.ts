@@ -16,7 +16,7 @@ function fakeSession(partial: { id: string; workspace: string }): Session {
 }
 
 function setup(sessions: Session[]) {
-  const backend = { listSessions: vi.fn(async () => sessions) };
+  const backend = { listSessions: vi.fn(async () => sessions), authorizeWorkspace: vi.fn((root: string) => Workspace.bind(root)) };
   const service = new ApplicationService(backend as unknown as ApplicationBackend, {} as never, vi.fn());
   return { service, backend };
 }
@@ -35,7 +35,7 @@ describe('ApplicationService session branch', () => {
     const ctx = setup([fakeSession({ id: 's1', workspace: 'C:\\work' })]);
     await expect(ctx.service.getSessionBranch('s1')).resolves.toEqual({ name: 'main', detached: false });
     expect(Workspace.bind).toHaveBeenCalledWith('C:\\work');
-    expect(readGitBranch).toHaveBeenCalledWith('C:\\work');
+    expect(readGitBranch).toHaveBeenCalledWith('C:\\work', expect.objectContaining({ root: 'C:\\work' }));
   });
   it('hides the chip when the checkout cannot be read instead of raising an error', async () => {
     vi.mocked(Workspace.bind).mockRejectedValue(new Error('LINK_NOT_ALLOWED'));

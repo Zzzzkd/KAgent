@@ -3,7 +3,7 @@ import { constants, type Dir } from 'node:fs';
 import * as path from 'node:path';
 import { TextDecoder } from 'node:util';
 import { createHash } from 'node:crypto';
-import { DEFAULT_IGNORED_DIRECTORIES, Workspace, WorkspaceError, asWorkspaceError } from '../workspace/workspace';
+import { DEFAULT_IGNORED_DIRECTORIES, Workspace, WorkspaceError, asWorkspaceError, inspectDirectoryEntry } from '../workspace/workspace';
 
 export const LIMITS = Object.freeze({ maxFileBytes: 1024 * 1024, maxResults: 200, maxEntries: 10000, maxSearchMs: 2000, maxQueryLength: 256, maxLineLength: 500 });
 export interface FileEntry { path: string; type: 'file' | 'directory' }
@@ -17,7 +17,10 @@ function checkpoint(options: OperationOptions): void {
   if (options.signal?.aborted) { const error = new Error('Operation cancelled'); error.name = 'AbortError'; throw error; }
   if (options.deadline !== undefined && Date.now() >= options.deadline) throw new WorkspaceError('TIMEOUT', 'Operation timed out');
 }
-function operationError(error: unknown): Error {
+function operationError(error: unknown, options: OperationOptions): Error {
+  // Live scope guards may reject concurrently with stop; preserve cancellation
+  // when the caller's signal has already ended the operation.
+  if (options.signal?.aborted) checkpoint(options);
   return error instanceof Error && error.name === 'AbortError' ? error : asWorkspaceError(error);
 }
 
@@ -29,7 +32,7 @@ function validateLimit(n: number | undefined, max: number): number {
 function ignored(name: string): boolean { return DEFAULT_IGNORED_DIRECTORIES.some(x => x.toLowerCase() === name.toLowerCase()); }
 function relativePath(root: string, target: string): string { return path.relative(root, target).split(path.sep).join('/'); }
 
-type DirectorySnapshot = { relative: string; target: string; dev: number; ino: number };
+type DirectorySnapshot = { relative: string; target: string; dev: bigint; ino: bigint };
 
 // fs.Dir does not expose a portable handle for fstat. Path snapshots are a best-effort
 // check, not an atomic directory-handle-relative traversal or an OS sandbox.
@@ -37,9 +40,10 @@ async function verifyDirectory(workspace: Workspace, snapshot: DirectorySnapshot
   checkpoint(options);
   const target = await workspace.resolve(snapshot.relative);
   checkpoint(options);
-  const stat = await fs.lstat(target);
+  const stat = await fs.lstat(target, { bigint: true });
   checkpoint(options);
-  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== snapshot.dev || stat.ino !== snapshot.ino) {
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.ino <= 0n || stat.dev < 0n ||
+      stat.dev !== 0n && snapshot.dev !== 0n && stat.dev !== snapshot.dev || stat.ino !== snapshot.ino) {
     throw new WorkspaceError('IO_ERROR', 'Directory changed during traversal');
   }
 }
@@ -48,9 +52,10 @@ async function openDirectory(workspace: Workspace, relative: string, options: Op
   checkpoint(options);
   const target = await workspace.resolve(relative);
   checkpoint(options);
-  const stat = await fs.lstat(target);
+  const stat = await fs.lstat(target, { bigint: true });
   checkpoint(options);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new WorkspaceError('NOT_DIRECTORY', 'Not a directory');
+  if (stat.ino <= 0n || stat.dev < 0n) throw new WorkspaceError('IO_ERROR', 'Directory identity is unavailable');
   const snapshot = { relative, target, dev: stat.dev, ino: stat.ino };
   const dir = await fs.opendir(target);
   try { checkpoint(options); await verifyDirectory(workspace, snapshot, options); checkpoint(options); }
@@ -70,13 +75,16 @@ export async function listFiles(workspace: Workspace, directory = '', limit?: nu
       checkpoint(options);
       if (++scanned > LIMITS.maxEntries) { reason = 'entry_limit'; break; }
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory()) || (entry.isDirectory() && ignored(entry.name))) continue;
+      const relative = relativePath(workspace.root, path.join(snapshot.target, entry.name));
+      try { await inspectDirectoryEntry(workspace, snapshot.target, entry.name); }
+      catch (error) { if (error instanceof WorkspaceError && error.code === 'ACCESS_DENIED') continue; throw error; }
       if (results.length === max) { reason = 'result_limit'; break; }
-      results.push({ path: relativePath(workspace.root, path.join(snapshot.target, entry.name)), type: entry.isDirectory() ? 'directory' : 'file' });
+      results.push({ path: relative, type: entry.isDirectory() ? 'directory' : 'file' });
     }
     await verifyDirectory(workspace, snapshot, options);
     checkpoint(options);
     return reason ? { results, truncated: true, reason } : { results, truncated: false };
-  } catch (error) { throw operationError(error); }
+  } catch (error) { throw operationError(error, options); }
 }
 
 /** Reads bounded, valid UTF-8 text only. Never follows a final symlink where O_NOFOLLOW is supported. */
@@ -107,8 +115,11 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
     let bytes = 0;
     while (bytes < buffer.length) {
       checkpoint(options);
+      await workspace.resolve(file);
+      checkpoint(options);
       const result = await handle.read(buffer, bytes, buffer.length - bytes, bytes);
       checkpoint(options);
+      await workspace.resolve(file);
       if (!result.bytesRead) break;
       bytes += result.bytesRead;
     }
@@ -137,8 +148,12 @@ export async function readFile(workspace: Workspace, file: string, options: Oper
         current.ino !== opened.ino || (currentDevComparable && current.dev !== opened.dev)) {
       throw new WorkspaceError('IO_ERROR', 'File path or content changed during read');
     }
+    await handle.close();
+    handle = undefined;
+    await workspace.resolve(file);
+    checkpoint(options);
     return text;
-  } catch (error) { throw operationError(error); }
+  } catch (error) { throw operationError(error, options); }
   finally { await handle?.close(); }
 }
 
@@ -212,8 +227,10 @@ export async function searchFiles(workspace: Workspace, options: { query: string
       for await (const entry of dir) {
         checkpoint(control);
         if (++scanned > LIMITS.maxEntries) { reason = 'entry_limit'; break; }
-        if (entry.isSymbolicLink()) continue;
+        if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile()) || entry.isDirectory() && ignored(entry.name)) continue;
         const relative = relativePath(workspace.root, path.join(target, entry.name));
+        try { await inspectDirectoryEntry(workspace, target, entry.name); }
+        catch (error) { if (error instanceof WorkspaceError && error.code === 'ACCESS_DENIED') continue; throw error; }
         if (entry.isDirectory()) { if (!ignored(entry.name)) queue.push(relative); continue; }
         if (!entry.isFile()) continue;
         if (options.mode === 'name') {
@@ -266,5 +283,5 @@ export async function searchFiles(workspace: Workspace, options: { query: string
       }
     }
     return await finish(reason);
-  } catch (error) { throw operationError(error); }
+  } catch (error) { throw operationError(error, control); }
 }

@@ -16,9 +16,23 @@ import {
 /** The commands the renderer answers, because it owns sessions and settings. */
 const RENDERER_COMMANDS = new Set<WindowCommand>(['new_session', 'open_settings']);
 
-/** The overlay colours for the current system theme. */
+/** The overlay colours for the current application appearance. */
 export function overlayColors(): { color: string; symbolColor: string } {
   return nativeTheme.shouldUseDarkColors ? DARK_OVERLAY : LIGHT_OVERLAY;
+}
+
+function applyTitleBarTheme(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  try { window.setTitleBarOverlay(overlayColors()); }
+  catch { /* The window closed while the theme changed. */ }
+}
+
+/** Restore a stored appearance, falling back to the system for unknown values. */
+export function applyAppearanceTheme(window: BrowserWindow, value: unknown): void {
+  nativeTheme.themeSource = value === 'light' || value === 'dark' ? value : 'system';
+  // Refresh immediately as well as on `updated`: an explicit light/system
+  // choice can leave shouldUseDarkColors unchanged and emit no change event.
+  applyTitleBarTheme(window);
 }
 
 /**
@@ -33,19 +47,13 @@ export function removeApplicationMenu(): void {
 }
 
 /**
- * Keep the window controls in step with the system theme.
+ * Keep the window controls in step with the application appearance.
  *
- * The renderer follows the system light and dark setting, so the controls
- * have to follow it too; otherwise the overlay would paint a band of the
- * wrong colour across the header.
+ * nativeTheme follows either the user's explicit choice or the system. The
+ * controls share the renderer appearance, including later system changes.
  */
-function followSystemTheme(window: BrowserWindow): void {
-  const apply = (): void => {
-    if (window.isDestroyed()) return;
-    const colors = overlayColors();
-    try { window.setTitleBarOverlay(colors); }
-    catch { /* The window closed while the theme changed. */ }
-  };
+function followAppearanceTheme(window: BrowserWindow): void {
+  const apply = (): void => { applyTitleBarTheme(window); };
   nativeTheme.on('updated', apply);
   window.once('closed', () => { nativeTheme.off('updated', apply); });
 }
@@ -117,7 +125,7 @@ export function installWindowShortcuts(window: BrowserWindow): void {
  */
 export function installWindowChrome(window: BrowserWindow): void {
   removeApplicationMenu();
-  followSystemTheme(window);
+  followAppearanceTheme(window);
   installWindowShortcuts(window);
 }
 

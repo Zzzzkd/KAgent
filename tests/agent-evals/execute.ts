@@ -6,6 +6,8 @@ import path from 'node:path';
 import { DesktopBackend } from '../../src/main/app/backend';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets, type ResolvedModel } from '../../src/main/app/model-config';
 import { createProductVerificationSetup } from '../../src/main/execution/product-verification';
+import { PermissionService } from '../../src/main/permissions/permission-service';
+import type { ResourceAuthority } from '../../src/main/permissions/resource-authority';
 import { SecretStore } from '../../src/main/security/secret-store';
 import { SqliteStore } from '../../src/main/storage/sqlite';
 import type { AppEvent, RunHistoryItem } from '../../src/shared/api';
@@ -93,16 +95,19 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
       windowsHide: true, encoding: 'utf8', timeout: 30_000 });
   if (materializer.error || materializer.status !== 0) throw new Error('fixture_materialization_failed');
   const before = snapshot(workspace);
-  const store = new SqliteStore(path.join(root, 'data.db'));
-  const secrets = new SecretStore(safeStorage, path.join(root, 'unused-secret.bin'));
+  const userData = path.join(root, 'userData');
+  mkdirSync(userData);
+  const permissions = new PermissionService({ userData, installPaths: [runtimePath] });
+  const store = new SqliteStore(path.join(userData, 'data.db'));
+  const secrets = new SecretStore(safeStorage, path.join(userData, 'unused-secret.bin'));
   let verificationSetup: ReturnType<typeof createProductVerificationSetup>;
   let backend: DesktopBackend;
   try {
-    verificationSetup = createProductVerificationSetup({ enabled: true, store, userData: root,
+    verificationSetup = createProductVerificationSetup({ enabled: true, store, userData, permissions,
       appPath: projectRoot, resourcesPath: projectRoot, isPackaged: false, runtimePath });
     if (!verificationSetup) throw new Error('verification_unavailable');
-    backend = new DesktopBackend(store, secrets, path.join(root, 'settings.json'), () => {},
-      () => model, verificationSetup);
+    backend = new DesktopBackend(store, secrets, path.join(userData, 'settings.json'), () => {},
+      () => model, verificationSetup, permissions);
   } catch (error) { store.close(); throw error; }
   const session = await backend.createSession(workspace, model.profileId);
   const traceFile = path.join(root, 'events.jsonl');
@@ -157,7 +162,11 @@ async function oneRun(input: { fixture: EvalCase; repetition: number; root: stri
       const check = store.runs.begin({ sessionId: session.id, requestId: randomUUID(),
         content: 'Independent evaluation verification', modelProfileSnapshot: JSON.stringify({
           profileId: model.profileId, model: model.model, baseURL: model.baseURL }) }).run;
+      const authority = (backend as unknown as { authority(): ResourceAuthority }).authority();
+      const scope = await authority.primary(session.id, workspace);
+      authority.storeRunSnapshot(check.id, session.id, scope, 'independent-evaluation-verification-v1');
       const outcome = await setup.service.execute({ runId: check.id, profileId: setup.profileIds[0],
+        assertCurrent: () => authority.assertRun(scope, check.id),
         requestApproval: async request => ({ approvalId: request.approvalId,
           proposalVersion: request.proposalVersion, decision: 'approved', scope: 'once' }) });
       if (outcome.status === 'not_run') throw new Error('independent_verification_not_run');

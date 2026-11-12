@@ -18,7 +18,6 @@ export function GeneralSection(props: GeneralSectionProps): React.JSX.Element {
     <header className="settings-head">
       <div className="settings-head-text">
         <h1 id="settings-general-title">常规</h1>
-        <p>查看这台机器上的运行状态与数据存放方式。</p>
       </div>
     </header>
     <div className="settings-card">
@@ -52,7 +51,6 @@ export function GeneralSection(props: GeneralSectionProps): React.JSX.Element {
       <div className="settings-fact settings-preference-row">
         <div>
           <div className="settings-fact-label">运行时间线</div>
-          <p className="settings-fact-help">在每轮回复下方显示对应运行的工具、审批和验证过程；没有回复时显示在该条提问下方。</p>
         </div>
         <button type="button" role="switch" aria-checked={props.showRunTimelines}
           aria-label="显示运行时间线" className={`provider-switch ${props.showRunTimelines ? 'on' : ''}`}

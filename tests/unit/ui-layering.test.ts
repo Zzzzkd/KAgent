@@ -51,8 +51,8 @@ describe('settings page frame', () => {
     expect(blocks('.provider-detail').join('')).toMatch(/min-width:\s*0/);
   });
 
-  it('marks the selected provider without painting focus rings', () => {
-    expect(blocks('.provider-item.selected').join('')).toMatch(/background:\s*var\(--bg-selected\)/);
+  it('marks the selected model with the neutral selection surface', () => {
+    expect(blocks('.provider-item.selected').join('')).toMatch(/background:\s*var\(--bg-selected-soft\)/);
     expect(blocks(':focus').join('')).toMatch(/outline:\s*none/);
     expect(blocks('.provider-item:focus-visible')).toEqual([]);
     expect(blocks('.provider-field input:focus')).toEqual([]);
@@ -81,11 +81,10 @@ describe('settings markup wiring', () => {
     expect(page).not.toContain('aria-modal');
   });
 
-  it('keeps the model section in the reference layout', () => {
+  it('keeps the saved-model navigation beside the editable form', () => {
     expect(modelSection).toContain('className="provider-card"');
-    expect(modelSection).toContain('aria-label="供应商列表"');
-    expect(modelSection).toContain('模型列表');
-    expect(modelSection).toContain('API 格式');
+    expect(modelSection).toContain('aria-label="已添加的模型"');
+    expect(modelSection).toContain('className="provider-detail"');
     // The save button submits the provider form from inside the page.
     expect(modelSection).toContain('id="model-profile-form"');
     expect(modelSection).toContain('type="submit"');
@@ -98,8 +97,8 @@ describe('quiet window chrome', () => {
   it('draws no line under the title bar', () => {
     const header = blocks('.topbar').join('');
     expect(header).not.toMatch(/border-bottom/);
-    // The strip still shields the system controls from scrolled content.
-    expect(header).toMatch(/background:\s*var\(--bg-app\)/);
+    // Backgrounds belong to the content below the clear window title bar.
+    expect(header).toMatch(/background:\s*transparent/);
     expect(header).toMatch(/position:\s*sticky/);
   });
 
@@ -134,8 +133,10 @@ describe('sidebar continuity across views', () => {
     expect(css).toMatch(/--rail-height:\s*var\(--topbar-height\)/);
     const rail = blocks('.rail').join('');
     expect(rail).toMatch(/height:\s*var\(--rail-height\)/);
-    // No top padding: otherwise the brand mark hangs below the slimmer strip.
-    expect(blocks('.sidebar').join('')).toMatch(/padding:\s*0\s+var\(--space-2\)/);
+    // Navigation backgrounds start below the rail, which stays at window y=0.
+    expect(blocks('.sidebar').join('')).toMatch(/margin-top:\s*var\(--topbar-height\)/);
+    expect(rail).toMatch(/position:\s*absolute/);
+    expect(rail).toMatch(/top:\s*0/);
   });
 });
 
@@ -165,8 +166,8 @@ describe('window title bar safe area', () => {
     expect(header).toMatch(/height:\s*var\(--topbar-height\)/);
     expect(header).toMatch(/position:\s*sticky/);
     expect(header).toMatch(/top:\s*0/);
-    // Opaque, so scrolled content cannot show through under the controls.
-    expect(header).toMatch(/background:\s*var\(--bg-app\)/);
+    // The header stays separate from the scrolling workspace below it.
+    expect(header).toMatch(/background:\s*transparent/);
     // Both halves of the strip keep dragging the window.
     expect(header).toMatch(/-webkit-app-region:\s*drag/);
     expect(blocks('.rail').join('')).toMatch(/-webkit-app-region:\s*drag/);

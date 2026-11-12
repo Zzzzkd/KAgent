@@ -1,0 +1,63 @@
+.turn-activity {
+  min-width: 0;
+  margin-bottom: var(--space-4);
+  color: var(--text-3);
+  font-size: var(--fs-2);
+  line-height: var(--lh-body);
+}
+.turn-activity > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--space-6);
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+}
+.turn-activity > summary::-webkit-details-marker { display: none; }
+.turn-activity > summary > svg,
+.turn-activity-row > svg { flex: none; }
+.turn-activity-chevron { display: inline-flex; flex: none; transition: transform var(--transition-fast); }
+.turn-activity[open] .turn-activity-chevron { transform: rotate(90deg); }
+.turn-activity > summary:hover { color: var(--text-1); }
+.turn-activity-updating { margin-left: var(--space-1); font-size: var(--fs-1); }
+.turn-activity-items { min-width: 0; }
+.turn-activity-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--space-6);
+}
+.turn-activity-operation { flex: none; }
+.turn-activity-file {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: var(--space-1);
+}
+.turn-activity-file > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-activity-file:hover:not(:disabled) { color: var(--text-1); text-decoration-color: currentColor; background: transparent; }
+.turn-activity-file:disabled { opacity: 1; cursor: default; text-decoration: none; }
+.turn-activity-dot { flex: none; width: var(--space-1); height: var(--space-1); margin-left: var(--space-1); border-radius: var(--radius-pill); background: var(--accent); }
+.turn-activity-row.is-reverted .turn-activity-dot { background: var(--text-placeholder); }
+.turn-activity-row.is-failed { color: var(--danger-text); }
+.turn-activity-command-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-activity-review { margin-left: var(--space-4); padding: var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-1); }
+.turn-activity-review:hover { color: var(--text-1); background: var(--bg-hover-soft); }
+.turn-activity > summary:focus-visible,
+.turn-activity button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: var(--space-1); }
+@media (prefers-reduced-motion: reduce) {
+  .turn-activity-chevron { transition: none; }
+}

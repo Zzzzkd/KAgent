@@ -1,10 +1,9 @@
-import { mkdtemp, realpath, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteStore } from '../../src/main/storage/sqlite';
-import { Workspace } from '../../src/main/workspace/workspace';
 import { ToolRegistry } from '../../src/main/tools/registry';
 import { ToolExecutor } from '../../src/main/tools/executor';
 import { WorkspaceToolPack } from '../../src/main/tools/builtins/workspace';
@@ -12,12 +11,16 @@ import { createToolHostContext } from '../../src/main/tools/host-context';
 import { createSqliteToolAudit } from '../../src/main/tools/audit';
 import type { FileChunk } from '../../src/main/tools/read-only';
 import type { RunEvent } from '../../src/shared/agent-protocol';
+import { PermissionService } from '../../src/main/permissions/permission-service';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
 async function setup() {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'kagent-runtime-')));
-  const workspace = await Workspace.bind(root);
+  const userData = path.join(root, 'userData');
+  await mkdir(userData);
+  const permissions = new PermissionService({ userData });
+  const workspace = await permissions.bindWorkspace(root);
   const store = new SqliteStore(':memory:');
   const session = store.createSession({ title: 'test', workspacePath: root });
   const run = store.runs.begin({ sessionId: session.id, requestId: randomUUID(), content: 'read', modelProfileSnapshot: '{}' }).run;
@@ -32,7 +35,7 @@ async function setup() {
   const executor = new ToolExecutor({ catalog, host });
   cleanup.push(async () => { catalog.dispose(); await registry.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
   let id = 0;
-  return { root, store, session, run, events, catalog, registry, controller, executor,
+  return { root, userData, store, session, run, events, catalog, registry, controller, executor,
     call: (name: string, args: unknown) => executor.execute({ id: `call-${++id}`, name, arguments: JSON.stringify(args) }) };
 }
 
@@ -73,4 +76,17 @@ it('does not expose workspace tools in a chat-only snapshot', async () => {
   const f = await setup();
   const catalog = f.registry.snapshot({ workspaceAvailable: false, verificationAvailable: false, toolCalls: 'unverified' });
   try { expect(catalog.definitions()).toEqual([]); } finally { catalog.dispose(); }
+});
+
+it('filters private storage from listing and search when a workspace is an ancestor', async () => {
+  const f = await setup();
+  await writeFile(path.join(f.userData, 'secret.txt'), 'private-needle');
+  await writeFile(path.join(f.root, 'visible.txt'), 'visible-needle');
+  expect((await f.call('list_files', {})).result).toMatchObject({ ok: true, value: { results: [{ path: 'visible.txt' }] } });
+  expect((await f.call('search_files', { query: 'needle', mode: 'text' })).result)
+    .toMatchObject({ ok: true, value: { results: [{ path: 'visible.txt', text: 'visible-needle' }] } });
+  expect((await f.call('search_files', { query: 'secret', mode: 'name' })).result)
+    .toMatchObject({ ok: true, value: { results: [] } });
+  expect((await f.call('read_file', { path: 'userData/secret.txt' })).result)
+    .toMatchObject({ ok: false, error: { code: 'access_denied' } });
 });

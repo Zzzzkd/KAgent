@@ -4,12 +4,11 @@ export function HelpSection(): React.JSX.Element {
   return <section className="settings-section" aria-labelledby="settings-help-title">
     <header className="settings-head"><div className="settings-head-text">
       <h1 id="settings-help-title">帮助与数据说明</h1>
-      <p>了解生成内容、执行结果和数据的保存方式。</p>
     </div></header>
     <div className="settings-card">
       <h2 className="settings-subtitle">生成内容与执行结果</h2>
       <p>助手回复由模型生成，可能有误。模型声称完成不代表操作已成功，请以工具、审批和验证的实际结果为准。</p>
-      <p>有文件修改时，对话中会显示改动卡片。也可从输入框工作区名称旁的「查看改动」查看任务改动、工作区全部改动和受管工作区。</p>
+      <p>每轮回复下方的改动卡片显示这一轮实际修改的文件。点击右上角的「会话改动」可查看整个会话的文件汇总，再进入「查看全部改动」核对详情、工作区全部改动和受管工作区。</p>
     </div>
     <div className="settings-card">
       <h2 className="settings-subtitle">添加文件</h2>

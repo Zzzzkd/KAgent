@@ -1,8 +1,12 @@
 import { spawn } from 'node:child_process';
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { GitService, gitEnv, hardenedArgs, type StatusEntry } from './git-service';
+import { GitService, gitEnv, type StatusEntry } from './git-service';
+import type { PermissionService } from '../permissions/permission-service';
+import { assertDirectoryIdentity, canonicalPathKey, captureDirectoryIdentity, safeRelativeParts } from '../permissions/resource-resolver';
+import { applicationWriteLease } from '../permissions/write-lease';
+import { readFile } from '../tools/read-only';
+import { Workspace, WorkspaceError } from './workspace';
 
 export interface GitExecResult { code: number; stdout: string; stderr: string }
 export type GitExecutor = (args: string[], cwd: string, timeoutMs?: number) => Promise<GitExecResult>;
@@ -84,7 +88,26 @@ function firstLine(text: string): string {
  * post-checkout hook would run repository code with the user's rights.
  */
 export class ManagedWorkspaceService {
-  constructor(private readonly git: GitService, private readonly exec: GitExecutor = defaultExecutor) {}
+  constructor(private readonly git: GitService, private readonly permissions: PermissionService,
+    private readonly exec: GitExecutor = defaultExecutor) {}
+
+  private async execute(source: Workspace, workspace: Workspace, args: readonly string[], timeoutMs?: number): Promise<GitExecResult> {
+    await source.resolve();
+    if (workspace !== source) await this.permissions.assertManagedWorkspace(workspace.root);
+    await workspace.resolve();
+    const checked = await this.git.commandArgs(workspace.root, args);
+    await source.resolve();
+    await workspace.resolve();
+    return this.exec(checked, workspace.root, timeoutMs);
+  }
+
+  private async assertMapping(sourceRoot: string, worktreeRoot: string, branch?: string): Promise<void> {
+    const source = await this.git.resolveRepository(sourceRoot);
+    const worktree = await this.git.resolveRepository(worktreeRoot);
+    if (source?.kind !== 'checkout' || worktree?.kind !== 'worktree' ||
+      canonicalPathKey(path.dirname(worktree.gitDir)) !== canonicalPathKey(path.join(source.gitDir, 'worktrees')) ||
+      (branch !== undefined && worktree.head?.name !== branch)) throw new Error('Managed Git mapping changed');
+  }
 
   /**
    * Create a managed worktree for a task. The source must be a plain checkout
@@ -101,55 +124,72 @@ export class ManagedWorkspaceService {
     if (isInsideManagedRoot(sourceRoot, worktreeRoot)) {
       return { kind: 'error', guidance: '受管工作区不能放在源仓库内部，已停止创建。' };
     }
-    const repository = await this.git.resolveRepository(sourceRoot);
-    if (!repository) return { kind: 'unavailable', reason: 'no-repository', guidance: '源目录不是 Git 仓库，无法创建受管工作区。' };
-    if (repository.kind !== 'checkout') {
-      return { kind: 'unsupported', reason: 'not-a-checkout', guidance: '源目录本身已是链接工作树，首批不支持在链接工作树上再创建受管工作区。' };
-    }
+    const release = await applicationWriteLease.acquire();
+    try {
+      const source = await this.permissions.bindWorkspace(sourceRoot);
+      await this.permissions.assertManagedDestination(managedRoot, worktreeRoot);
+      const parentIdentity = await captureDirectoryIdentity(path.dirname(worktreeRoot));
+      const repository = await this.git.resolveRepository(sourceRoot);
+      if (!repository) return { kind: 'unavailable', reason: 'no-repository', guidance: '源目录不是 Git 仓库，无法创建受管工作区。' };
+      if (repository.kind !== 'checkout') {
+        return { kind: 'unsupported', reason: 'not-a-checkout', guidance: '源目录本身已是链接工作树，首批不支持在链接工作树上再创建受管工作区。' };
+      }
 
-    // Uncommitted content is the user's own work: report it and stop.
-    const status = await this.git.status(sourceRoot);
-    if (status.kind !== 'ok') return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取源目录状态，未创建受管工作区。' };
-    if (status.value.length > 0) {
-      return { kind: 'source-dirty', entries: status.value,
-        guidance: '源目录有未提交内容，受管工作区不会复制这些改动。请先提交或暂存，或直接在该目录继续任务。' };
-    }
+      // Uncommitted content is the user's own work: report it and stop.
+      const status = await this.git.status(sourceRoot);
+      if (status.kind === 'unsupported') return { kind: 'unsupported', reason: 'external-filters', guidance: '仓库包含外部过滤器，未创建受管工作区。' };
+      if (status.kind !== 'ok') return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取源目录状态，未创建受管工作区。' };
+      if (status.value.length > 0) {
+        return { kind: 'source-dirty', entries: status.value,
+          guidance: '源目录有未提交内容，受管工作区不会复制这些改动。请先提交或暂存，或直接在该目录继续任务。' };
+      }
 
-    // A checkout filter would run an external program with repository content.
-    const filters = await this.exec([...hardenedArgs(), 'config', '--get-regexp', '^filter\\..+\\.driver$'], sourceRoot);
-    if (filters.code === 0 && filters.stdout.trim()) {
-      return { kind: 'unsupported', reason: 'external-filters', guidance: '仓库配置了外部 filter，检出可能执行外部程序，首批不支持创建受管工作区。' };
-    }
-    // Gitlinks mean submodules or nested repositories in the tree.
-    const tracked = await this.exec([...hardenedArgs(), 'ls-files', '--stage', '-z'], sourceRoot);
-    if (tracked.code !== 0) return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取仓库索引，未创建受管工作区。' };
-    if (tracked.stdout.split('\0').some(entry => /^160000 /.test(entry))) {
-      return { kind: 'unsupported', reason: 'submodules', guidance: '仓库包含子模块或嵌套仓库，首批不支持创建受管工作区。' };
-    }
+      // A checkout filter would run an external program with repository content.
+      const filters = await this.execute(source, source, ['config', '--local', '--no-includes', '--get-regexp', '^filter\\..+\\.(clean|smudge|process|driver)$']);
+      if (filters.code !== 0 && filters.code !== 1) throw new Error('Cannot inspect Git filter configuration');
+      if (filters.code === 0 && filters.stdout.trim()) {
+        return { kind: 'unsupported', reason: 'external-filters', guidance: '仓库配置了外部 filter，检出可能执行外部程序，首批不支持创建受管工作区。' };
+      }
+      // Gitlinks mean submodules or nested repositories in the tree.
+      const tracked = await this.execute(source, source, ['ls-files', '--stage', '-z']);
+      if (tracked.code !== 0) return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取仓库索引，未创建受管工作区。' };
+      if (tracked.stdout.split('\0').some(entry => /^160000 /.test(entry))) {
+        return { kind: 'unsupported', reason: 'submodules', guidance: '仓库包含子模块或嵌套仓库，首批不支持创建受管工作区。' };
+      }
 
-    if (fs.existsSync(worktreeRoot)) {
-      return { kind: 'error', guidance: '受管工作区路径已存在，未覆盖任何内容。' };
-    }
+      const head = await this.execute(source, source, ['rev-parse', 'HEAD']);
+      if (head.code !== 0 || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(head.stdout.trim())) {
+        return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取源目录提交，未创建受管工作区。' };
+      }
+      const baseCommit = input.startPoint ?? head.stdout.trim();
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(baseCommit)) throw new Error('Invalid managed base commit');
+      const branch = await this.uniqueBranch(source, managedBranchName(sessionId));
 
-    const head = await this.exec([...hardenedArgs(), 'rev-parse', 'HEAD'], sourceRoot);
-    if (head.code !== 0 || !/^[0-9a-f]{40,64}$/i.test(head.stdout.trim())) {
-      return { kind: 'unavailable', reason: 'git-failed', guidance: '无法读取源目录提交，未创建受管工作区。' };
-    }
-    const baseCommit = head.stdout.trim();
-    const branch = await this.uniqueBranch(sourceRoot, managedBranchName(sessionId));
-
-    // --no-checkout keeps the post-checkout hook from running; the reset that
-    // follows materialises the files without any hook.
-    const add = await this.exec([...hardenedArgs(), 'worktree', 'add', '--no-checkout', '-b', branch, worktreeRoot, input.startPoint ?? baseCommit], sourceRoot, WORKTREE_TIMEOUT_MS);
-    if (add.code !== 0) {
-      return { kind: 'error', guidance: `创建受管工作区失败：${firstLine(add.stderr)}` };
-    }
-    const reset = await this.exec([...hardenedArgs(), 'reset', '--hard'], worktreeRoot, WORKTREE_TIMEOUT_MS);
-    if (reset.code !== 0) {
-      await this.exec([...hardenedArgs(), 'worktree', 'remove', worktreeRoot], sourceRoot, WORKTREE_TIMEOUT_MS);
-      return { kind: 'error', guidance: `受管工作区内容检出失败：${firstLine(reset.stderr)}` };
-    }
-    return { kind: 'created', branch, root: worktreeRoot, baseCommit };
+      // --no-checkout keeps the post-checkout hook from running; the reset that
+      // follows materialises the files without any hook.
+      await this.permissions.assertManagedDestination(managedRoot, worktreeRoot);
+      await assertDirectoryIdentity(parentIdentity);
+      const addArgs = await this.git.commandArgs(sourceRoot, ['worktree', 'add', '--no-checkout', '-b', branch, worktreeRoot, baseCommit]);
+      await source.resolve();
+      await this.permissions.assertManagedDestination(managedRoot, worktreeRoot);
+      await assertDirectoryIdentity(parentIdentity);
+      const add = await this.exec(addArgs, sourceRoot, WORKTREE_TIMEOUT_MS);
+      if (add.code !== 0) {
+        return { kind: 'error', guidance: `创建受管工作区失败：${firstLine(add.stderr)}` };
+      }
+      await assertDirectoryIdentity(parentIdentity);
+      const createdIdentity = await captureDirectoryIdentity(worktreeRoot);
+      await this.permissions.registerManagedWorkspace(worktreeRoot);
+      await assertDirectoryIdentity(createdIdentity);
+      const created = await this.permissions.bindWorkspace(worktreeRoot);
+      await this.assertMapping(sourceRoot, worktreeRoot, branch);
+      const reset = await this.execute(source, created, ['reset', '--hard'], WORKTREE_TIMEOUT_MS);
+      if (reset.code !== 0) {
+        return { kind: 'error', guidance: `受管工作区内容检出失败，已保留现有目录供检查：${firstLine(reset.stderr)}` };
+      }
+      return { kind: 'created', branch, root: worktreeRoot, baseCommit };
+    } catch { return { kind: 'error', guidance: '资源身份或 Git 安全检查未通过，已停止创建并保留现有内容。' }; }
+    finally { release(); }
   }
 
   /**
@@ -163,49 +203,59 @@ export class ManagedWorkspaceService {
    */
   async planApplyBack(input: { worktreeRoot: string; sourceRoot: string; baseCommit: string }): Promise<ApplyBackPlan> {
     const { worktreeRoot, sourceRoot, baseCommit } = input;
-    const status = await this.git.status(worktreeRoot);
-    if (status.kind !== 'ok') {
-      return { worktreeRoot, sourceRoot, files: [], conflicts: [],
-        error: status.kind === 'unavailable' ? '受管工作区不是 Git 仓库。' : '无法读取受管工作区状态。' };
-    }
-    const sourceChanged = await this.changedSince(sourceRoot, baseCommit);
-    const paths = [...new Set(status.value.map(entry => entry.path))].sort();
-    const files: ApplyBackFile[] = [];
-    const conflicts: string[] = [];
-
-    for (const relativePath of paths) {
-      if (!isInsideManagedRoot(worktreeRoot, path.resolve(worktreeRoot, relativePath))) continue;
-      const base = await this.showFile(sourceRoot, baseCommit, relativePath);
-      const after = this.readWorktreeFile(worktreeRoot, relativePath);
-      const before = this.readSourceFile(sourceRoot, relativePath);
-      const operation: ApplyBackFile['operation'] = base === null ? 'create' : after === null ? 'delete' : 'modify';
-
-      let conflict: ApplyBackConflict | null = null;
-      if (beforeTextHasBinary(before ?? '') || beforeTextHasBinary(after ?? '')) {
-        conflict = 'binary';
-      } else if (sourceChanged.has(relativePath)) {
-        // The target moved since the worktree was created.
-        conflict = 'source-changed';
-      } else if (operation === 'create' && before !== null) {
-        // An untracked file with the same name already blocks the new file.
-        conflict = 'source-changed';
-      } else if (operation === 'delete' && before === null) {
-        conflict = 'source-missing';
+    try {
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(baseCommit)) throw new Error('Invalid managed base commit');
+      const source = await this.permissions.bindWorkspace(sourceRoot);
+      await this.permissions.assertManagedWorkspace(worktreeRoot);
+      const worktree = await this.permissions.bindWorkspace(worktreeRoot);
+      await this.assertMapping(sourceRoot, worktreeRoot);
+      const status = await this.git.status(worktreeRoot);
+      if (status.kind !== 'ok') {
+        return { worktreeRoot, sourceRoot, files: [], conflicts: [],
+          error: status.kind === 'unavailable' ? '受管工作区不是 Git 仓库。' : '无法读取受管工作区状态。' };
       }
-      if (conflict) conflicts.push(relativePath);
-      // A deletion is never applied automatically: removing a file from the
-      // target is the user's decision, exactly like an unapproved revert.
-      const blocked: ApplyBackFile['blocked'] = operation === 'delete' ? 'delete-unsupported' : null;
-      files.push({ relativePath, operation, before: before ?? '', after: after ?? '',
-        beforeHash: sha256(before ?? ''), afterHash: sha256(after ?? ''), conflict, blocked });
-    }
-    return { worktreeRoot, sourceRoot, files, conflicts };
+      const sourceChanged = await this.changedSince(source, baseCommit);
+      const paths = [...new Set(status.value.flatMap(entry => entry.origPath ? [entry.path, entry.origPath] : [entry.path]))].sort();
+      const files: ApplyBackFile[] = [];
+      const conflicts: string[] = [];
+
+      for (const relativePath of paths) {
+        safeRelativeParts(relativePath);
+        const base = await this.showFile(source, baseCommit, relativePath);
+        const after = await this.readPresent(worktree, relativePath);
+        const before = await this.readPresent(source, relativePath);
+        const operation: ApplyBackFile['operation'] = base === null ? 'create' : after === null ? 'delete' : 'modify';
+
+        let conflict: ApplyBackConflict | null = null;
+        if (beforeTextHasBinary(before ?? '') || beforeTextHasBinary(after ?? '')) {
+          conflict = 'binary';
+        } else if (sourceChanged.has(relativePath)) {
+          // The target moved since the worktree was created.
+          conflict = 'source-changed';
+        } else if (operation === 'create' && before !== null) {
+          // An untracked file with the same name already blocks the new file.
+          conflict = 'source-changed';
+        } else if (operation === 'delete' && before === null) {
+          conflict = 'source-missing';
+        }
+        if (conflict) conflicts.push(relativePath);
+        // A deletion is never applied automatically: removing a file from the
+        // target is the user's decision, exactly like an unapproved revert.
+        const blocked: ApplyBackFile['blocked'] = operation === 'delete' ? 'delete-unsupported' : null;
+        files.push({ relativePath, operation, before: before ?? '', after: after ?? '',
+          beforeHash: sha256(before ?? ''), afterHash: sha256(after ?? ''), conflict, blocked });
+      }
+      await source.resolve();
+      await this.permissions.assertManagedWorkspace(worktreeRoot);
+      await worktree.resolve();
+      return { worktreeRoot, sourceRoot, files, conflicts };
+    } catch { return { worktreeRoot, sourceRoot, files: [], conflicts: [], error: '资源身份、文件读取或 Git 基线校验失败，未生成应用计划。' }; }
   }
 
   /** Paths in the target that differ from the base commit, as git sees them. */
-  private async changedSince(sourceRoot: string, baseCommit: string): Promise<Set<string>> {
-    const result = await this.exec([...hardenedArgs(), 'diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', baseCommit, '--'], sourceRoot);
-    if (result.code !== 0) return new Set();
+  private async changedSince(source: Workspace, baseCommit: string): Promise<Set<string>> {
+    const result = await this.execute(source, source, ['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--name-only', '-z', baseCommit, '--']);
+    if (result.code !== 0) throw new Error('Cannot compare source to managed base');
     return new Set(result.stdout.split('\0').filter(Boolean));
   }
 
@@ -220,83 +270,118 @@ export class ManagedWorkspaceService {
     if (!isInsideManagedRoot(managedRoot, worktreeRoot)) {
       return { kind: 'refused', reason: 'outside-managed-root', guidance: '受管路径校验失败，已停止清理。' };
     }
-    if (!fs.existsSync(worktreeRoot)) {
-      const prune = await this.exec([...hardenedArgs(), 'worktree', 'prune'], sourceRoot);
-      return { kind: 'removed', branchRemoved: false, guidance: prune.code === 0 ? '受管工作区目录已不存在，已清理仓库记录。' : '受管工作区目录已不存在。' };
-    }
-    const status = await this.git.status(worktreeRoot);
-    if (status.kind !== 'ok') {
-      return { kind: 'refused', reason: 'git-failed', guidance: '无法读取受管工作区状态，未执行清理。' };
-    }
-    const pending: string[] = [];
-    for (const entry of status.value) {
-      const relativePath = entry.path;
-      if (!isInsideManagedRoot(worktreeRoot, path.resolve(worktreeRoot, relativePath))) continue;
-      const inWorktree = this.readWorktreeFile(worktreeRoot, relativePath);
-      const inSource = this.readSourceFile(sourceRoot, relativePath);
-      // A change that is already present in the target is not lost by removing
-      // the worktree; anything else would disappear with it.
-      if (inWorktree !== inSource) pending.push(relativePath);
-    }
-    if (pending.length > 0) {
-      return { kind: 'refused', reason: 'unapplied-changes',
-        guidance: `受管工作区还有没有应用回主目录的改动（${pending.join('、')}），直接清理会丢失成果。请先应用回主目录，或手动处理后再清理。` };
-    }
-    // Everything is already in the target. Resetting the tree back to the base
-    // commit makes the removal a plain, non-forced git operation; nothing that
-    // was verified as applied can be lost here.
-    await this.exec([...hardenedArgs(), 'reset', '--hard'], worktreeRoot, WORKTREE_TIMEOUT_MS);
-    await this.exec([...hardenedArgs(), 'clean', '-fdx'], worktreeRoot, WORKTREE_TIMEOUT_MS);
-    const remove = await this.exec([...hardenedArgs(), 'worktree', 'remove', worktreeRoot], sourceRoot, WORKTREE_TIMEOUT_MS);
-    if (remove.code !== 0) {
-      return { kind: 'refused', reason: 'git-failed', guidance: `移除受管工作区失败：${firstLine(remove.stderr)}` };
-    }
-    const branchDelete = await this.exec([...hardenedArgs(), 'branch', '-d', branch], sourceRoot);
-    await this.exec([...hardenedArgs(), 'worktree', 'prune'], sourceRoot);
-    return {
-      kind: 'removed',
-      branchRemoved: branchDelete.code === 0,
-      guidance: branchDelete.code === 0 ? '受管工作区与分支已清理。' : `受管工作区已清理，分支保留（可能尚未合并）：${firstLine(branchDelete.stderr)}`
-    };
+    const release = await applicationWriteLease.acquire();
+    try {
+      if (!/^kagent\/[A-Za-z0-9_-]{1,113}$/.test(branch)) throw new Error('Invalid managed branch');
+      const source = await this.permissions.bindWorkspace(sourceRoot);
+      await this.permissions.assertManagedWorkspace(worktreeRoot);
+      const worktree = await this.permissions.bindWorkspace(worktreeRoot);
+      const identity = await captureDirectoryIdentity(worktreeRoot);
+      await this.assertMapping(sourceRoot, worktreeRoot, branch);
+      const status = await this.git.status(worktreeRoot);
+      if (status.kind !== 'ok') {
+        return { kind: 'refused', reason: 'git-failed', guidance: '无法读取受管工作区状态，未执行清理。' };
+      }
+      // Ignored files must also be accounted for; only verified loose paths are cleaned.
+      const ignored = await this.execute(source, worktree, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z']);
+      if (ignored.code !== 0 || status.value.some(entry => entry.area === 'unmerged')) throw new Error('Cannot inspect cleanup candidates');
+      const pending: string[] = [];
+      const verified = new Map<string, string | null>();
+      const paths = new Set([...status.value.flatMap(entry => entry.origPath ? [entry.path, entry.origPath] : [entry.path]),
+        ...ignored.stdout.split('\0').filter(Boolean)]);
+      for (const relativePath of paths) {
+        safeRelativeParts(relativePath);
+        const inWorktree = await this.readPresent(worktree, relativePath);
+        const inSource = await this.readPresent(source, relativePath);
+        // A change that is already present in the target is not lost by removing
+        // the worktree; anything else would disappear with it.
+        if (inWorktree !== inSource) pending.push(relativePath);
+        verified.set(relativePath, inWorktree);
+      }
+      if (pending.length > 0) {
+        return { kind: 'refused', reason: 'unapplied-changes',
+          guidance: `受管工作区还有没有应用回主目录的改动（${pending.join('、')}），直接清理会丢失成果。请先应用回主目录，或手动处理后再清理。` };
+      }
+      // Everything is already in the target. Resetting the tree back to the base
+      // commit makes the removal a plain, non-forced git operation; nothing that
+      // was verified as applied can be lost here.
+      await assertDirectoryIdentity(identity);
+      for (const [relativePath, content] of verified) {
+        if (await this.readPresent(worktree, relativePath) !== content || await this.readPresent(source, relativePath) !== content)
+          throw new Error('Cleanup candidate changed');
+      }
+      await this.assertMapping(sourceRoot, worktreeRoot, branch);
+      const reset = await this.execute(source, worktree, ['reset', '--hard'], WORKTREE_TIMEOUT_MS);
+      if (reset.code !== 0) throw new Error('Managed reset failed');
+      await assertDirectoryIdentity(identity);
+      const loosePaths = [...new Set([...status.value.filter(entry => entry.area === 'untracked').map(entry => entry.path),
+        ...ignored.stdout.split('\0').filter(Boolean)])];
+      for (const relativePath of loosePaths) {
+        if (await this.readPresent(worktree, relativePath) !== verified.get(relativePath) ||
+          await this.readPresent(source, relativePath) !== verified.get(relativePath)) throw new Error('Cleanup candidate changed');
+        const clean = await this.execute(source, worktree, ['clean', '-fx', '--', relativePath], WORKTREE_TIMEOUT_MS);
+        if (clean.code !== 0) throw new Error('Managed clean failed');
+      }
+      await this.permissions.assertManagedWorkspace(worktreeRoot);
+      await assertDirectoryIdentity(identity);
+      await this.assertMapping(sourceRoot, worktreeRoot, branch);
+      const removeArgs = await this.git.commandArgs(sourceRoot, ['worktree', 'remove', worktreeRoot]);
+      await source.resolve();
+      await worktree.resolve();
+      await this.permissions.assertManagedWorkspace(worktreeRoot);
+      await assertDirectoryIdentity(identity);
+      const remove = await this.exec(removeArgs, sourceRoot, WORKTREE_TIMEOUT_MS);
+      if (remove.code !== 0) {
+        return { kind: 'refused', reason: 'git-failed', guidance: `移除受管工作区失败：${firstLine(remove.stderr)}` };
+      }
+      this.permissions.unregisterManagedWorkspace(worktreeRoot);
+      let branchDelete: GitExecResult;
+      try { branchDelete = await this.execute(source, source, ['branch', '-d', branch]); }
+      catch { return { kind: 'removed', branchRemoved: false, guidance: '受管工作区已移除；源目录身份复核失败，分支保留供检查。' }; }
+      return {
+        kind: 'removed',
+        branchRemoved: branchDelete.code === 0,
+        guidance: branchDelete.code === 0 ? '受管工作区与分支已清理。' : `受管工作区已清理，分支保留（可能尚未合并）：${firstLine(branchDelete.stderr)}`
+      };
+    } catch { return { kind: 'refused', reason: 'git-failed', guidance: '资源身份、文件读取或 Git 安全检查失败，已停止清理。' }; }
+    finally { release(); }
   }
 
   /** Pick a free branch name; a collision gets a numeric suffix instead of overwriting. */
-  private async uniqueBranch(root: string, base: string): Promise<string> {
+  private async uniqueBranch(source: Workspace, base: string): Promise<string> {
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const candidate = attempt === 0 ? base : `${base}-${attempt + 1}`;
-      const check = await this.exec([...hardenedArgs(), 'show-ref', '--verify', '--quiet', `refs/heads/${candidate}`], root);
-      if (check.code !== 0) return candidate;
+      const check = await this.execute(source, source, ['show-ref', '--verify', '--quiet', `refs/heads/${candidate}`]);
+      if (check.code === 1) return candidate;
+      if (check.code !== 0) throw new Error('Cannot inspect branch identity');
     }
     throw new Error('too many branch name collisions');
   }
 
   /** Content of a path at the base commit; null when the path did not exist. */
-  private async showFile(root: string, baseCommit: string, relativePath: string): Promise<string | null> {
-    const result = await this.exec([...hardenedArgs(), 'show', `${baseCommit}:${relativePath}`], root);
-    if (result.code !== 0) return null;
+  private async showFile(source: Workspace, baseCommit: string, relativePath: string): Promise<string | null> {
+    const listing = await this.execute(source, source, ['ls-tree', '-z', '--full-tree', baseCommit, '--', relativePath]);
+    if (listing.code !== 0) throw new Error('Cannot inspect base tree');
+    if (listing.stdout === '') return null;
+    if (!/^100(?:644|755) blob [a-f0-9]{40,64}\t[^\0]+\0$/i.test(listing.stdout)) throw new Error('Unsupported base file');
+    const result = await this.execute(source, source, ['show', `${baseCommit}:${relativePath}`]);
+    if (result.code !== 0) throw new Error('Cannot read base file');
     return result.stdout;
   }
 
-  private readWorktreeFile(worktreeRoot: string, relativePath: string): string | null {
-    return readBounded(path.resolve(worktreeRoot, relativePath));
-  }
-
-  private readSourceFile(sourceRoot: string, relativePath: string): string | null {
-    return readBounded(path.resolve(sourceRoot, relativePath));
+  private async readPresent(workspace: Workspace, relativePath: string): Promise<string | null> {
+    try { return await readFile(workspace, relativePath); }
+    catch (error) {
+      if (!(error instanceof WorkspaceError) || error.code !== 'NOT_FOUND') throw error;
+      // A missing final file is distinct from an inaccessible or linked parent.
+      await this.permissions.assertFileAccess(workspace.root, relativePath, 'create');
+      return null;
+    }
   }
 }
 
 function beforeTextHasBinary(content: string): boolean {
   return content.includes('\0');
-}
-
-function readBounded(target: string): string | null {
-  try {
-    const stat = fs.statSync(target);
-    if (!stat.isFile()) return null;
-    if (stat.size > 8 * 1024 * 1024) return null;
-    return fs.readFileSync(target, 'utf8');
-  } catch { return null; }
 }
 
 /** Fixed-argv git execution with the restricted environment; never a shell. */

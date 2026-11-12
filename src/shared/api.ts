@@ -1,4 +1,12 @@
-/** Derived from workspace: an empty workspace has no root, no file tools and no approval path. */
+import type { FileOutputView, FileOutputActionInput, FileOutputRecordInput } from './file-output';
+export type { FileOutputView, FileOutputActionInput, FileOutputRecordInput } from './file-output';
+import type { DirectoryScopeView, GrantDirectoryInput, NarrowDirectoryInput } from './directory-scopes';
+export type { DirectoryScopeView, GrantDirectoryInput, NarrowDirectoryInput } from './directory-scopes';
+import type { SkillSummary, SkillContent, SessionSkillSelection, SetSessionSkillInput } from './skills';
+export type { SkillSummary, SkillContent, SessionSkillSelection, SetSessionSkillInput } from './skills';
+import type { McpServiceView, SessionMcpView, SetSessionMcpInput, ExternalCallView, ExternalCallDecision } from './mcp';
+export type { McpServiceView, SessionMcpView, SetSessionMcpInput, ExternalCallView, ExternalCallDecision } from './mcp';
+/** An empty workspace has no project file access; exact user-selected output is separate. */
 export type SessionMode = 'workspace' | 'chat';
 /** Session-scoped approval policy. Only the trusted renderer may change it. */
 export type ApprovalMode = 'ask' | 'smart' | 'full';
@@ -93,16 +101,31 @@ export interface BranchInfo { name: string; detached: boolean }
 
 import type { RunEvent } from './agent-protocol';
 
+/** Exact line counts; absence means retained evidence cannot establish them. */
+export interface ChangeLineStats { added: number; removed: number }
 export interface SessionChangeSummary {
   changeId: string; runId: string; relativePath: string; operation: 'create' | 'modify';
   decision: string | null; status: string; beforeHash: string | null; afterHash: string;
   evidenceAvailable: boolean; createdAt: string;
+  /** Absent on old clients/rows; absence never establishes a target identity. */
+  targetId?: string | null;
+  scopeId?: string | null;
+  displayTarget?: string;
+  resourceKind?: 'workspace' | 'directory';
+  resourceLabel?: string;
+  targetState?: 'resolved' | 'legacy_unresolved';
+  revertedAt?: string | null;
+  lineStats?: ChangeLineStats | null;
+  /** Net counts for this target in the run/session, on the last effective record only. */
+  runFileStats?: ChangeLineStats | null;
+  sessionFileStats?: ChangeLineStats | null;
 }
 export interface ChangeDiffPage { available: boolean; diff: string; kind: 'exact' | 'full' | 'expired' }
 export type RevertOutcome =
   | { status: 'applied'; path: string }
   | { status: 'rejected' }
   | { status: 'conflict'; guidance: string }
+  | { status: 'unknown'; guidance: string }
   | { status: 'create-unsupported'; guidance: string }
   | { status: 'evidence-expired'; guidance: string };
 export interface WorkspaceStatusEntry { area: string; path: string; origPath?: string }
@@ -122,7 +145,11 @@ export interface SessionSearchInput { query: string; limit?: number; scope?: Ses
 export interface DraftView { text: string; revision: number }
 export interface SaveDraftInput { sessionId: string; text: string; /** null only when no draft exists yet. */ expectedRevision: number | null }
 
-export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown } | { type: 'audit_invalidated'; sessionId: string; requestId?: never };
+export type AppEvent = { type: string; sessionId: string; requestId: string; [key: string]: unknown }
+  | { type: 'audit_invalidated'; sessionId: string; requestId?: never }
+  | { type: 'directory_scopes_changed'; sessionId: string; requestId?: never }
+  | { type: 'external_call'; sessionId: string; runId: null; requestId?: never; call: ExternalCallView }
+  | { type: 'file_output'; sessionId: string; runId: null; requestId?: never; output: FileOutputView };
 export interface SendMessageInput { sessionId: string; content: string; images?: ImageAttachment[]; files?: FileAttachment[]; requestId: string;
   /** Set when the user explicitly continues an interrupted run; the new run links to it. */
   parentRunId?: string }
@@ -160,7 +187,7 @@ export interface ApplyBackPreview {
 }
 
 export interface ApplyBackOutcome {
-  status: 'applied' | 'rejected' | 'conflict' | 'nothing-to-apply';
+  status: 'applied' | 'rejected' | 'conflict' | 'nothing-to-apply' | 'unknown';
   applied: string[];
   skipped: string[];
   guidance: string;
@@ -173,10 +200,32 @@ export interface ProjectFileEntry { path: string; type: 'file' | 'directory' }
 export interface ProjectDirectory { entries: ProjectFileEntry[]; truncated: boolean }
 export interface ProjectFileInput { sessionId: string; path: string }
 export type ProjectFilePreview = { available: true; content: string } | { available: false; reason: 'binary' | 'too-large' };
+/** A main-process directory selection; workspace is display-only. */
+export interface DraftWorkspaceSelection { selectionId: string; workspace: string }
 export interface KAgentApi {
+  listSkills(): Promise<SkillSummary[]>;
+  importSkill(): Promise<SkillSummary | null>;
+  readSkill(skillId: string): Promise<SkillContent>;
+  getSessionSkills(sessionId: string): Promise<SessionSkillSelection>;
+  setSessionSkill(input: SetSessionSkillInput): Promise<SessionSkillSelection>;
+  getMcpService(): Promise<McpServiceView>;
+  testMcpService(): Promise<McpServiceView>;
+  getSessionMcp(sessionId: string): Promise<SessionMcpView>;
+  setSessionMcp(input: SetSessionMcpInput): Promise<SessionMcpView>;
+  listExternalCalls(sessionId: string): Promise<ExternalCallView[]>;
+  respondExternalCall(input: ExternalCallDecision): Promise<void>;
+  listDirectoryScopes(sessionId: string): Promise<DirectoryScopeView[]>;
+  grantDirectory(input: GrantDirectoryInput): Promise<DirectoryScopeView | null>;
+  narrowDirectory(input: NarrowDirectoryInput): Promise<DirectoryScopeView>;
+  listFileOutputs(sessionId: string): Promise<FileOutputView[]>;
+  actFileOutput(input: FileOutputActionInput): Promise<FileOutputView>;
+  revealFileOutput(input: FileOutputRecordInput): Promise<void>;
+  requestOutputRestore(input: FileOutputRecordInput): Promise<FileOutputView>;
   listSessions(): Promise<Session[]>;
-  /** Creates an unbound session, or a session in an existing project. */
-  createSession(projectId?: string | null): Promise<Session>;
+  /** Creates a session only when submitted, using either a project or a native directory selection. */
+  createSession(projectId?: string | null, workspaceSelectionId?: string): Promise<Session>;
+  /** Selects a draft workspace without creating a persisted session. Null means cancelled. */
+  selectDraftWorkspace(): Promise<DraftWorkspaceSelection | null>;
   listMessages(sessionId: string): Promise<Message[]>;
   listAudit(sessionId: string): Promise<AuditSummary>;
   listRunHistory(sessionId: string): Promise<RunHistoryItem[]>;
@@ -233,6 +282,8 @@ export interface KAgentApi {
   getRecoverySummary(sessionId: string): Promise<RecoverySummary>;
   updateSessionMeta(input: UpdateSessionMetaInput): Promise<Session>;
   listProjects(): Promise<Array<{ id: string; displayName: string; canonicalRoot: string; lastOpenedAt: string | null }>>;
+  /** Renames the persisted project label without changing its directory. */
+  updateProjectName(input: { projectId: string; displayName: string }): Promise<void>;
   getPreference(key: string): Promise<unknown>;
   setPreference(key: string, value: unknown): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<void>;

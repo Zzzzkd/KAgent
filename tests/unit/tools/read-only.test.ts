@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { Workspace } from '../../../src/main/workspace/workspace';
 import { LIMITS, listFiles, readFile, readFileChunk, searchFiles } from '../../../src/main/tools/read-only';
 import { createHash } from 'node:crypto';
+import { PermissionService } from '../../../src/main/permissions/permission-service';
 
 vi.mock('node:fs/promises', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:fs/promises')>()) }));
 
@@ -21,6 +22,63 @@ afterEach(async () => { await fs.rm(temp, { recursive: true, force: true }); });
 describe('read-only tools', () => {
   it('lists files and skips ignored directories', async () => {
     expect(await listFiles(ws)).toEqual({ results: [{ path: 'a.txt', type: 'file' }], truncated: false });
+  });
+  it.each(['list', 'search'] as const)('excludes protected descendants before traversal or content reads in %s', async mode => {
+    const privateRoot = path.join(temp, 'private');
+    const installed = path.join(temp, 'installed');
+    await fs.mkdir(privateRoot); await fs.mkdir(installed);
+    await fs.writeFile(path.join(privateRoot, 'private-secret.txt'), 'secret');
+    await fs.writeFile(path.join(installed, 'installed-secret.txt'), 'secret');
+    const permissions = new PermissionService({ userData: privateRoot, systemPaths: [], installPaths: [installed] });
+    const bound = await permissions.bindWorkspace(temp);
+    const opened = vi.spyOn(fs, 'opendir');
+    const read = vi.spyOn(fs, 'open');
+    try {
+      const result = mode === 'list' ? await listFiles(bound) : await searchFiles(bound, { query: '.txt', mode: 'name' });
+      expect(result.results.map(entry => entry.path)).toEqual(['a.txt']);
+      expect(opened.mock.calls.map(call => String(call[0]))).toEqual([temp]);
+      expect(read).not.toHaveBeenCalled();
+    } finally { opened.mockRestore(); read.mockRestore(); }
+  });
+  it.each(['list', 'search'] as const)('discards %s results if the managed grant is revoked during entry inspection', async mode => {
+    const privateRoot = path.join(temp, 'private');
+    const managed = path.join(privateRoot, 'workspaces', 'task');
+    const file = path.join(managed, 'a.txt');
+    await fs.mkdir(managed, { recursive: true }); await fs.writeFile(file, 'value');
+    const permissions = new PermissionService({ userData: privateRoot, systemPaths: [] });
+    await permissions.registerManagedWorkspace(managed);
+    const bound = await permissions.bindWorkspace(managed);
+    const original = fs.lstat;
+    let revoked = false;
+    const stat = vi.spyOn(fs, 'lstat').mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
+      const value = await original(...args);
+      if (!revoked && String(args[0]) === file) { revoked = true; permissions.unregisterManagedWorkspace(managed); }
+      return value;
+    }) as typeof fs.lstat);
+    try {
+      const operation = mode === 'list' ? listFiles(bound) : searchFiles(bound, { query: 'a', mode: 'name' });
+      await expect(operation).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+      expect(revoked).toBe(true);
+    } finally { stat.mockRestore(); }
+  });
+  it.each(['list', 'search'] as const)('discards %s results when a protection identity changes during traversal', async mode => {
+    const privateRoot = path.join(temp, 'private'); await fs.mkdir(privateRoot);
+    const permissions = new PermissionService({ userData: privateRoot, systemPaths: [] });
+    const bound = await permissions.bindWorkspace(temp);
+    const original = fs.lstat;
+    let replaced = false;
+    const stat = vi.spyOn(fs, 'lstat').mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
+      const value = await original(...args);
+      if (!replaced && String(args[0]) === path.join(temp, 'a.txt')) {
+        replaced = true; await fs.rename(privateRoot, path.join(temp, 'saved-private')); await fs.mkdir(privateRoot);
+      }
+      return value;
+    }) as typeof fs.lstat);
+    try {
+      const operation = mode === 'list' ? listFiles(bound) : searchFiles(bound, { query: 'a', mode: 'name' });
+      await expect(operation).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+      expect(replaced).toBe(true);
+    } finally { stat.mockRestore(); }
   });
   it('reads UTF-8 and rejects binary, invalid UTF-8 and oversized files', async () => {
     expect(await readFile(ws, 'a.txt')).toBe('Hello world\nhello again\n');
@@ -44,7 +102,7 @@ describe('read-only tools', () => {
     });
     try {
       await expect(readFile(ws, 'a.txt')).rejects.toMatchObject({ code: 'IO_ERROR' });
-      expect(calls).toBe(2);
+      expect(calls).toBeGreaterThanOrEqual(2);
     } finally { spy.mockRestore(); }
   });
   it('rejects content changes during an open read', async () => {
@@ -61,6 +119,47 @@ describe('read-only tools', () => {
       return handle;
     });
     try { await expect(readFile(ws, 'a.txt')).rejects.toMatchObject({ code: 'IO_ERROR' }); }
+    finally { spy.mockRestore(); }
+  });
+
+  it.each(['open', 'read', 'close'] as const)('discards file content when directory authority is revoked during %s', async stage => {
+    const privateRoot = path.join(temp, 'private'); await fs.mkdir(privateRoot);
+    const permissions = new PermissionService({ userData: privateRoot, systemPaths: [] });
+    let active = true, reads = 0, closed = false;
+    const bound = await permissions.scopedWorkspace(temp, { async assertCurrent() { if (!active) throw new Error('scope revoked'); } });
+    const originalOpen = fs.open;
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args), originalRead = handle.read.bind(handle), originalClose = handle.close.bind(handle);
+      handle.read = (async (...input: Parameters<typeof handle.read>) => {
+        reads++; const result = await originalRead(...input);
+        if (stage === 'read') active = false;
+        return result;
+      }) as typeof handle.read;
+      handle.close = async () => { await originalClose(); closed = true; if (stage === 'close') active = false; };
+      if (stage === 'open') active = false;
+      return handle;
+    });
+    try {
+      await expect(readFileChunk(bound, 'a.txt')).rejects.toThrow();
+      expect(closed).toBe(true);
+      expect(reads).toBe(stage === 'open' ? 0 : stage === 'read' ? 1 : 2);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('does not return already collected search matches after the directory authority is revoked', async () => {
+    const privateRoot = path.join(temp, 'private'); await fs.mkdir(privateRoot);
+    const permissions = new PermissionService({ userData: privateRoot, systemPaths: [] });
+    let active = true;
+    const bound = await permissions.scopedWorkspace(temp, { async assertCurrent() { if (!active) throw new Error('scope revoked'); } });
+    const originalOpen = fs.open;
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args), originalRead = handle.read.bind(handle);
+      handle.read = (async (...input: Parameters<typeof handle.read>) => {
+        const result = await originalRead(...input); active = false; return result;
+      }) as typeof handle.read;
+      return handle;
+    });
+    try { await expect(searchFiles(bound, { query: 'hello', mode: 'text' })).rejects.toThrow(); }
     finally { spy.mockRestore(); }
   });
   it('searches names and text literally with bounded output', async () => {

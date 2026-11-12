@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SqliteStore } from '../storage/sqlite';
-import { Workspace } from '../workspace/workspace';
+import type { PermissionService } from '../permissions/permission-service';
 import { ArtifactStore, type LogWriter } from './artifact-store';
 import { createVerificationProfile, verificationArgv, verificationFingerprint,
   type ProfileInput, type VerificationProfile } from './profiles';
-import { createSourceSnapshot, sourceStillMatches, type SnapshotEntry, type SourceSnapshot } from './snapshot';
+import { createSourceSnapshot, isSafeSnapshotRelative, sourceStillMatches, type SnapshotEntry, type SourceSnapshot } from './snapshot';
 import { runWindowsVerification, type WindowsRunnerOptions, type WindowsRunResult } from './windows-adapter';
 import type { VerificationRecord, VerificationScope } from '../storage/verification-store';
 
@@ -26,6 +26,7 @@ export interface RegisteredVerification {
   prepareDependencies?: (snapshotRoot: string) => Promise<string>;
 }
 export interface VerificationServiceOptions {
+  permissions: PermissionService;
   store: SqliteStore; artifacts: ArtifactStore; stagingParent: string;
   helperPath: string; expectedHelperDigest: string; sandboxPolicyVersion: string;
   runner?: (options: WindowsRunnerOptions) => Promise<WindowsRunResult>;
@@ -49,15 +50,21 @@ export class VerificationService {
 
   async register(input: ProfileInput, workspaceRoot: string, entries: SnapshotEntry[],
     prepareDependencies?: RegisteredVerification['prepareDependencies']): Promise<VerificationProfile> {
-    const root = (await Workspace.bind(workspaceRoot)).root;
+    const workspace = await this.options.permissions.bindWorkspace(workspaceRoot);
+    const root = workspace.root;
     if (input.kind === 'vitest' && !prepareDependencies || input.kind === 'node_test' && prepareDependencies)
       throw new TypeError('Invalid dependency preparation');
-    const profile = await createVerificationProfile(input);
     const selected = entries.map(entry => ({ ...entry }));
+    for (const entry of selected) {
+      if (!isSafeSnapshotRelative(entry.relativePath)) throw new TypeError('Invalid verification source');
+      await workspace.resolve(entry.relativePath);
+    }
+    const profile = await createVerificationProfile(input);
     const names = new Set(selected.map(entry => entry.relativePath.toLowerCase()));
     if (!profile.testPaths.every(name => names.has(name.toLowerCase())) ||
         (profile.runnerConfigPath && !names.has(profile.runnerConfigPath.toLowerCase())))
       throw new TypeError('Verification inputs missing from selected snapshot');
+    await this.options.permissions.assertWorkspace(root);
     this.profiles.set(profile.id, { profile, workspaceRoot: root, entries: selected, prepareDependencies });
     return profile;
   }
@@ -75,6 +82,7 @@ export class VerificationService {
   }
 
   async execute(input: { runId: string; profileId: string; signal?: AbortSignal;
+    assertCurrent: () => Promise<void> | void;
     requestApproval: (request: VerificationApprovalRequest) => Promise<VerificationApprovalResponse>;
     /** Trusted policy hook: non-null auto-approves without a user-facing card. */
     autoApprove?: () => { policy: 'full_access' } | null }): Promise<VerificationServiceOutcome> {
@@ -82,16 +90,29 @@ export class VerificationService {
     const selected = this.profiles.get(input.profileId);
     const run = this.options.store.runs.get(input.runId);
     const session = run && this.options.store.getSession(run.sessionId);
-    if (!selected || !run || !session?.workspacePath ||
+    if (typeof input.assertCurrent !== 'function' || !selected || !run || !session?.workspacePath ||
         selected.workspaceRoot.toLowerCase() !== path.resolve(session.workspacePath).toLowerCase() ||
         ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.status))
       throw new TypeError('Invalid verification request');
+    const assertCurrent = async () => {
+      if (input.signal?.aborted) throw new Error('Verification cancelled');
+      await input.assertCurrent();
+      await this.options.permissions.assertWorkspace(selected.workspaceRoot);
+      await input.assertCurrent();
+      const currentRun = this.options.store.runs.get(input.runId);
+      const currentSession = currentRun && this.options.store.getSession(currentRun.sessionId);
+      if (input.signal?.aborted || !currentRun || currentRun.sessionId !== run.sessionId ||
+          !currentSession?.workspacePath || path.resolve(currentSession.workspacePath).toLowerCase() !== selected.workspaceRoot.toLowerCase() ||
+          ['completed', 'failed', 'cancelled', 'cancelling', 'interrupted'].includes(currentRun.status)) {
+        throw new Error('Verification authorization expired');
+      }
+    };
     executionBusy = true;
     let snapshot: SourceSnapshot | undefined;
     let writer: LogWriter | undefined;
     let record: VerificationRecord | undefined;
     try {
-      if (input.signal?.aborted) throw new Error('Verification cancelled');
+      await assertCurrent();
       const { profile } = selected;
       const current = await createVerificationProfile({ projectId: profile.projectId, kind: profile.kind,
         runtimePath: profile.runtimePath, runtimeVersion: profile.runtimeVersion,
@@ -103,8 +124,10 @@ export class VerificationService {
       if (current.digest !== profile.digest) throw new Error('Verification runtime changed');
       // Freeze source bytes before asking for approval. A reused approval may cover
       // another code revision, but never a changed executable test configuration.
-      snapshot = await createSourceSnapshot({ workspaceRoot: selected.workspaceRoot,
-        stagingParent: this.options.stagingParent, entries: selected.entries, signal: input.signal });
+      await assertCurrent();
+      snapshot = await createSourceSnapshot({ permissions: this.options.permissions, workspaceRoot: selected.workspaceRoot,
+        stagingParent: this.options.stagingParent, entries: selected.entries, signal: input.signal, assertCurrent });
+      await assertCurrent();
       const configHash = sha(JSON.stringify(snapshot.files
         .filter(file => profile.kind === 'vitest' &&
           ['vitest.config.mjs', 'package.json', 'pnpm-lock.yaml'].includes(file.relativePath))
@@ -135,6 +158,7 @@ export class VerificationService {
               projectId: profile.projectId, profileId: profile.id, profileDigest: profile.digest,
               commandSummary: this.commandSummary(profile), runtimeVersion: profile.runtimeVersion,
               timeoutMs: profile.timeoutMs, network: 'disabled', outputPolicy: 'private-log-10mib-7d' });
+            await assertCurrent();
           } catch (error) {
             this.options.store.verifications.decide(approval.id, proposalVersion, 'cancelled');
             this.options.store.runs.append(input.runId, { type: 'approval_resolved', approvalId: approval.id, decision: 'cancelled' });
@@ -156,6 +180,7 @@ export class VerificationService {
         }
       }
       if (input.signal?.aborted) return { status: 'not_run', approvalId: approval.id };
+      await assertCurrent();
       const fingerprint = verificationFingerprint(snapshot.manifestHash, profile, this.options.sandboxPolicyVersion);
       const profileSnapshot = JSON.stringify({ id: profile.id, projectId: profile.projectId,
         kind: profile.kind, digest: profile.digest, commandSummary: this.commandSummary(profile), runtimeVersion: profile.runtimeVersion,
@@ -167,11 +192,12 @@ export class VerificationService {
       writer = this.options.artifacts.beginLog(input.runId, record.id);
       if (this.options.store.runs.get(input.runId)?.status !== 'cancelling')
         this.options.store.runs.append(input.runId, { type: 'run_status', status: 'verifying' });
+      await assertCurrent();
       const result = await this.runner({ helperPath: this.options.helperPath,
-        expectedHelperDigest: this.options.expectedHelperDigest, profile,
+        expectedHelperDigest: this.options.expectedHelperDigest, profile, assertCurrent,
         signal: input.signal, onLog: bytes => writer!.append(bytes),
-        prepareSnapshot: folder => this.copySnapshot(snapshot!, folder, selected) });
-      const currentSource = await sourceStillMatches(selected.workspaceRoot, snapshot);
+        prepareSnapshot: folder => this.copySnapshot(snapshot!, folder, selected, assertCurrent) });
+      const currentSource = await assertCurrent().then(() => sourceStillMatches(selected.workspaceRoot, snapshot!, this.options.permissions)).catch(() => false);
       const currentRuntime = await this.runtimeStillMatches(profile);
       const status: Exclude<VerificationRecord['status'], 'not_run' | 'running'> = !currentSource || !currentRuntime ? 'stale'
         : result.status === 'cancelled' ? 'cancelled'
@@ -208,21 +234,27 @@ export class VerificationService {
     }
   }
 
-  private async copySnapshot(snapshot: SourceSnapshot, folder: string, selected: RegisteredVerification): Promise<void> {
+  private async copySnapshot(snapshot: SourceSnapshot, folder: string, selected: RegisteredVerification,
+    assertCurrent: () => Promise<void>): Promise<void> {
+    await assertCurrent();
     const destination = path.join(folder, 'snapshot');
     if (selected.prepareDependencies) {
       // The pinned importer creates the destination and its internal links.
       // Project files are copied only after the dependency graph is verified.
       const digest = await selected.prepareDependencies(destination);
+      await assertCurrent();
       if (digest !== selected.profile.dependencyDigest) throw new Error('Dependency digest changed');
     } else await mkdir(destination, { recursive: true });
     for (const file of snapshot.files) {
+      await assertCurrent();
       const target = path.join(destination, ...file.relativePath.split('/'));
       await mkdir(path.dirname(target), { recursive: true });
       const bytes = await readFile(path.join(snapshot.sourceRoot, ...file.relativePath.split('/')));
       if (createHash('sha256').update(bytes).digest('hex') !== file.hash) throw new Error('Snapshot changed');
+      await assertCurrent();
       await writeFile(target, bytes, { flag: 'wx' });
     }
+    await assertCurrent();
   }
 
   private async runtimeStillMatches(profile: VerificationProfile): Promise<boolean> {
@@ -259,7 +291,7 @@ export class VerificationService {
     if (!profile || !await this.runtimeStillMatches(profile)) return 'stale';
     const snapshot: SourceSnapshot = { root: '', sourceRoot: '', scratchRoot: '',
       files, manifestHash: record.sourceManifestHash };
-    return await sourceStillMatches(session.workspacePath, snapshot) ? record.status : 'stale';
+    return await sourceStillMatches(session.workspacePath, snapshot, this.options.permissions) ? record.status : 'stale';
   }
 
   readLogExcerpt(runId: string, verificationId: string): string {

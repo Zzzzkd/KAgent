@@ -108,6 +108,7 @@
   --border: var(--p-gray-200);
   --border-strong: var(--p-gray-300);
   --border-subtle: var(--p-gray-100);
+  --focus-ring: var(--text-3);
 
   --accent: var(--p-blue-600);
   --accent-hover: var(--p-blue-700);
@@ -135,7 +136,7 @@
   --btn-secondary-fg: var(--text-2);
   --btn-secondary-border: var(--border-strong);
   --btn-height: 36px;
-  --btn-font: var(--fs-2);
+  --btn-font: var(--fs-3);
 
   --card-bg: var(--bg-surface);
   --card-border: var(--border);
@@ -149,15 +150,28 @@
   --input-border: var(--border-strong);
   --input-fg: var(--text-1);
 
+  /* Appearance previews show both palettes, regardless of the active theme. */
+  --appearance-card-bg: var(--p-gray-75);
+  --appearance-content-width: 760px;
+  --appearance-preview-width: 104px;
+  --appearance-preview-height: 68px;
+  --appearance-preview-light-bg: var(--p-white);
+  --appearance-preview-light-sidebar: var(--p-gray-75);
+  --appearance-preview-light-line: var(--p-gray-200);
+  --appearance-preview-dark-bg: var(--p-gray-800);
+  --appearance-preview-dark-sidebar: var(--p-gray-900);
+  --appearance-preview-dark-line: var(--p-gray-700);
+
   /* Composer card (quiet model picker + round send button) */
   --composer-radius: 18px;
-  --composer-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
-    "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  --composer-input-font-size: 15px;
+  --composer-font: var(--font-sans);
+  --composer-toolbar-font: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", var(--font-sans);
+  --composer-input-font-size: var(--fs-reading);
   --composer-toolbar-font-size: var(--fs-2);
   --composer-menu-font-size: var(--fs-3);
   --composer-control-size: 32px;
   --composer-tool-icon-size: 16px;
+  --composer-image-size: 120px;
   --composer-icon-stroke: 1.5;
   --composer-send-size: 36px;
   --composer-shadow: 0 2px 6px rgba(23, 28, 35, 0.04);
@@ -165,7 +179,7 @@
   --composer-send-bg: var(--p-gray-900);
   --composer-send-bg-hover: var(--p-gray-800);
   --composer-send-fg: var(--p-white);
-  --permission-fg: var(--warn-text);
+  --permission-fg: var(--text-2);
   --permission-full-fg: #e5922c;
 
   --code-bg: var(--bg-inset);
@@ -178,14 +192,18 @@
   --rail-height: var(--topbar-height);
   --rail-icon-size: 28px;
   --rail-icon-radius: 8px;
-  --nav-item-height: 32px;
+  --nav-item-height: 36px;
   --nav-icon-size: 16px;
   --tree-head-height: 26px;
   /* Every row is a 32px tap target (R42). Children indent 24px + 8px button
      padding, so their labels land on the same 32px column as project names. */
   --tree-row-height: 32px;
+  --tree-action-size: 28px;
+  --tree-action-icon-size: 18px;
+  --tree-action-icon-stroke: 0.9;
+  --tree-action-gap: 2px;
   --tree-indent: 24px;
-  --tree-group-gap: var(--space-3);
+  --tree-group-gap: var(--space-4);
   --tree-transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
   /* Thin grey "still running" ring at the right end of a session row. */
   --tree-running-size: 12px;
@@ -202,7 +220,7 @@
   --message-gap: var(--space-10);
   --message-radius: 10px;
   --user-bubble-max: 78%;
-  --action-row-height: 24px;
+  --action-row-height: 32px;
 
   /* Must stay in step with TITLE_BAR_HEIGHT (main) and HEADER_HEIGHT
      (renderer). 40px is the floor for the native minimise / maximise / close
@@ -212,7 +230,7 @@
   --side-panel-width: clamp(560px, 48vw, 880px);
   /* Folding removes the sidebar entirely: no rail, no icons, no divider and
      no hit area. The 40px title bar and its window controls are untouched;
-     a single reopen button appears in the header when the sidebar is gone.
+     the brand and reopen button stay in the header when the sidebar is gone.
      The gutter origin of the prompt rail follows this value. */
   --sidebar-collapsed-width: 0px;
   --content-width: 820px;
@@ -233,19 +251,26 @@
   --prompt-rail-preview-width: 320px;
 
   /* --- Scales: type / space / radius / elevation / motion ----------------- */
-  /* Bundled Latin fonts with system fallbacks for Chinese and other scripts. */
-  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system,
-    BlinkMacSystemFont, "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC",
-    "Hiragino Sans GB", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code",
-    "Cascadia Mono", Consolas, "SFMono-Regular", monospace;
+  /* Match the local DeepSeek Harness UI stack, including its Chinese fallback.
+     Every face is resolved locally; no font download is required. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial,
+    sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas,
+    "SFMono-Regular", "PingFang SC", "Microsoft YaHei", monospace;
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
 
   --fs-1: 12px;   /* meta / help / labels */
   --fs-2: 13px;   /* controls */
-  --fs-3: 14px;   /* body */
+  --fs-3: 14px;   /* interface / forms */
+  --fs-reading: 14px; /* conversation / document prose */
   --fs-4: 16px;   /* section title */
   --fs-5: 20px;   /* page title */
-  --lh-body: 1.7;
+  --lh-body: 1.6;
+  --lh-reading: calc(24 / 14); /* 24px at the default reading size */
   --lh-tight: 1.4;
 
   --space-1: 4px;
@@ -270,14 +295,10 @@
   --transition: 180ms ease;
 }
 
-/* Dark mode hook (not enabled by default): because components only reference
-   semantic/component tokens, a future theme only needs to override the
-   semantic block above under [data-theme="dark"]. No component CSS changes. */
-
-
-/* --- Dark scheme: semantic layer only; components never change. ---------- */
-@media (prefers-color-scheme: dark) {
-  :root {
+/* The appearance controller resolves both explicit and system preferences
+   before rendering. A single selector keeps every surface in the same mode. */
+:root[data-theme="dark"] {
+    --appearance-card-bg: var(--bg-subtle);
     --bg-app: var(--p-gray-900);
     --bg-surface: var(--p-gray-850);
     --bg-subtle: var(--p-gray-850);
@@ -327,7 +348,6 @@
     --composer-send-fg: var(--p-gray-900);
     --composer-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
     --composer-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12);
-  }
 }
 
 /* --- Responsive sidebar width ------------------------------------------- */
@@ -342,6 +362,7 @@
 
 /* --- High-contrast / forced colors: keep controls addressable. ---------- */
 @media (forced-colors: active) {
+  :root { --focus-ring: Highlight; }
   button, input, textarea, select { border: 1px solid ButtonBorder; }
   button.primary, button.new-session, button.composer-send { border: 1px solid ButtonText; }
   /* A system-colour outline replaces the neutral capsule; no left marker is

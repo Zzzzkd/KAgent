@@ -8,6 +8,9 @@ import { FileChangeStore } from './file-change-store';
 import { RunToolStore } from './run-tool-store';
 import { ProjectStore } from './project-store';
 import { ManagedWorktreeStore } from './managed-worktree-store';
+import { ResourceStore } from './resource-store';
+import { OutputStore } from './output-store';
+import { ExternalCallStore } from './external-call-store';
 import { REASONING_EFFORTS, type ApprovalMode, type ReasoningEffort } from '../../shared/api';
 import type { RunEvent, ToolPermission } from '../../shared/agent-protocol';
 import { isToolId, type ToolId } from '../../shared/tool-id';
@@ -49,7 +52,7 @@ export type ApprovalPolicyCode = 'low_risk' | 'full_access';
 export interface ApprovalRecord { id: string; sessionId: string; toolCallId: string; operation: 'create' | 'modify'; status: AuditApprovalStatus;
   decidedBy: ApprovalDecisionSource; policyCode: ApprovalPolicyCode | null; createdAt: string }
 
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 23;
 const approvalModes = new Set<ApprovalMode>(['ask', 'smart', 'full']);
 const reasoningEfforts = new Set<ReasoningEffort>(REASONING_EFFORTS);
 const decisionSources = new Set<ApprovalDecisionSource>(['user', 'policy']);
@@ -93,6 +96,9 @@ export class SqliteStore {
   readonly runTools: RunToolStore;
   readonly projects: ProjectStore;
   readonly managedWorktrees: ManagedWorktreeStore;
+  readonly resources: ResourceStore;
+  readonly outputs: OutputStore;
+  readonly externalCalls: ExternalCallStore;
 
   constructor(path: string) {
     this.db = new Database(path);
@@ -106,7 +112,11 @@ export class SqliteStore {
       this.runTools = new RunToolStore(this.db);
       this.projects = new ProjectStore(this.db);
       this.managedWorktrees = new ManagedWorktreeStore(this.db);
+      this.resources = new ResourceStore(this.db);
+      this.outputs = new OutputStore(this.db);
+      this.externalCalls = new ExternalCallStore(this.db);
       this.fileChanges.clearExpired();
+      this.outputs.clearExpired();
     } catch (error) {
       this.db.close();
       throw error;
@@ -328,6 +338,13 @@ export class SqliteStore {
           PRAGMA user_version = 19;
         `);
       }
+      if (version < 20) FileChangeStore.migrateChangeMetadata(this.db);
+      if (version < 21) ResourceStore.migrate(this.db);
+      if (version < 22) OutputStore.migrate(this.db);
+      if (version < 23) {
+        RunToolStore.migrateExternalCallPermission(this.db);
+        ExternalCallStore.migrate(this.db);
+      }
     })();
   }
 
@@ -342,6 +359,9 @@ export class SqliteStore {
       this.verifications.recoverInterrupted();
       this.fileChanges.recoverInterrupted();
       this.runTools.recoverInterrupted();
+      this.resources.recoverInterrupted();
+      this.outputs.recoverInterrupted();
+      this.externalCalls.recoverInterrupted();
     })();
   }
 

@@ -78,7 +78,7 @@ describe('session reasoning effort storage', () => {
     try {
       expect(replayed.getSession(session.id)?.reasoningEffort).toBe('medium');
       const check = new Database(path, { readonly: true });
-      try { expect(check.pragma('user_version', { simple: true })).toBe(19); } finally { check.close(); }
+      try { expect(check.pragma('user_version', { simple: true })).toBe(23); } finally { check.close(); }
     } finally { replayed.close(); }
   });
 });

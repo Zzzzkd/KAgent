@@ -1,0 +1,175 @@
+.conversation-panel.conversation-panel--new {
+  overflow: auto;
+  padding-block: var(--space-8) clamp(80px, 24vh, 240px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Auto margins centre the group when space permits and collapse when a
+   draft or attachments need the full height, keeping every control reachable. */
+.conversation-panel--new .conversation {
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+  width: min(760px, 100%);
+  align-self: center;
+  margin-top: auto;
+  padding: 0 var(--space-6);
+}
+
+.conversation-panel--new .conversation::before {
+  content: none;
+}
+
+.conversation-panel--new .composer-wrap--welcome {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  width: min(760px, 100%);
+  padding-bottom: 0;
+}
+
+.composer-wrap--welcome .composer {
+  z-index: 1;
+}
+
+.composer-workspace-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 40px;
+  margin-top: calc(-1 * var(--composer-radius));
+  padding: calc(var(--composer-radius) + var(--space-2)) var(--space-4) var(--space-2);
+  border-radius: 0 0 var(--composer-radius) var(--composer-radius);
+  background: var(--bg-sidebar);
+}
+
+.composer-workspace-row .context-chip {
+  max-width: 100%;
+}
+
+.composer-workspace-row .context-chip .truncate {
+  max-width: 360px;
+}
+
+.conversation-panel--new > .new-conversation-suggestions {
+  flex: none;
+  width: min(760px, 100%);
+  align-self: center;
+  margin-bottom: auto;
+  padding-inline: var(--space-6);
+}
+
+.new-conversation-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  margin-bottom: var(--space-8);
+  text-align: center;
+}
+
+.new-conversation-header .brand-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border-subtle), 0 4px 18px rgb(0 0 0 / 3%);
+}
+
+.new-conversation-header h1 {
+  margin: 0;
+  color: var(--text-heading);
+  font-family: var(--font-sans);
+  font-size: 28px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.new-conversation-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+.new-conversation-suggestion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-regular);
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.new-conversation-suggestion svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.new-conversation-suggestion:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--bg-hover-soft);
+  color: var(--text-1);
+}
+
+.new-conversation-suggestion:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.new-conversation-suggestion:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 680px) {
+  .new-conversation-header h1 {
+    font-size: 24px;
+  }
+}
+
+@media (max-height: 680px) {
+  .conversation-panel.conversation-panel--new {
+    padding-block: var(--space-8) var(--space-10);
+  }
+
+  .new-conversation-header {
+    gap: var(--space-3);
+    margin-bottom: var(--space-6);
+  }
+
+  .new-conversation-header .brand-mark {
+    width: 48px;
+    height: 48px;
+  }
+
+  .new-conversation-header h1 {
+    font-size: 24px;
+  }
+
+  .new-conversation-suggestions {
+    margin-top: var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-conversation-suggestion {
+    transition: none;
+  }
+}

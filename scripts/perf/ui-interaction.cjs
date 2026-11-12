@@ -92,7 +92,8 @@ const budgets = {
     // typing measure the workspace session with its full history mounted.
     await page.getByRole('button', { name: '一千条历史的会话', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.message').length === 1000, null, { timeout: 20_000 });
-    await page.locator('.composer-tools').getByRole('button', { name: '查看改动', exact: true }).click();
+    await page.getByRole('button', { name: '会话改动', exact: true }).click();
+    await page.getByRole('button', { name: '查看全部改动', exact: true }).click();
     // 面板切换: review tab toggle, five samples.
     const toggles = [];
     for (let i = 0; i < 5; i++) {
@@ -103,7 +104,7 @@ const budgets = {
       });
       await page.waitForFunction(() => document.querySelector('.review-panel .help')?.textContent.includes('该目录不是 Git 仓库'), null, { timeout: 5_000 });
       await page.evaluate(() => {
-        const button = Array.from(document.querySelectorAll('.review-tabs button')).find(b => b.textContent?.includes('本次任务改动'));
+        const button = Array.from(document.querySelectorAll('.review-tabs button')).find(b => b.textContent?.includes('本会话改动'));
         button.click();
       });
       await page.waitForFunction(() => document.querySelectorAll('.review-panel .activity-result').length === 100, null, { timeout: 5_000 });

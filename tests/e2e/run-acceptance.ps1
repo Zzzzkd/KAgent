@@ -19,17 +19,24 @@ $instanceOutput = Join-Path $project ("output/desktop-" + $stamp)
 New-Item -ItemType Directory -Force -Path $instanceOutput | Out-Null
 $log = Join-Path $instanceOutput 'desktop.log'
 
-$process = Start-Process -FilePath 'node' -ArgumentList @($desktop) -WorkingDirectory $project `
-  -RedirectStandardOutput $log -RedirectStandardError (Join-Path $instanceOutput 'desktop-error.log') -PassThru -WindowStyle Hidden
+$previousOutput = [Environment]::GetEnvironmentVariable('KAGENT_TEST_OUTPUT', 'Process')
+try {
+  [Environment]::SetEnvironmentVariable('KAGENT_TEST_OUTPUT', $instanceOutput, 'Process')
+  $process = Start-Process -FilePath 'node' -ArgumentList @('"' + $desktop + '"') -WorkingDirectory $project `
+    -RedirectStandardOutput $log -RedirectStandardError (Join-Path $instanceOutput 'desktop-error.log') -PassThru -WindowStyle Hidden
+} finally {
+  [Environment]::SetEnvironmentVariable('KAGENT_TEST_OUTPUT', $previousOutput, 'Process')
+}
 try {
   $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
   $run = $null
   while ((Get-Date) -lt $deadline) {
-    $runFile = Get-ChildItem -Path (Join-Path $project 'output') -Directory -Filter 'desktop-*' |
-      Where-Object { $_.Name -like "desktop-$stamp*" } | Select-Object -First 1
-    if ($runFile -and (Test-Path (Join-Path $runFile.FullName 'run.json'))) {
-      $run = Get-Content (Join-Path $runFile.FullName 'run.json') -Raw | ConvertFrom-Json
-      break
+    $runFile = Join-Path $instanceOutput 'run.json'
+    if (Test-Path -LiteralPath $runFile) {
+      $run = Get-Content -LiteralPath $runFile -Raw | ConvertFrom-Json
+      $childProcessId = 0
+      if ([int]::TryParse([string]$run.pid, [ref]$childProcessId) -and $childProcessId -gt 0 -and $run.output -eq $instanceOutput) { break }
+      throw 'The desktop instance did not identify its own child and output directory'
     }
     if ($process.HasExited) { throw 'The desktop instance exited before it became ready' }
     Start-Sleep -Milliseconds 500
@@ -38,7 +45,8 @@ try {
 
   $window = $null
   while ((Get-Date) -lt $deadline) {
-    $window = Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'KAgent' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    $window = Get-Process -Id $run.pid -ErrorAction SilentlyContinue |
+      Where-Object { $_.ProcessName -eq 'electron' -and $_.MainWindowTitle -eq 'KAgent' -and $_.MainWindowHandle -ne 0 }
     if ($window) { break }
     Start-Sleep -Milliseconds 500
   }

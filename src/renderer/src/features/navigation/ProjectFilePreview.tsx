@@ -5,12 +5,13 @@ import { Markdown } from '../../markdown-view'
 
 type PreviewState = { phase: 'loading' } | { phase: 'error' } | { phase: 'ready'; result: PreviewResult }
 
-export function ProjectFilePreview({ sessionId, projectName, path, revision, onRead }: {
+export function ProjectFilePreview({ sessionId, projectName, path, revision, onRead, treeOpen = true }: {
   sessionId: string | undefined
   projectName: string
   path: string
   revision: number
   onRead: KAgentApi['readProjectFile'] | undefined
+  treeOpen?: boolean
 }): React.JSX.Element {
   const [state, setState] = useState<PreviewState>({ phase: 'loading' })
   const [retry, setRetry] = useState(0)
@@ -28,7 +29,7 @@ export function ProjectFilePreview({ sessionId, projectName, path, revision, onR
   const isMarkdown = /\.(md|markdown)$/i.test(path)
   const canToggle = Boolean(path && onRead && isMarkdown && state.phase === 'ready' && state.result.available)
   let content: React.JSX.Element
-  if (!path) content = <div className="explorer-empty"><Icon name="folder-open" size={32} /><strong>打开文件</strong><span>从右侧目录树中选择文件</span></div>
+  if (!path) content = <div className="explorer-empty"><Icon name="folder-open" size={32} /><strong>打开文件</strong><span>{treeOpen ? '从右侧目录树中选择文件' : '点击右上角的文件夹图标选择文件'}</span></div>
   else if (!onRead) content = <div className="explorer-empty" role="status">文件预览暂不可用，请重启应用后重试。</div>
   else if (state.phase === 'loading') content = <div className="explorer-empty" role="status">正在打开文件…</div>
   else if (state.phase === 'error') content = <div className="explorer-empty explorer-preview-error"><span role="alert">无法打开此文件，文件可能已移动或无法访问。</span>

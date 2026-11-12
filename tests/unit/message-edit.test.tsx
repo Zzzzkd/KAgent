@@ -180,6 +180,76 @@ describe('user message inline editing', () => {
     expect(textarea(host)?.value).toBe('发送失败后保留')
   })
 
+  it.each([false, true])('waits for confirmation, prevents duplicate sends, and closes only for %s', async accepted => {
+    let resolve!: (value: boolean) => void
+    const onResendMessage = vi.fn(() => new Promise<boolean>(done => { resolve = done }))
+    const { host } = renderMessage({ onResendMessage })
+    const field = await beginEditing(host)
+    await act(async () => { setTextareaValue(field, '等待确认的修改') })
+    await act(async () => {
+      field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+
+    expect(onResendMessage).toHaveBeenCalledOnce()
+    expect(textarea(host)?.value).toBe('等待确认的修改')
+    expect(field.readOnly).toBe(true)
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.disabled).toBe(true)
+    await act(async () => { resolve(accepted) })
+
+    if (accepted) expect(textarea(host)).toBeNull()
+    else {
+      expect(textarea(host)?.value).toBe('等待确认的修改')
+      expect(field.readOnly).toBe(false)
+      expect(host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.disabled).toBe(false)
+    }
+  })
+
+  it('does not discard a newly opened edit when an earlier confirmation succeeds', async () => {
+    let resolve!: (value: boolean) => void
+    const onResendMessage = vi.fn(() => new Promise<boolean>(done => { resolve = done }))
+    const { host } = renderMessage({ onResendMessage })
+    await beginEditing(host)
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.click() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="取消编辑"]')!.click() })
+    const next = await beginEditing(host)
+    await act(async () => { setTextareaValue(next, '后来重新编辑的内容') })
+    await act(async () => { resolve(true) })
+
+    expect(textarea(host)?.value).toBe('后来重新编辑的内容')
+    expect(next.readOnly).toBe(false)
+  })
+
+  it('keeps a new session edit and its pending send isolated from an earlier confirmation', async () => {
+    const completions: Array<(value: boolean) => void> = []
+    const onResendMessage = vi.fn(() => new Promise<boolean>(done => { completions.push(done) }))
+    const { host, props } = renderMessage({ onResendMessage })
+    await beginEditing(host)
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.click() })
+    const nextProps = { ...props, session: session('s2'), visible: [userMessage({ id: 'user-2', sessionId: 's2', content: '新会话消息' })] }
+    await act(async () => { root!.render(<MessageColumn {...nextProps} />) })
+    await beginEditing(host)
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.click() })
+    await act(async () => { completions[0](true) })
+
+    expect(textarea(host)?.value).toBe('新会话消息')
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.disabled).toBe(true)
+    await act(async () => { completions[1](false) })
+    expect(textarea(host)?.value).toBe('新会话消息')
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.disabled).toBe(false)
+  })
+
+  it('keeps the edit recoverable when an asynchronous resend rejects', async () => {
+    const onResendMessage = vi.fn(async () => { throw new Error('send failed') })
+    const { host } = renderMessage({ onResendMessage })
+    const field = await beginEditing(host)
+    await act(async () => { setTextareaValue(field, '失败后继续编辑') })
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.click() })
+
+    expect(textarea(host)?.value).toBe('失败后继续编辑')
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="发送编辑后的消息"]')!.disabled).toBe(false)
+  })
+
   it('allows an image-only edit to send an empty text value', async () => {
     const onResendMessage = vi.fn(() => true)
     const message = userMessage({ content: '', images: [image] })

@@ -7,7 +7,7 @@
  */
 import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { copyText } from './clipboard'
-import { parseMarkdown, type Block, type Inline, type ListItem } from './markdown'
+import { MAX_MARKDOWN_CHARS, parseMarkdown, type Block, type Inline, type ListItem } from './markdown'
 import { projectFilePath } from './project-file-reference'
 import { MessageFileMenu, type MessageFileTarget } from './components/MessageFileMenu'
 
@@ -178,7 +178,15 @@ function BlockView({ block }: { block: Block }): React.JSX.Element | null {
   }
 }
 
-function MarkdownView({ text, onCopyLink, projectRoot = '', onOpenFile, onRevealFile }: MarkdownProps): React.JSX.Element {
+function isSimplePlainText(text: string): boolean {
+  // A single paragraph without Markdown syntax needs no parser/context tree.
+  // Preserve the parser's trimming, empty output and oversized-text fallback.
+  return text.length <= MAX_MARKDOWN_CHARS && !/[\r\n`*_~[\]<>#|\\]/.test(text)
+    && !/^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(text)
+    && !/^ {0,3}(?:-[ \t]*){3,}$/.test(text) && !/https?:\/\//i.test(text)
+}
+
+function RichMarkdownView({ text, onCopyLink, projectRoot = '', onOpenFile, onRevealFile }: MarkdownProps): React.JSX.Element {
   const blocks = useMemo(() => parseMarkdown(text), [text])
   const [menu, setMenu] = useState<MessageFileTarget | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -192,6 +200,14 @@ function MarkdownView({ text, onCopyLink, projectRoot = '', onOpenFile, onReveal
       </FileContext.Provider>
     </CopyResultContext.Provider>
   )
+}
+
+function MarkdownView(props: MarkdownProps): React.JSX.Element {
+  if (isSimplePlainText(props.text)) {
+    const text = props.text.trim()
+    return <div className="md">{text && <p className="md-paragraph">{text}</p>}</div>
+  }
+  return <RichMarkdownView {...props} />
 }
 
 /** Memoised on `text`: streaming updates only re-parse the message that changed. */

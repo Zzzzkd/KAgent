@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Workspace } from '../workspace/workspace';
+import type { Workspace } from '../workspace/workspace';
+import type { PermissionService } from '../permissions/permission-service';
 
 export interface SnapshotEntry {
   relativePath: string;
@@ -19,10 +20,13 @@ export class SnapshotError extends Error {
   }
 }
 export interface SnapshotOptions {
+  permissions: PermissionService;
   workspaceRoot: string;
   stagingParent: string;
   entries: SnapshotEntry[];
   signal?: AbortSignal;
+  /** Live host authorization for snapshots prepared for an executing run. */
+  assertCurrent?: () => Promise<void> | void;
   /** Diagnostic hook; never exposed to the model or renderer. */
   onCopied?: (relativePath: string, attempt: number) => Promise<void> | void;
 }
@@ -48,24 +52,32 @@ export function isSafeSnapshotRelative(relative: string): boolean {
   catch { return false; }
 }
 
-async function readStable(workspace: Workspace, relativePath: string, signal?: AbortSignal): Promise<Buffer> {
+async function readStable(workspace: Workspace, relativePath: string, signal?: AbortSignal,
+  assertCurrent?: () => Promise<void> | void): Promise<Buffer> {
   check(signal);
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    await assertCurrent?.();
     const target = await workspace.resolve(relativePath);
-    const before = await lstat(target);
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > MAX_FILE_BYTES) throw new SnapshotError('source_unavailable');
+    const before = await lstat(target, { bigint: true });
+    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || before.ino === 0n || before.size > BigInt(MAX_FILE_BYTES)) throw new SnapshotError('source_unavailable');
+    await assertCurrent?.(); check(signal);
     handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.nlink !== 1 || opened.size !== before.size || opened.ino !== before.ino ||
-      opened.mtimeMs !== before.mtimeMs || (opened.dev && before.dev && opened.dev !== before.dev)) throw new SnapshotError('workspace_changed');
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || opened.nlink !== 1n || opened.ino === 0n || opened.size !== before.size || opened.ino !== before.ino ||
+      opened.mtimeMs !== before.mtimeMs || (opened.dev !== 0n && before.dev !== 0n && opened.dev !== before.dev)) throw new SnapshotError('workspace_changed');
+    await assertCurrent?.(); check(signal);
     const bytes = await handle.readFile();
     check(signal);
-    const after = await handle.stat();
-    const current = await lstat(await workspace.resolve(relativePath));
-    if (bytes.length !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs ||
+    const after = await handle.stat({ bigint: true });
+    const current = await lstat(await workspace.resolve(relativePath), { bigint: true });
+    await assertCurrent?.();
+    if (!after.isFile() || !current.isFile() || current.isSymbolicLink() || after.nlink !== 1n || current.nlink !== 1n ||
+      after.ino === 0n || current.ino === 0n || after.ino !== opened.ino ||
+      BigInt(bytes.length) !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs ||
       after.ctimeMs !== opened.ctimeMs || current.size !== after.size || current.ino !== after.ino ||
-      current.mtimeMs !== after.mtimeMs || (current.dev && after.dev && current.dev !== after.dev)) throw new SnapshotError('workspace_changed');
+      current.mtimeMs !== after.mtimeMs || (after.dev !== 0n && opened.dev !== 0n && after.dev !== opened.dev) ||
+      (current.dev !== 0n && after.dev !== 0n && current.dev !== after.dev)) throw new SnapshotError('workspace_changed');
     return bytes;
   } catch (error) {
     if (error instanceof SnapshotError) throw error;
@@ -87,11 +99,19 @@ export async function createSourceSnapshot(options: SnapshotOptions): Promise<So
     if (names.has(key)) throw new SnapshotError('invalid_selection');
     names.add(key);
   }
-  const workspace = await Workspace.bind(options.workspaceRoot);
+  let workspace: Workspace;
+  try {
+    check(options.signal); await options.assertCurrent?.();
+    workspace = await options.permissions.bindWorkspace(options.workspaceRoot);
+    // Reject the complete selection before creating staging or reading any source bytes.
+    for (const entry of entries) await workspace.resolve(entry.relativePath);
+    await options.assertCurrent?.();
+  } catch { throw new SnapshotError('source_unavailable'); }
   const stagingParent = await realpath(options.stagingParent);
   const relativeParent = path.relative(workspace.root, stagingParent);
   if (!relativeParent || (!relativeParent.startsWith('..' + path.sep) && relativeParent !== '..' && !path.isAbsolute(relativeParent))) throw new SnapshotError('invalid_selection');
   for (let attempt = 1; attempt <= 2; attempt++) {
+    check(options.signal); await options.assertCurrent?.();
     const root = await mkdtemp(path.join(stagingParent, 'snapshot-'));
     const sourceRoot = path.join(root, 'source');
     const scratchRoot = path.join(root, 'scratch');
@@ -100,7 +120,7 @@ export async function createSourceSnapshot(options: SnapshotOptions): Promise<So
       let total = 0;
       const files: SnapshotFile[] = [];
       for (const entry of entries) {
-        const bytes = await readStable(workspace, entry.relativePath, options.signal);
+        const bytes = await readStable(workspace, entry.relativePath, options.signal, options.assertCurrent);
         total += bytes.length;
         if (total > MAX_TOTAL_BYTES) throw new SnapshotError('source_unavailable');
         const destination = path.join(sourceRoot, ...entry.relativePath.split('/'));
@@ -112,7 +132,7 @@ export async function createSourceSnapshot(options: SnapshotOptions): Promise<So
         await options.onCopied?.(entry.relativePath, attempt);
       }
       for (const file of files) {
-        const now = await readStable(workspace, file.relativePath, options.signal);
+        const now = await readStable(workspace, file.relativePath, options.signal, options.assertCurrent);
         if (hash(now) !== file.hash) throw new SnapshotError('workspace_changed');
       }
       const manifestHash = hash(Buffer.from(JSON.stringify(files)));
@@ -126,10 +146,13 @@ export async function createSourceSnapshot(options: SnapshotOptions): Promise<So
   throw new SnapshotError('workspace_changed');
 }
 
-export async function sourceStillMatches(workspaceRoot: string, snapshot: SourceSnapshot): Promise<boolean> {
+export async function sourceStillMatches(workspaceRoot: string, snapshot: SourceSnapshot, permissions: PermissionService): Promise<boolean> {
   try {
-    const workspace = await Workspace.bind(workspaceRoot);
-    for (const file of snapshot.files) if (hash(await readStable(workspace, file.relativePath)) !== file.hash) return false;
+    const workspace = await permissions.bindWorkspace(workspaceRoot);
+    for (const file of snapshot.files) {
+      safeRelative(file.relativePath);
+      if (hash(await readStable(workspace, file.relativePath)) !== file.hash) return false;
+    }
     return true;
   } catch { return false; }
 }

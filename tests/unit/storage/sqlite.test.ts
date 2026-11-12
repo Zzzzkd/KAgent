@@ -155,7 +155,7 @@ describe('SQLite conversation storage', () => {
       expect(again.getSession(chat.id)?.title).toBe('纯聊天会话');
     } finally { again.close(); }
     const check = new Database(file, { readonly: true });
-    try { expect(check.pragma('user_version', { simple: true })).toBe(19); } finally { check.close(); }
+    try { expect(check.pragma('user_version', { simple: true })).toBe(23); } finally { check.close(); }
   });
 
   it('persists sessions, workspace and ordered messages across reopen', () => {
@@ -238,7 +238,7 @@ describe('SQLite conversation storage', () => {
     store.createSession({ title: 'test', workspacePath: '/work' });
     store.close();
     const check = new Database(file, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(19);
+    expect(check.pragma('user_version', { simple: true })).toBe(23);
     expect(check.prepare('SELECT value FROM probe_values WHERE key = ?').get('old')).toEqual({ value: 'data' });
     check.close();
   });
@@ -318,7 +318,7 @@ describe('SQLite conversation storage', () => {
     } finally { reopened.close(); }
     const check = new Database(file, { readonly: true });
     try {
-    expect(check.pragma('user_version', { simple: true })).toBe(19);
+    expect(check.pragma('user_version', { simple: true })).toBe(23);
       expect(check.pragma('foreign_key_check')).toEqual([]);
     } finally { check.close(); }
   });

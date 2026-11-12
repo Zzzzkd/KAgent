@@ -16,7 +16,7 @@ async function main(): Promise<void> {
     timeoutMs: 30_000 });
   let logs = '';
   let reportedChild = false;
-  const result = await runWindowsVerification({ helperPath, expectedHelperDigest: digest(helperPath),
+  const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath, expectedHelperDigest: digest(helperPath),
     profile, prepareSnapshot: async folder => {
       const testRoot = join(folder, 'snapshot', 'test');
       mkdirSync(testRoot, { recursive: true });

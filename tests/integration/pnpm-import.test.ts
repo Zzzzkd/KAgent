@@ -160,7 +160,7 @@ it.skipIf(!process.env.KAGENT_PNPM_STORE_ROOT)(process.env.KAGENT_APP_CONTAINER_
     const helper = resolve(process.env.KAGENT_NATIVE_RUNNER);
     const logs: Buffer[] = [];
     let isolatedFolder = '';
-    const result = await runWindowsVerification({ helperPath: helper,
+    const result = await runWindowsVerification({ assertCurrent: async () => {}, helperPath: helper,
       expectedHelperDigest: createHash('sha256').update(readFileSync(helper)).digest('hex'),
       profile, onLog: bytes => logs.push(bytes),
       prepareSnapshot: async profileFolder => {

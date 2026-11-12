@@ -104,7 +104,9 @@ const gates = [
   {
     id: 'entry-guards',
     title: '隔离与入口守卫',
-    steps: [{ command: node, args: ['--test', 'tests/e2e/isolation.node.cjs', 'tests/e2e/path-guard.node.cjs', 'tests/e2e/entry.node.cjs'] }]
+    steps: [{ command: node, args: ['--test', 'tests/e2e/isolation.node.cjs', 'tests/e2e/path-guard.node.cjs', 'tests/e2e/entry.node.cjs',
+      'tests/e2e/desktop-fixture.node.cjs', 'tests/e2e/desktop-acceptance.node.cjs', 'tests/e2e/combination-guard.node.cjs',
+      'tests/e2e/combination-entry.node.cjs', 'tests/e2e/combination-launcher.node.cjs', 'tests/e2e/combination-attempts.node.cjs'] }]
   },
   {
     id: 'native-node',

@@ -34,13 +34,20 @@ export interface AppSidebarProps {
   onPin: (session: Session) => void
   onArchive: (session: Session) => void
   onNewProject?: (projectId: string) => void
+  onRenameSession?: (session: Session, title: string) => Promise<void>
+  onOpenProjectFiles?: (projectId: string) => void
+  onOpenProject?: (projectId: string) => void
+  onRenameProject?: (projectId: string, displayName: string) => Promise<void>
+  onDeleteProject?: (projectId: string) => void
+  canRenameProject?: boolean
 }
 
 /**
  * Left column of the app: brand + rail icons, primary actions, the project
  * tree. Folding removes the column completely —
  * no icon rail is left behind — so the empty aside carries no controls, no
- * hit area and no tab stops. The reopen button lives in the shared title bar.
+ * hit area and no tab stops. The brand and reopen button live in the shared
+ * title bar while the column is folded.
  */
 export function AppSidebar(props: AppSidebarProps): React.JSX.Element {
   const [searchOpen, setSearchOpen] = useState(false)
@@ -51,10 +58,11 @@ export function AppSidebar(props: AppSidebarProps): React.JSX.Element {
     document.querySelector<HTMLElement>('.app-shell')?.removeAttribute('inert')
     props.onQueryChange('')
     setSearchOpen(false)
-    searchButtonRef.current?.focus()
+    const target = searchButtonRef.current ?? document.querySelector<HTMLButtonElement>('.sidebar-reopen')
+    target?.focus()
   }
-  if (props.collapsed) return <aside className="sidebar collapsed" aria-hidden="true" />
-  return <aside className="sidebar">
+  return <>
+  {props.collapsed ? <aside className="sidebar collapsed" aria-hidden="true" /> : <aside className="sidebar">
     <div className="rail">
       <span className="brand-mark" role="img" aria-label="KAgent" />
       <button type="button" className="rail-button" aria-label="折叠侧栏" aria-pressed={props.collapsed}
@@ -73,6 +81,9 @@ export function AppSidebar(props: AppSidebarProps): React.JSX.Element {
             pending={props.pending} canDelete={props.canDelete} runningSessions={props.runningSessions}
             onSelect={props.onSelect} onDelete={props.onDelete} onPin={props.onPin} onArchive={props.onArchive}
             onNewProject={props.onNewProject} onNewUngrouped={props.onNew} canCreate={props.canCreate}
+            onRenameSession={props.onRenameSession} onOpenProjectFiles={props.onOpenProjectFiles}
+            onOpenProject={props.onOpenProject} onRenameProject={props.onRenameProject}
+            onDeleteProject={props.onDeleteProject} canRenameProject={props.canRenameProject}
             projectsCollapsed={projectsCollapsed}
             projectsHeader={<div className="tree-section-head">
               <button type="button" className="tree-section-toggle" aria-expanded={!projectsCollapsed}
@@ -96,9 +107,10 @@ export function AppSidebar(props: AppSidebarProps): React.JSX.Element {
         <img src={settingsIcon} width={16} height={16} alt="" aria-hidden="true" />
       </button>
     </div>
+  </aside>}
     {searchOpen && <SearchDialog query={props.query} sessions={props.sessions} results={props.searchResults}
       failed={props.searchFailed} projects={props.projects} canCreate={props.canCreate && !creating}
       onQueryChange={props.onQueryChange} onClose={closeSearch} onSelect={props.onSelect}
       onNew={props.onNew} onOpenSettings={props.onOpenSettings} />}
-  </aside>
+  </>
 }

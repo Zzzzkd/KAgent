@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationBackend } from '../../src/main/app/service'
 import type { SecretStore } from '../../src/main/security/secret-store'
 import type { Session } from '../../src/shared/api'
+import { PermissionService } from '../../src/main/permissions/permission-service'
 
 const showItemInFolder = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ dialog: {}, shell: { showItemInFolder }, ipcMain: { handle: vi.fn(), removeHandler: vi.fn() } }))
@@ -17,8 +18,12 @@ async function setup() {
   scratch.push(root)
   const project = path.join(root, 'project')
   await mkdir(project)
+  const userData = path.join(root, 'userData')
+  await mkdir(userData)
+  const permissions = new PermissionService({ userData })
   const session: Session = { id: 's1', title: '任务', workspace: project, projectId: 'p1', mode: 'workspace', createdAt: '', updatedAt: '' }
   const backend = {
+    authorizeWorkspace: vi.fn((directory: string) => permissions.bindWorkspace(directory)),
     listSessions: vi.fn(async () => [session]),
     listProjects: vi.fn(async () => [{ id: 'p1', canonicalRoot: project, displayName: '项目', lastOpenedAt: null }]),
   }

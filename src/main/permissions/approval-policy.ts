@@ -1,7 +1,7 @@
 import type { ApprovalMode } from '../../shared/api';
 
 /**
- * Deterministic, path-only write policy for the "smart" approval mode.
+ * Deterministic, path-only write policy shared by all three approval modes.
  * It never reads file contents, model descriptions or tool arguments other
  * than the already-validated relative path. Any malformed input fails closed
  * (ask the user) instead of assuming the write is low risk.
@@ -30,7 +30,7 @@ const SENSITIVE_EXTENSIONS = new Set([
   '.token', '.secret',
 ]);
 
-const SENSITIVE_EXACT_PATHS = new Set([
+const SENSITIVE_PATH_PAIRS = new Set([
   '.docker/config.json',
   '.vscode/tasks.json',
 ]);
@@ -56,8 +56,9 @@ export function isSensitiveWritePath(relativePath: string): boolean {
   const segments = normalized.toLowerCase().split('/');
   const basename = segments.at(-1) ?? '';
   if (segments.some(segment => SENSITIVE_SEGMENTS.has(segment))) return true;
-  if (SENSITIVE_EXACT_PATHS.has(segments.join('/'))) return true;
-  if (segments[0] === '.github' && segments[1] === 'workflows') return true;
+  // Preserve sensitive context inside nested projects and host-supplied roots.
+  if (segments.some((segment, index) => SENSITIVE_PATH_PAIRS.has(`${segment}/${segments[index + 1]}`) ||
+      (segment === '.github' && segments[index + 1] === 'workflows'))) return true;
   if (SENSITIVE_BASENAMES.has(basename)) return true;
   if (basename === '.env' || basename.startsWith('.env.')) return true;
   if (REQUIREMENTS_FILE.test(basename) || DOCKERFILE.test(basename) || DOCKER_COMPOSE.test(basename)) return true;
@@ -66,8 +67,8 @@ export function isSensitiveWritePath(relativePath: string): boolean {
   return dot > 0 && SENSITIVE_EXTENSIONS.has(basename.slice(dot));
 }
 
-/** The file-write branch of the three-mode policy. Ask and full are mode-wide;
- *  smart is path-wide and intentionally has no content-level exceptions. */
+/** Validate paths and force confirmation for sensitive writes before applying
+ *  mode defaults. File contents and model descriptions never waive confirmation. */
 export function decideFileWrite(input: {
   mode: ApprovalMode;
   relativePath: string;
@@ -77,13 +78,11 @@ export function decideFileWrite(input: {
   if (!input || !['ask', 'smart', 'full'].includes(input.mode) ||
       !['create', 'modify'].includes(input.operation) ||
       !Number.isSafeInteger(input.bytes) || input.bytes < 0) return { auto: false, code: 'unknown' };
-  if (input.mode === 'ask') return { auto: false, code: 'ask_mode' };
-  if (input.mode === 'full') return { auto: true, code: 'full_access' };
   const normalized = normalizePath(input.relativePath);
   if (normalized === null) return { auto: false, code: 'unknown' };
-  return isSensitiveWritePath(normalized)
-    ? { auto: false, code: 'sensitive_path' }
-    : { auto: true, code: 'low_risk' };
+  if (isSensitiveWritePath(normalized)) return { auto: false, code: 'sensitive_path' };
+  if (input.mode === 'ask') return { auto: false, code: 'ask_mode' };
+  return input.mode === 'full' ? { auto: true, code: 'full_access' } : { auto: true, code: 'low_risk' };
 }
 
 /** Verification runs auto-approve only in "full"; smart still asks the first time. */

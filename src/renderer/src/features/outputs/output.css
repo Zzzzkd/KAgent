@@ -1,0 +1,37 @@
+/* Pending saves share the remaining column height with the message viewport. */
+.output-save-stack { flex: 0 1 auto; min-height: 0; max-height: min(60dvh, 720px); overflow: auto; padding: 0 var(--space-4); }
+.conversation-panel:has(> .output-save-stack) > .conversation { min-height: 0; }
+/* Keep this control inside the composer instead of over the save actions. */
+.conversation-panel:has(> .output-save-stack) .jump-latest { position: static; transform: none; margin: 0 auto var(--space-2); }
+.output-save-card { margin: var(--space-2) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text-1); background: var(--bg-surface); overflow: hidden; }
+.output-save-body { padding: var(--space-4); outline-offset: -3px; }
+.output-save-heading { display: flex; align-items: flex-start; gap: var(--space-3); }
+.output-save-heading > svg { flex: none; margin-top: var(--space-1); color: var(--text-2); }
+.output-save-heading > div { flex: 1; min-width: 0; }
+.output-save-heading strong { font-size: var(--fs-3); font-weight: 600; }
+.output-save-heading p { margin: var(--space-1) 0 0; font-size: var(--fs-2); color: var(--text-2); overflow-wrap: anywhere; }
+.output-save-description, .output-save-target { margin: var(--space-3) 0; font-size: var(--fs-2); line-height: 1.6; overflow-wrap: anywhere; }
+.output-save-target { color: var(--text-2); }
+.output-save-diff { margin-top: var(--space-3); }
+.output-save-diff > p { font-size: var(--fs-2); }
+.output-save-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+.output-save-actions button { min-height: 34px; }
+.output-action-error { margin: var(--space-2) 0 0; color: var(--danger-text); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.output-receipts { display: grid; gap: var(--space-2); min-width: 0; margin: var(--space-4) 0; }
+.output-receipt { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.output-receipt-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--fs-2); }
+.output-receipt-heading svg { flex: none; color: var(--text-3); }
+.output-receipt-heading strong { font-weight: 500; }
+.output-receipt-heading bdi { min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.output-receipt--applied .output-receipt-heading svg { color: var(--success-text); }
+.output-receipt--unknown .output-receipt-heading, .output-receipt--failed .output-receipt-heading { color: var(--danger-text); }
+.output-receipt-target { margin: var(--space-2) 0 0; color: var(--text-3); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.output-receipt-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.output-receipt .help { margin: var(--space-2) 0 0; }
+.output-save-card button:focus-visible, .output-receipt button:focus-visible, .output-save-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .output-save-stack { padding: 0 var(--space-2); }
+  .output-save-body { padding: var(--space-3); }
+  .output-save-actions { padding: var(--space-3); }
+  .output-save-actions button { flex: 1; }
+}

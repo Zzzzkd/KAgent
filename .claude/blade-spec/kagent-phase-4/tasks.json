@@ -1,0 +1,2465 @@
+{
+  "version": "2.0.0",
+  "spec_name": "kagent-phase-4",
+  "total": 18,
+  "completed": 15,
+  "current_task": "T-017",
+  "active_tasks": [
+    "T-010",
+    "T-017",
+    "T-018"
+  ],
+  "created_at": "2026-11-10T17:21:45.916Z",
+  "updated_at": "2026-11-12T06:55:05.262Z",
+  "progress_checkpoint": {
+    "recorded_at": "2026-11-12T06:55:05.262Z",
+    "document": "docs/第四阶段/进度快照-2026-11-12.md",
+    "scope": "Native selected-skill new-run/disable/reenable/freeze and ask ordinary-write/sensitive-reject subset accepted. Verification-only launcher, history, gate and installer-retention changes validated; original task dependencies retained.",
+    "completed": 15,
+    "total": 18,
+    "in_progress": ["T-010", "T-017", "T-018"],
+    "blockers": ["official Computer Use observes the window but refuses actions with surface_replaced/action_sent=false", "remaining native permission/directory/MCP and real-model tasks not executed", "human skill-content review pending"],
+    "next_step": "Restore official native actions or obtain human-operated UI evidence. Re-confirm the isolated combination window; real model is configured. Do not repeat accepted skill runs or overwrite the live test build. Complete remaining native and real tasks before closing T-017/T-018.",
+    "current_validation": "output/phase4-finish-20261112T043758408Z-a921b5e7/validation-final/summary.json",
+    "historical_evidence_audit": "output/phase4-resume-20261112-mcode/evidence-linkage-audit-final2.json",
+    "phase_complete": false
+  },
+  "latest_resume": {
+    "started_at": "2026-11-12T04:37:58.875Z",
+    "updated_at": "2026-11-12T06:55:05.262Z",
+    "status": "skill_native_and_ask_subset_passed_remaining_native_actions_blocked",
+    "report": "output/phase4-finish-20261112T043758408Z-a921b5e7/report.md",
+    "evidence_directory": "output/phase4-finish-20261112T043758408Z-a921b5e7",
+    "validation_final": "output/phase4-finish-20261112T043758408Z-a921b5e7/validation-final-2/summary.json",
+    "validation_final_counts": { "total": 2084, "passed": 2069, "failed": 0, "skipped": 15 },
+    "validation_inputs_unchanged_during_run": true,
+    "validation_sha256": "cf4ce0adce4d40bda95a06862e91caa05c150c1cf4a053700f5d445dbe445f3e",
+    "validation_scope": "Final verification code snapshot. Node entry suites are separate from Vitest; 15 environment skips are not passes.",
+    "typechecks_and_fixture_validation": "output/phase4-finish-20261112T043758408Z-a921b5e7/types-and-fixtures/summary.json",
+    "final_targeted": "output/phase4-finish-20261112T043758408Z-a921b5e7/final-targeted/summary.json",
+    "final_targeted_counts": { "total": 10, "passed": 10, "failed": 0, "skipped": 0 },
+    "entry_and_consistency": "output/phase4-finish-20261112T043758408Z-a921b5e7/validation-final-2/entry-gate/delivery-manifest.partial.json",
+    "entry_and_consistency_gates_passed": 2,
+    "entry_node_suites_total": 197,
+    "full_delivery_command_rerun": false,
+    "skill_native": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-resume/skill-native-verification.json",
+    "skill_next_run_disable_reenable_and_freeze_passed": true,
+    "ask_subset": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/observer-preparation/ask-complete-before-smart.json",
+    "ask_scope": "Ordinary config write approved and applied; sensitive package modification rejected with unchanged workspace and unclaimed binding. Smart mode selection persisted; no subsequent smart write dispatched.",
+    "combination_entry": "tests/e2e/combination.cjs",
+    "combination_fixture_manifest": "D:/AI/KAgent-test-runs/combination-1ZjtGA/fixture/combination-manifest.json",
+    "combination_run": "D:/AI/KAgent-test-runs/combination-1ZjtGA/evidence/run.json",
+    "combination_attempt_tests": "output/phase4-finish-20261112T043758408Z-a921b5e7/combination-attempts-20261112T053117Z/attempt-launch-chain-04.log",
+    "combination_attempt_tests_passed": 19,
+    "live_combination_build_contains_latest_attempt_changes": true,
+    "live_build_scope": "After PID 58372 exited normally (exit.json code 0), out/e2e-combination was rebuilt with the latest attempt-history source and the root was resumed as attempt-000001 (PID 62540, window left open per user pause).",
+    "installer_retention": "output/phase4-finish-20261112T043758408Z-a921b5e7/install-retention/retry-guard-20261112/verification-result.json",
+    "installer_retention_tests_passed": 9,
+    "production_source_changed": false,
+    "production_identity": "output/phase4-finish-20261112T043758408Z-a921b5e7/production-identity-retained.json",
+    "production_assets_matched": 17,
+    "new_performance_measured": false,
+    "new_production_build": false,
+    "new_package_created": false,
+    "new_installation_executed": false,
+    "prior_production_report": "output/phase4-resume-20261112-mcode/report.md",
+    "native_control_observation_available": true,
+    "native_control_actions_blocked": true,
+    "native_control_error": "surface_replaced; action_sent=false; root cause identified as concurrent user window moves/minimize between observation and dispatch (window 68425596 moved [409,140]->[2256,180] mid-dispatch); keyboard and coordinate actions dispatched successfully while the window was stable; element-token path still failed, cause undetermined",
+    "native_control_evidence": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/native-control-rootcause-20261112.json",
+    "native_acceptance_paused_by_user": true,
+    "combination_second_resume": "attempt-000001 active with run/spawn/verified, PID 62540 window left open per user pause decision; next launch requires --resume after that window exits",
+    "combination_build_rebuilt_with_attempt_source": true,
+    "real_model_persisted_across_restart": true,
+    "real_model_configured_by_user_in_isolated_app": true,
+    "credential_value_read": false,
+    "real_document_tasks_completed_this_resume": 0,
+    "real_combination_tasks_completed_this_resume": 0,
+    "human_review": "awaiting_human_review",
+    "original_dependency_satisfied": false,
+    "phase_complete": false
+  },
+  "prior_resume_20261112_mcode": {
+    "started_at": "2026-11-12T02:09:00.000Z",
+    "updated_at": "2026-11-12T03:02:09.138Z",
+    "session_id": "mvs_d2502c058c3a4dd28b5735eb3f2b3e70",
+    "status": "non_gui_checks_passed_native_and_human_acceptance_blocked",
+    "report": "output/phase4-resume-20261112-mcode/report.md",
+    "current_source_installed_in_isolation": true,
+    "candidate_installation_retained": false,
+    "installation": "output/phase4-resume-20261112-mcode/install-process-result.json",
+    "installation_summary": "output/phase4-resume-20261112-mcode/installation-evidence.json",
+    "installation_evidence": "output/upgrade-95cda949831245358316365a49271665/evidence",
+    "installation_scope": "Current save-card candidate, v22 fixture to schema23, data and backup oracle, then uninstall; window-title and dedicated database startup only, not an old-v22-binary or business-button acceptance.",
+    "validation_first_attempt": "output/phase4-resume-20261112-mcode-validation/summary.json",
+    "validation_first_attempt_counts": { "total": 2074, "passed": 1823, "failed": 236, "skipped": 15 },
+    "validation_final": "output/phase4-resume-20261112-mcode-validation/trusted-env-rerun/verified-counts-v2.json",
+    "validation_final_counts": { "total": 2074, "passed": 2059, "failed": 0, "skipped": 15 },
+    "validation_files": { "total": 166, "passed": 163, "skipped_only": 3, "failed": 0 },
+    "validation_comparison": "output/phase4-resume-20261112-mcode-validation/round-comparison-v2.json",
+    "validation_status": "First-round verifier environment omitted trusted ProgramData; all 236 failures passed with identical source, case identities and budgets after restoring that host variable. Original failure and 15 identical skips retained.",
+    "typechecks_passed": 6,
+    "eval_fixtures_passed": 12,
+    "entry_guards_passed": 60,
+    "performance_browser_probe": "output/phase4-resume-20261112-mcode/perf-browser-probe.json",
+    "new_performance_measured": true,
+    "performance": "output/phase4-resume-20261112-mcode/performance/summary.json",
+    "interaction_p95_ms": [[82, 29, 17], [128, 33, 18], [87, 20, 27]],
+    "interaction_budgets_ms": [200, 200, 50],
+    "fixed_interaction_runs": 3,
+    "performance_retries": 0,
+    "stream_p95_ms": 13.8,
+    "stream_max_ms": 18.4,
+    "stream_budget_ms": 16,
+    "stream_checks_passed": 16,
+    "stream_long_tasks": 0,
+    "stream_page_errors": 0,
+    "stream_bottom_gap_px": 24,
+    "approval_input_p95_ms": [18.2, 17.9],
+    "responsive_viewports_passed": 4,
+    "performance_scope": "Current production renderer fixture with synthetic bridge; not native GUI or real-model acceptance. Original budgets unchanged; 24px final history bottom gap retained as an observation.",
+    "build_runtime": "output/phase4-resume-20261112-mcode/build-runtime/summary.json",
+    "candidate_rebuilt_identity": "output/phase4-resume-20261112-mcode/build-runtime/candidate-rebuilt-identity.json",
+    "production_assets_matched": 17,
+    "runtime_passed": 13,
+    "runtime_scope": "Isolated Electron main-process, loopback TLS and external file checks; not business-button, real-model or system power-loss acceptance.",
+    "new_package_created": false,
+    "source_unchanged": true,
+    "evidence_directory": "output/phase4-resume-20261112-mcode",
+    "source_preflight": "output/phase4-resume-20261112-mcode/source-and-candidate-preflight.json",
+    "production_sha256": "155b9e543eb8ad81022ce2de1ec43ec8a395cc1881a04acdfcc1a7002eb35d06",
+    "verification_sha256": "c76fe54825417b6af2a806570f32dc1791d591bdc9c26ff3c92dda741e639e64",
+    "native_control_available": false,
+    "native_control_scope": "Current MCode session exposes no computer_* tools; on-demand and full connector discovery found no native control. No shell/UIA/CDP substitute used.",
+    "native_control_question": "ask_40fa4cd79ca141993a89ab02",
+    "native_control_question_status": "awaiting_user_response",
+    "human_review": "awaiting_human_review",
+    "real_document_tasks_completed_this_resume": 0,
+    "real_combination_tasks_completed_this_resume": 0,
+    "consistency": "output/phase4-resume-20261112-mcode/consistency-candidate-bound/delivery-manifest.partial.json",
+    "consistency_gates_passed": 1,
+    "consistency_scope": "Explicit current candidate, version/schema/redline and release-facts subgate only; earlier consistency-final auto-attached the old dist installer and is retained as scoped history.",
+    "evidence_linkage_audit": "output/phase4-resume-20261112-mcode/evidence-linkage-audit-final2.json",
+    "documentation_link_audit": "output/phase4-resume-20261112-mcode/documentation-link-audit-final2.json",
+    "post_docfix_audit": "output/phase4-resume-20261112-mcode/evidence-linkage-audit-post-docfix.json",
+    "post_docfix_audit_counts": { "passed": 13, "failed": 0 },
+    "independent_semantic_review": "output/phase4-resume-20261112-mcode/independent-review.json",
+    "independent_semantic_review_verdict": "PASS",
+    "independent_review_scope": "Returned verifier semantic review, parent-transcribed; not native, human skill-content or phase approval. One low A-12 wording ambiguity addressed. JSON comma and exactly proven original mixed EOL restored.",
+    "full_delivery_command_rerun": false,
+    "phase_complete": false
+  },
+  "tasks": [
+    {
+      "id": "T-001",
+      "milestone": "P4-00",
+      "title": "核验 schema 20 迁移并同步交付版本",
+      "description": "审查 src/main/storage 的 v19→20 迁移，验证旧记录与重复打开，按证据同步两份交付清单。",
+      "requirement_ids": [
+        "R-001"
+      ],
+      "depends_on": [],
+      "acceptance_ids": [
+        "A-13",
+        "A-14"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [
+        "docs/第三阶段/交付清单.md",
+        "docs/第三阶段/未验项清单.json",
+        "tests/integration/upgrade-regression.test.ts"
+      ],
+      "started_at": "2026-11-10T17:21:45.92Z",
+      "completed_at": "2026-11-10T17:29:30.72Z",
+      "result": "schema 20 迁移专项：3文件29/29通过、0跳过，严格测试类型检查和consistency子门禁通过。新增v19真实旧数据/哈希/过期证据保留、备份失败中止、中途DDL事务回滚并可重试用例；无需修改存储生产实现。清单同步20，五项公开发布阻断不变。",
+      "validation": {
+        "evidence": "output/phase4-preflight/schema/report.md",
+        "vitest": "output/phase4-preflight/schema/vitest.json",
+        "passed": 29,
+        "failed": 0,
+        "skipped": 0,
+        "consistency": "output/phase4-preflight/schema/consistency/delivery-manifest.partial.json"
+      }
+    },
+    {
+      "id": "T-002",
+      "milestone": "P4-00",
+      "title": "复测并收口历史首屏性能",
+      "description": "在固定浏览器和原始预算下测量当前 renderer，定位并最小修复回归，记录前后数据和环境。",
+      "requirement_ids": [
+        "R-001"
+      ],
+      "depends_on": [],
+      "acceptance_ids": [
+        "A-14"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [
+        "src/renderer/src/style.css",
+        "src/renderer/src/features/conversation/MessageColumn.tsx",
+        "tests/unit/message-style.test.tsx",
+        "scripts/perf/ui-responsive.cjs"
+      ],
+      "started_at": "2026-11-10T17:21:45.922Z",
+      "completed_at": "2026-11-10T17:42:30.244Z",
+      "result": "固定Chromium156和原预算：修复侧栏空白拦截点击、旧消息原生布局跳过与历史耗时重复扫描/控件重算；保留全部DOM和原测试驱动。最终1000历史首屏/面板/输入p95=99/32/21ms（预算200/200/50），流式80增量p95=16.0ms（原预算16，余量有限），0页面异常/长任务。最终63项定向测试及renderer类型检查通过；普通/长消息双视口语义检查通过。原有异步卡片初始138px底部间隙未宣称修复。 最终完整门禁复核首屏/面板/输入p95=109/42/16ms；响应式驱动仅增加真实主题同步等待和颜色诊断，四视口全部通过。",
+      "validation": {
+        "evidence": "output/phase4-preflight/performance/report.md",
+        "streaming": "output/phase4-preflight/performance/stream-final/ui-benchmark-results.json",
+        "interaction": "output/phase4-preflight/performance/interaction-after-stream/interaction-results.json",
+        "targeted_tests": "output/phase4-preflight/performance/targeted-final.json",
+        "passed": 63,
+        "failed": 0,
+        "skipped": 0,
+        "budgets_ms": [
+          200,
+          200,
+          50
+        ],
+        "p95_ms": [
+          99,
+          32,
+          21
+        ],
+        "streaming_p95_ms": 16,
+        "streaming_budget_ms": 16,
+        "page_errors": 0,
+        "final_gate_p95_ms": [
+          109,
+          42,
+          16
+        ],
+        "final_interaction": "output/phase4-preflight/interaction-final/interaction-results.json",
+        "responsive": "output/phase4-preflight/responsive-final/responsive-results.json"
+      }
+    },
+    {
+      "id": "T-003",
+      "milestone": "P4-00",
+      "title": "当前源码完整回归与构建",
+      "description": "执行 typecheck、全量测试、工具测试类型检查、夹具、入口守卫、SQLite 探针、runtime 与生产构建。",
+      "requirement_ids": [
+        "R-001"
+      ],
+      "depends_on": [
+        "T-001",
+        "T-002"
+      ],
+      "acceptance_ids": [
+        "A-13",
+        "A-14"
+      ],
+      "status": "completed",
+      "files_created": [
+        "tests/integration/install-upgrade-oracle.test.ts"
+      ],
+      "files_modified": [
+        "scripts/inspect-userdata.cjs",
+        "scripts/install-upgrade-verify.ps1"
+      ],
+      "started_at": "2026-11-10T17:42:30.244Z",
+      "completed_at": "2026-11-10T17:46:05.406Z",
+      "result": "最终当前源码完整回归1219/1234通过、0失败、15可选环境跳过；主进程/renderer/工具测试类型、夹具、入口、Node/Electron SQLite、11个真实Electron进程场景、最终生产构建和runner/离线图重建通过。安装oracle19项定向验证通过；跳过项和SCM管理员控制未计作通过。",
+      "validation": {
+        "regression": "output/phase4-preflight/delivery/delivery-manifest.json",
+        "vitest": "output/phase4-preflight/delivery/vitest.json",
+        "passed": 1219,
+        "failed": 0,
+        "skipped": 15,
+        "runtime": "output/phase4-preflight/runtime/results.json",
+        "build": "output/phase4-preflight/build-final.log",
+        "runner_build": "output/phase4-preflight/runner-build.log",
+        "tool_tests_typecheck": "output/phase4-preflight/tool-tests-typecheck.log",
+        "native_electron": "output/phase4-preflight/native-electron.log",
+        "oracle": "output/phase4-preflight/schema/oracle-validation.json"
+      },
+      "updated_at": "2026-11-10T18:10:40.79Z"
+    },
+    {
+      "id": "T-004",
+      "milestone": "P4-00",
+      "title": "打包安装升级并关闭旧验收",
+      "description": "基于当前源码生成测试包，隔离安装升级并生成完整门禁；原条件满足后关闭 builtin-tool-runtime T-012。",
+      "requirement_ids": [
+        "R-001"
+      ],
+      "depends_on": [
+        "T-003"
+      ],
+      "acceptance_ids": [
+        "A-14"
+      ],
+      "status": "completed",
+      "files_created": [
+        "docs/第四阶段/P4-00-收尾记录.md",
+        ".claude/blade-spec/kagent-phase-4/result.md"
+      ],
+      "files_modified": [
+        ".claude/blade-spec/builtin-tool-runtime/tasks.json",
+        ".claude/blade-spec/builtin-tool-runtime/spec.json",
+        ".claude/blade-spec/builtin-tool-runtime/result.md",
+        "开发计划.md",
+        "docs/测试指南.md",
+        "docs/第三阶段/交付清单.md",
+        "docs/第三阶段/未验项清单.json",
+        "docs/第四阶段计划建议.md"
+      ],
+      "started_at": "2026-11-10T17:46:05.406Z",
+      "completed_at": "2026-11-10T18:10:40.79Z",
+      "result": "当前源码新未签名NSIS与生产包检查通过；第三次完整交付门禁9/9通过，1234项1219通过、0失败、15跳过。实际v10兼容与真实v19→20覆盖安装均验证旧事实/备份/精确schema，安装asar与打包摘要一致，三轮测试均卸载干净且专用userData保留。修复测试进程PowerShell模块路径和响应式主题采样竞态，失败记录保留；旧builtin-tool-runtime T-012关闭。GUI/真实模型及五项发布阻断未借此宣布通过。",
+      "validation": {
+        "package": "output/phase4-preflight/package-manifest.json",
+        "full_gate": "output/phase4-preflight/delivery/delivery-manifest.json",
+        "environment_failure": "output/phase4-preflight/delivery/environment-failure-manifest.json",
+        "additional_streaming_perf": {
+          "passed": true,
+          "p95_ms": 16,
+          "budget_ms": 16,
+          "evidence": "output/phase4-preflight/performance/stream-final/ui-benchmark-results.json",
+          "previous_failure": "output/phase4-preflight/perf/ui-benchmark-results.json"
+        },
+        "passed": true,
+        "gates_passed": 9,
+        "gates_failed": 0,
+        "installer_sha256": "bddfbd8121210de1cb0c3fb3cb4778757544ab7bf26d48cce312a91c128547be",
+        "installations": "output/phase4-preflight/installation-manifest.json",
+        "v19_evidence": "output/phase4-preflight/upgrade-da8c3720e70845669bf17228cdd8f271/evidence",
+        "responsive": "output/phase4-preflight/responsive-final/responsive-results.json",
+        "theme_race_failure": "output/phase4-preflight/delivery/theme-race-failure-manifest.json",
+        "old_T012_closed": true,
+        "gui_acceptance": "unverified",
+        "post_document_consistency": "output/phase4-preflight/post-document-consistency/delivery-manifest.partial.json",
+        "source_verification": "output/phase4-preflight/source-verification-final.json"
+      }
+    },
+    {
+      "id": "T-005",
+      "milestone": "P4-01",
+      "title": "固定权限与资源身份契约",
+      "description": "编写 docs/第四阶段/P4-01-权限与资源契约.md 与红线修订草案，明确规则、授权生命周期、DTO、迁移与入口影响。",
+      "requirement_ids": [
+        "R-002",
+        "R-003",
+        "R-004",
+        "R-005",
+        "R-007"
+      ],
+      "depends_on": [],
+      "acceptance_ids": [
+        "A-01",
+        "A-03",
+        "A-05",
+        "A-07"
+      ],
+      "status": "completed",
+      "files_created": [
+        "docs/第四阶段/P4-01-权限与资源契约.md",
+        "docs/第四阶段/红线修订草案.md"
+      ],
+      "files_modified": [],
+      "started_at": "2026-11-10T17:21:45.924Z",
+      "completed_at": "2026-11-10T17:39:12.47Z",
+      "result": "完成v0.3可审阅权限/资源契约与R7/R9逐字替换草案；独立复核并修正敏感路径重根降级、单文件授权消费后恢复流程两项缺口。固定三档矩阵、scope/target身份、旧历史legacy_unresolved、同轮精确输出授权、一次消费、窄IPC和受管worktree例外。15项Windows身份观察通过，仅为独立Node证据。现行红线/基线未改，新权限未启用；MCP端点在P4-06前验证。",
+      "validation": {
+        "kind": "design_review",
+        "code_inspected": true,
+        "existing_redline_text_verified": [
+          "R7",
+          "R9",
+          "R10"
+        ],
+        "application_tests_run": false,
+        "redline_approval": "pending",
+        "mcp_service_selection": "pending_before_P4-06",
+        "identity_observation": {
+          "evidence": "output/phase4-preflight/identity/identity-observation.json",
+          "checks": 15,
+          "failed": 0,
+          "runtime": "standalone Node v24.18.0",
+          "scope": "observational, not packaged Electron acceptance"
+        },
+        "windows_sources_decision": "主线接受启动环境为可信本机配置，防御模型/renderer伪造，不宣称抵御本机用户改进程环境。",
+        "independent_review": {
+          "passed": true,
+          "version": "v0.3",
+          "reviewer": "capability_gaps",
+          "revised_areas": [
+            "sensitive re-root classification",
+            "single-file restore authorization"
+          ]
+        }
+      }
+    },
+    {
+      "id": "T-006",
+      "milestone": "P4-01",
+      "title": "确认并登记具体权限红线",
+      "description": "呈现现行条文和建议差异；取得明确修改指令后同步红线、基线、审批设计、UI语义及守卫测试。",
+      "requirement_ids": [
+        "R-002",
+        "R-004"
+      ],
+      "depends_on": [
+        "T-004",
+        "T-005"
+      ],
+      "acceptance_ids": [
+        "A-01",
+        "A-03"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [
+        "docs/红线规范.md",
+        "docs/红线基线.json",
+        "docs/审批模式设计方案.md",
+        "docs/第四阶段/红线修订草案.md",
+        "docs/第四阶段/P4-01-权限与资源契约.md",
+        "docs/第四阶段计划建议.md",
+        "src/main/permissions/approval-policy.ts",
+        "src/renderer/src/features/conversation/FullAccessDialog.tsx",
+        "tests/unit/permissions/approval-policy.test.ts",
+        "tests/unit/approval-mode-menu.test.tsx",
+        "tests/integration/approval-modes.test.ts",
+        "tests/unit/security/redline-guard.test.ts"
+      ],
+      "started_at": "2026-11-10T18:10:40.79Z",
+      "completed_at": "2026-11-11T09:21:41.458725+08:00",
+      "result": "已登记用户明确批准的R7/R9 v0.3精确替换及规范化基线；敏感写入三档强制确认和产品弹窗已同步。34项策略/UI/集成测试及11项红线守卫通过，node/web类型检查与consistency通过；统一硬禁与执行前复核继续T007，不把规则登记当作全部实现。",
+      "validation": {
+        "state": "completed",
+        "draft": "docs/第四阶段/红线修订草案.md",
+        "clauses": [
+          "R7",
+          "R9"
+        ],
+        "basis": [
+          "docs/红线规范.md §0.2–0.3",
+          "docs/第四阶段计划建议.md §9"
+        ],
+        "approved_at": "2026-11-11T01:12:15.144Z",
+        "source": "用户在具体R7/R9审批问题后：继续",
+        "evidence": "output/phase4-permission/t006-evidence.json",
+        "redline_tests": "output/phase4-permission/t006-redline-final.json",
+        "consistency": "output/phase4-permission/t006-consistency/delivery-manifest.partial.json"
+      }
+    },
+    {
+      "id": "T-007",
+      "milestone": "P4-02",
+      "title": "统一主进程权限判定与副作用检查",
+      "description": "实现可信元数据驱动的硬拒绝、范围与强制确认层；接入工具、文件、撤销、worktree和验证入口；未知状态失败关闭。",
+      "requirement_ids": [
+        "R-002"
+      ],
+      "depends_on": [
+        "T-006"
+      ],
+      "acceptance_ids": [
+        "A-01",
+        "A-02",
+        "A-03"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T09:21:41.458725+08:00",
+      "completed_at": "2026-11-11T02:03:46.821Z",
+      "result": "统一主进程权限、保护区与真实副作用边界完成；工具/文件/恢复/受管worktree/验证入口统一复核，未知状态失败关闭。联合全量1395项中1380通过、0失败、15可选环境跳过；生产构建、node/web与工具/验证严格类型检查、评测夹具和一致性检查通过。尚未替代打包GUI/native runner验收。",
+      "validation": {
+        "evidence": "output/phase4-permission/t0078-evidence.json",
+        "regression": "output/phase4-permission/t0078-regression-accepted.json",
+        "git": "output/phase4-permission/t007-git-evidence.json"
+      }
+    },
+    {
+      "id": "T-008",
+      "milestone": "P4-02",
+      "title": "最小资源身份存储与兼容迁移",
+      "description": "新增 scopeId/targetId 与授权记录，保留历史目标和全局写租约；无法证明的旧目标不补造。",
+      "requirement_ids": [
+        "R-004",
+        "R-005"
+      ],
+      "depends_on": [
+        "T-007"
+      ],
+      "acceptance_ids": [
+        "A-05",
+        "A-07",
+        "A-08",
+        "A-09",
+        "A-13"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T09:21:41.458725+08:00",
+      "completed_at": "2026-11-11T02:03:47.31Z",
+      "result": "schema21持久化scope/target/run快照、精确审批CAS和独立用户操作；身份/归属/撤权及重启恢复、旧历史legacy_unresolved、原目标恢复已接入。存储53/53定向测试及同批1395项全量验证通过（1380通过、0失败、15可选跳过）。one_file尚未启用，精确输出的额外绑定由T009收紧。",
+      "validation": {
+        "evidence": "output/phase4-permission/t0078-evidence.json",
+        "storage": "output/phase4-permission/t008-evidence.json",
+        "regression": "output/phase4-permission/t0078-regression-accepted.json"
+      }
+    },
+    {
+      "id": "T-009",
+      "milestone": "P4-03",
+      "title": "精确单文件输出宿主能力",
+      "description": "纯聊天和项目会话均可申请目标；主进程系统路径/保存选择、一次授权、排他创建、覆盖恢复及真实结果记录。",
+      "requirement_ids": [
+        "R-003",
+        "R-005"
+      ],
+      "depends_on": [
+        "T-008"
+      ],
+      "acceptance_ids": [
+        "A-04",
+        "A-06",
+        "A-07",
+        "A-09"
+      ],
+      "status": "completed",
+      "files_created": [
+        "src/shared/file-output.ts",
+        "src/main/app/file-output.ts",
+        "src/main/permissions/one-file-authority.ts",
+        "src/main/storage/output-store.ts",
+        "src/main/storage/body-quota.ts",
+        "src/main/tools/builtins/output.ts",
+        "tests/integration/file-output.test.ts",
+        "tests/integration/file-output-backend.test.ts",
+        "tests/integration/output-upgrade.test.ts",
+        "tests/unit/permissions/one-file-authority.test.ts",
+        "tests/unit/storage/output-store.test.ts",
+        "tests/permissions.tsconfig.json"
+      ],
+      "files_modified": [
+        "src/main/app/backend.ts",
+        "src/main/app/service.ts",
+        "src/main/app/tool-file-approval.ts",
+        "src/main/ipc/register.ts",
+        "src/main/permissions/change-approval.ts",
+        "src/main/permissions/permission-service.ts",
+        "src/main/permissions/resource-authority.ts",
+        "src/main/storage/resource-store.ts",
+        "src/main/storage/sqlite.ts",
+        "src/main/storage/file-change-store.ts",
+        "src/main/storage/verification-store.ts",
+        "src/main/tools/builtins/index.ts",
+        "src/main/tools/host-context.ts",
+        "src/main/tools/registry.ts",
+        "src/main/tools/types.ts",
+        "src/shared/api.ts",
+        "src/preload/index.ts"
+      ],
+      "started_at": "2026-11-11T02:03:47.774Z",
+      "completed_at": "2026-11-11T02:39:26.596455Z",
+      "result": "精确输出宿主、一次能力与审批双CAS、schema22独立输出历史、覆盖恢复及真实writer身份收据完成。全量1515项1500通过、0失败、15可选跳过；24项宿主竞态、77项后端IPC及97项存储专项通过；真实窗口与界面验收继续T010。",
+      "validation": {
+        "evidence": "output/phase4-output/t009-evidence.json",
+        "regression": "output/phase4-output/t00910-regression-accepted.json",
+        "storage": "output/phase4-output/storage-evidence.json",
+        "real_window": "T010 in progress"
+      }
+    },
+    {
+      "id": "T-010",
+      "milestone": "P4-03",
+      "title": "文件保存审批与结果界面",
+      "description": "接入预览、位置选择、冲突重审、取消和用户单次定位；目标记录与展示准确，完成4A针对性验收。",
+      "requirement_ids": [
+        "R-003",
+        "R-005"
+      ],
+      "depends_on": [
+        "T-009"
+      ],
+      "acceptance_ids": [
+        "A-04",
+        "A-05",
+        "A-06",
+        "A-12"
+      ],
+      "status": "in_progress",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T02:03:48.236Z",
+      "completed_at": null,
+      "result": "保存卡修复与原生保存核心沿用已有证据；本轮新增独立跨根test-only入口、真实picker绑定路径和独占attempt历史，最终全量2084/2069/0/15、入口与consistency子门禁通过。组合窗口已启动、真实模型由用户正式UI配置，但官方Computer Use动作持续surface_replaced/action_sent=false，A-05同名独立目标卡片/预览/历史/定位及真实组合保存尚未执行；不以路径检查或自动化代替原生验收。15/18不变。",
+      "updated_at": "2026-11-12T06:55:05.262Z",
+      "latest_native_attempt": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/native-control-blocked-20261112.json",
+      "latest_resume": {
+        "updated_at": "2026-11-12T06:55:05.262Z",
+        "report": "output/phase4-finish-20261112T043758408Z-a921b5e7/report.md",
+        "combination_run": "D:/AI/KAgent-test-runs/combination-1ZjtGA/evidence/run.json",
+        "remaining": ["A-05 independent project/external same-name native acceptance", "real combination file save"],
+        "native_control_observation_available": true,
+        "native_control_actions_blocked": true,
+        "real_model_configured_by_user": true,
+        "phase_complete": false
+      },
+      "prior_resume_20261112_mcode": {
+        "updated_at": "2026-11-12T03:02:09.138Z",
+        "report": "output/phase4-resume-20261112-mcode/report.md",
+        "checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "remaining": ["A-05 independent project/external same-name native acceptance", "real combination file save"],
+        "native_control_available": false,
+        "phase_complete": false,
+        "scope": "Top-level latest_resume is current; latest_continuation below is retained historical native-batch evidence."
+      },
+      "latest_continuation": {
+        "updated_at": "2026-11-12T01:51:30.578Z",
+        "status": "skill_import_verified_native_control_blocked_before_next_run",
+        "report": "output/phase4-native-continued/report.md",
+        "baseline": "output/phase4-native-continued/baseline-evidence.json",
+        "source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate": "output/phase4-save-card-package-20261112/candidate-package-evidence.json",
+        "native_run": "output/phase4-native-reopen-20261112-a7618c86/run.json",
+        "checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "steps": "output/phase4-native-continued/native-steps.md",
+        "current_worktree_production_sha256": "155b9e543eb8ad81022ce2de1ec43ec8a395cc1881a04acdfcc1a7002eb35d06",
+        "current_worktree_verification_sha256": "c76fe54825417b6af2a806570f32dc1791d591bdc9c26ff3c92dda741e639e64",
+        "existing_validation_reused": true,
+        "new_production_changes_by_this_turn": 2,
+        "candidate_installed": false,
+        "native_gui_passed": false,
+        "phase_complete": false,
+        "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+        "candidate_installed_in_isolation": false,
+        "candidate_installation_retained": false,
+        "current_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "observer_version": 2,
+        "native_resume": "output/phase4-native-continued/native-resume-attempt.json",
+        "native_model_configured": true,
+        "model_configuration_evidence": "output/phase4-native-continued/model-configured-20261112.json",
+        "local_date": "2026-11-12",
+        "timezone": "Asia/Shanghai",
+        "source_before": "output/phase4-final/source-save-card-before-20261112.json",
+        "production_changes": [
+          "src/renderer/src/features/outputs/output.css",
+          "src/renderer/src/style.css"
+        ],
+        "verification_changes": [
+          "scripts/perf/ui-output-save.cjs"
+        ],
+        "save_card_evidence": "output/phase4-native-continued/save-card-evidence.json",
+        "existing_validation_scope": "Historical navigation validation remains scoped to its original source; current save-card checks are recorded separately.",
+        "save_card_validation": {
+          "targeted": "output/phase4-native-continued/save-card-targeted-final.json",
+          "targeted_counts": {
+            "total": 114,
+            "passed": 114,
+            "failed": 0,
+            "skipped": 0
+          },
+          "build_log": "output/phase4-native-continued/save-card-build-final.log",
+          "build_exit_code": 0,
+          "required_types": "tsconfig.node.json and tsconfig.web.json passed as part of pnpm build",
+          "layout_before": "output/phase4-native-continued/save-card-layout-before/results.json",
+          "layout_before_cases": 12,
+          "layout_before_passed": 0,
+          "layout_intermediate": "output/phase4-native-continued/save-card-layout-after-2/results.json",
+          "layout_intermediate_counts": {
+            "total": 16,
+            "passed": 15,
+            "failed": 1
+          },
+          "layout_intermediate_failure": "640x450 location-scrolled after a long draft; original failure retained",
+          "layout_final": "output/phase4-native-continued/save-card-layout-final/results.json",
+          "layout_final_counts": {
+            "total": 16,
+            "passed": 16,
+            "failed": 0,
+            "page_errors": 0
+          },
+          "scope": "Actual renderer with a synthetic bridge; geometry, hit testing and browser actions only, not native save acceptance."
+        },
+        "candidate_source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate_covers_current_source": true,
+        "installation_covers_current_source": false,
+        "candidate_refresh_pending": false,
+        "current_source_packaged": true,
+        "current_source_installed": false,
+        "candidate_validation_scope": "Fresh unsigned test candidate covers the current save-card source; package evidence records 17 production asset identities and fixed SQLite/runner probes. No installation or full phase acceptance.",
+        "current_checkpoint_summary": {
+          "output_records": 11,
+          "output_statuses": [
+            "cancelled",
+            "applied",
+            "applied",
+            "cancelled",
+            "rejected",
+            "applied",
+            "applied",
+            "cancelled",
+            "cancelled",
+            "cancelled",
+            "conflict"
+          ],
+          "output_operations": [
+            null,
+            "create",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify"
+          ],
+          "request_lines": 14,
+          "resource_scopes": 8,
+          "resource_targets": 6,
+          "resource_operations": 2,
+          "resource_approval_bindings": 8,
+          "external_calls": 0,
+          "note_txt_present": true,
+          "note_txt_bytes": 100,
+          "note_txt_sha256": "3db26f25b11bc37e5005a67bd0a092bb959555bec6d2615ede58e1f4b67a83ec",
+          "current_file_content_source": "assistant_external_race_change_preserved_by_product_conflict",
+          "current_file_is_product_save": false,
+          "config_unchanged": true,
+          "binding_states": {
+            "pending": 0,
+            "claimed": 0,
+            "consumed": 8
+          },
+          "latest_output_id": "fb83d9af-7dfa-4928-90c9-2f8d3365d7aa",
+          "latest_output_status": "conflict",
+          "latest_output_before_hash": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f",
+          "latest_output_proposed_hash": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac",
+          "external_content_preserved": true,
+          "previous_different_content_restore_verified": true,
+          "checkpoint_scope": "After final autonomous native-control follow-up; all stored metadata, files and 14 requests match the retained race terminal checkpoint."
+        },
+        "native_retry_handoff": {
+          "pid": 42724,
+          "status": "first_native_save_verified",
+          "steps": [
+            "send a new prompt",
+            "save to redirected isolated Desktop",
+            "confirm save",
+            "reveal in File Explorer"
+          ],
+          "completed": true,
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json"
+        },
+        "new_full_suite_executed": false,
+        "new_performance_measured": false,
+        "real_model_acceptance_passed": false,
+        "native_first_save_observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json",
+        "first_native_save_passed": true,
+        "desktop_redirected_to_workspace": true,
+        "desktop_cross_root_save_passed": false,
+        "native_collision_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+          "scope": "User reported the intermediate collision card; native UIA observed the cancelled terminal receipt. No new authorization or file change."
+        },
+        "first_native_save_scope": "Native saved receipt and read-only metadata/file hashes confirmed. Explorer address and selected 60-byte size observed; no per-item UIA selected flag. Desktop is redirected to workspace, so independent Desktop/project cross-root acceptance remains unverified.",
+        "first_native_save_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-user-reported-done-20261112.json",
+        "same_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-user-confirm-20261112.json",
+        "same_content_overwrite_passed": true,
+        "collision_cancel_passed": true,
+        "different_content_restore_passed": true,
+        "same_content_overwrite_native_observation": {
+          "source": "Native UIA observation reported by the coordinating agent after the human clicked confirm",
+          "human_reply": "我点了确定",
+          "receipt": "已保存",
+          "restore_action_offered": true,
+          "restore_action_executed": false,
+          "scope": "Same-content modify confirmation and receipt only; no cancellation or different-byte restoration acceptance."
+        },
+        "collision_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-collision-cancel-20261112.json",
+        "collision_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+        "restore_reject_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-restore-reject-20261112.json",
+        "restore_reject_evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+        "restore_preview_reject_passed": true,
+        "different_content_prepared": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+        "different_content_setup_by_assistant": true,
+        "different_content_setup_is_application_save": false,
+        "different_content_fixture": {
+          "content_a": {
+            "bytes": 97,
+            "sha256": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f"
+          },
+          "content_b": {
+            "bytes": 60,
+            "sha256": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac"
+          },
+          "preparation_scope": "Assistant-authored isolated synthetic fixture setup, not product save or restore success.",
+          "no_pending_outputs_or_approvals_or_runs_at_setup": true
+        },
+        "native_restore_reject_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+          "scope": "User entered restore preview and rejected save; UIA observed rejected receipt. Restoration was not executed."
+        },
+        "native_different_content_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "setup": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+          "ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+          "overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+          "restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+          "scope": "Product native overwrite and restore completed in the isolated redirected Desktop, with exact A97 to B60 to A97 bytes. Intermediate previews were user-reported; UIA observed terminal receipts."
+        },
+        "different_content_ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+        "different_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-overwrite-20261112.json",
+        "different_content_overwrite_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-verified.json",
+        "different_content_overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+        "different_content_restore_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-restore-20261112.json",
+        "different_content_restore_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-verified.json",
+        "different_content_restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+        "different_content_overwrite_passed": true,
+        "picker_cancel_passed": true,
+        "native_picker_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "System dialog cancellation was user-reported; native UIA observed cancelled receipt and completed run. No new authorization or file change."
+        },
+        "historical_candidate": {
+          "candidate": "output/phase4-native-continued/candidate-package-evidence.json",
+          "source": "output/phase4-final/source-native-continuation-20261111.json",
+          "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+          "installed_in_isolation": true,
+          "installation_retained": false,
+          "scope": "The retained candidate and installation fields describe only the 2026-11-11 pre-fix source; the two-CSS repair has not been packaged or installed."
+        },
+        "installation_source": "output/phase4-final/source-native-continuation-20261111.json",
+        "installation_scope": "Historical 2026-11-11 pre-save-card-fix candidate only; current save-card candidate has not been installed.",
+        "candidate_package": {
+          "installer": {
+            "path": "output/phase4-save-card-package-20261112/package/KAgent Setup 0.1.0.exe",
+            "bytes": 159831013,
+            "sha256": "072aafe5e3c088562f95f49ea1008ea147463aa41dfe0534d571710c49cbda65"
+          },
+          "asar": {
+            "path": "output/phase4-save-card-package-20261112/package/win-unpacked/resources/app.asar",
+            "bytes": 25214982,
+            "sha256": "8944397f0832a5645c70f9daf4878d577d362d72980a0a1e310808bfd5a15421"
+          },
+          "production_assets_matched": 17,
+          "sqlite_probe": 42,
+          "runner_protocol": "KAR2",
+          "test_hooks_absent": true,
+          "source_build_dependencies_and_historical_artifacts_unchanged": true,
+          "installation_executed": false
+        },
+        "picker_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-picker-cancel-20261112.json",
+        "picker_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+        "stop_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-stop-20261112.json",
+        "stop_evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+        "stop_prepared_output_cancel_passed": true,
+        "reload_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-reload-20261112.json",
+        "reload_evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+        "reload_prepared_output_cancel_passed": true,
+        "native_cancellation_observations": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+        "race_before_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-before-race-change-20261112.json",
+        "race_changed_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-race-change-before-confirm-20261112.json",
+        "race_result_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-race-confirm-20261112.json",
+        "race_external_change_prepared": "output/phase4-native-reopen-20261112-a7618c86/race-external-change-prepared.json",
+        "race_conflict_evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+        "race_native_observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+        "race_content_conflict_passed": true,
+        "overall_native_acceptance_passed": false,
+        "stale_ipc_replay_executed": false,
+        "stale_ipc_replay_rejection_passed": false,
+        "native_stop_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Prepared output cancelled before writer start; binding consumed/cancelled, old confirmation entry absent. No stale IPC replay attempted."
+        },
+        "native_reload_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Reload reported by user; replacement root document and cancelled historical card with no old confirmation entry observed. No stale IPC replay attempted."
+        },
+        "native_race_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+          "scope": "Native preview directly observed A97 to B60. Assistant changed only the isolated target to C100 with prepared/pending database metadata unchanged; user confirmation produced conflict and preserved exact C100. No path-identity or ancestor-race variants inferred."
+        },
+        "t017_preparation": {
+          "readme": "output/phase4-save-card-package-20261112/t017-preparation/README.md",
+          "corrected_static_review": "output/phase4-save-card-package-20261112/t017-preparation/preparation-manifest-review-fix.json",
+          "status": "historical_prepared_only_then_skill_import_and_one_observer_executed",
+          "executed": false,
+          "scope": "The retained README/manifest describe their preparation generation time. Subsequent native import/view/session selection and one read-only observer execution do not rewrite that historical manifest. Remaining document/combination launch constraints are preserved.",
+          "executed_field_scope": "Historical preparation batch only; subsequent native import and observer execution are recorded separately below."
+        },
+        "remaining_acceptance": [
+          "T-010 A-05 independent Desktop/project same-name targets; current Desktop remains redirected to workspace",
+          "T-010/T-017 real combination acceptance",
+          "T-017 imported skill GUI import/view/session selection is accepted; selected version in a new run snapshot remains unverified because no new run was sent",
+          "T-017 remaining skill disable/next-run and per-query approval paths, human content review, six real document tasks and one real combination",
+          "Actual stale IPC replay rejection and filesystem identity/ancestor-race variants are not established by these native rounds",
+          "T-018 original T-017 dependency and current candidate installation/final actual acceptance"
+        ],
+        "native_control_retry": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+        "skill_import_evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+        "skill_import_gui_passed": true,
+        "skill_managed_copy_and_selection_passed": true,
+        "skill_next_run_snapshot_passed": false,
+        "skill_import": {
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "skill_id": "a278a10e-8aac-42cb-8e92-f24e45215850",
+          "name": "T017本地审阅示例20261112",
+          "version": "1.0.0",
+          "content_hash": "e9866d16fd461ef3c5b4ef075ab5e30bfe87cec74b25e186ebc15b216f53b289",
+          "file_count": 2,
+          "total_bytes": 652,
+          "managed_copy_exact_source_match": true,
+          "only_current_session_selected": true,
+          "native_content_and_reference_expanded_observed": true,
+          "native_switch_checked_state_exposed": false,
+          "scope": "Native import/view/session selection accepted; UIA did not expose the toggle checked value. Selection is independently confirmed in the known synthetic managed library. No new run injection or real task acceptance."
+        },
+        "skill_snapshot_baseline": {
+          "evidence": "output/phase4-save-card-package-20261112/t017-preparation/observations/skills-before-selected-run-20261112.json",
+          "observer_script": "output/phase4-save-card-package-20261112/t017-preparation/observe-metadata.py",
+          "observer_sha256": "adffe67efa24c2613d9bf774e0dda86a7b61c5d91f66d7737252f12c0dc5c5e7",
+          "observed_at": "2026-11-12T01:38:00.354173+00:00",
+          "observer_executed_this_continuation": true,
+          "isolated_root": "D:\\AI\\KAgent-test-runs\\run-TYTFhJ",
+          "ownership_kind": "desktop-e2e-nonce",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "requested_run_id": null,
+          "old_run_snapshots": 9,
+          "old_skill_versions_empty": true,
+          "external_calls": 0,
+          "database_read_only": true,
+          "query_only_confirmed": true,
+          "explicit_synthetic_manifest_read_in_full": true,
+          "next_run_snapshot_passed": false,
+          "scope": "One actual read-only observer execution on the explicit nonce-owned isolated root and session. Nine historical run snapshots are a before-next-run baseline, not new selected-skill injection. Explicit synthetic run metadata was parsed; no real credential store/columns or query/response bodies were read."
+        },
+        "native_skill_next_run_handoff": {
+          "pid": 42724,
+          "status": "native_control_blocked_before_send",
+          "completed": false,
+          "retry_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+          "message_sent": false,
+          "new_skill_run_started": false,
+          "assistant_unsent_draft_cleared": true,
+          "send_disabled_observed": true,
+          "scope": "Official native control had screenshot/geometry and reliable editable-focus/submission limitations. Escape and Ctrl+B worked, and set_value filled text; final Return was blocked by user-input detection, with no send retried. Assistant draft was cleared and expanded sidebar restored. No private IPC/CDP/PowerShell UIAutomation bypass.",
+          "followup_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json",
+          "final_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+          "partial_native_keyboard_success": true,
+          "return_blocked_by_user_input_detection": true,
+          "sidebar_restored_expanded": true
+        },
+        "native_control_retry_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-retry-20261112.json",
+        "native_control_retry_followup": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json"
+      }
+    },
+    {
+      "id": "T-011",
+      "milestone": "P4-04",
+      "title": "多目录授权生命周期",
+      "description": "新增只读/读写范围、撤销/降权/归档/重启失效、运行快照与并发保护，范围不跨会话复用。",
+      "requirement_ids": [
+        "R-004"
+      ],
+      "depends_on": [
+        "T-010"
+      ],
+      "acceptance_ids": [
+        "A-03",
+        "A-07",
+        "A-08"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T02:44:19.1687301Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "多目录只读/读写、会话归属与run快照、撤销/降权/归档/重启失效已实现；真实临时文件/Git/worktree后端与选择服务39/39通过。全量发现的旧读取结果及取消兼容问题修复后，含目录的164项定向回归通过。真实窗口验收仍由T010/T017保留，不使用模拟picker代替。",
+      "validation": {
+        "evidence": "output/phase4-permission/t011-directory-integration-evidence.json",
+        "compatibility": "output/phase4-permission/compatibility-fixes.json",
+        "native_gui": "unverified; carried by T010/T017"
+      }
+    },
+    {
+      "id": "T-012",
+      "milestone": "P4-04",
+      "title": "多目录审查预览与原目标恢复",
+      "description": "额外范围管理界面、文件引用、变更汇总与恢复均按稳定身份定位，与Git/worktree/验证范围分离。",
+      "requirement_ids": [
+        "R-004",
+        "R-005"
+      ],
+      "depends_on": [
+        "T-011"
+      ],
+      "acceptance_ids": [
+        "A-05",
+        "A-09",
+        "A-13"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T02:44:19.1687301Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "目录管理IPC/UI、稳定scope/target的原目标读取/恢复、项目统计与验证范围分离完成。目录后端39项、界面与审查专项74项通过；同名文件、重叠授权、worktree切换和撤权竞态均有定向证据。真实窗口未验另列T017。",
+      "validation": {
+        "evidence": "output/phase4-permission/t011-directory-integration-results.json",
+        "compatibility": "output/phase4-permission/compatibility-fixes.json",
+        "native_gui": "unverified; carried by T010/T017"
+      }
+    },
+    {
+      "id": "T-013",
+      "milestone": "P4-05",
+      "title": "受限本地技能加载与版本记录",
+      "description": "显式导入SKILL.md与包内文本，限制路径和预算，生成版本快照，不提供脚本和额外权限。",
+      "requirement_ids": [
+        "R-006"
+      ],
+      "depends_on": [
+        "T-012"
+      ],
+      "acceptance_ids": [
+        "A-02",
+        "A-03",
+        "A-10"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T03:03:58.551Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "受限本地技能导入、受管文本副本、显式选择与版本/hash快照完成；manager19项、真实后端5项及strict类型检查通过。拒绝脚本/链接/硬链和未知元数据，选择内容不静默逐出上下文，超预算明确失败；当前run不接纳新增选择。",
+      "validation": {
+        "evidence": "output/phase4-permission/t013-t015-backend-evidence.json",
+        "compatibility": "output/phase4-permission/compatibility-fixes.json",
+        "native_gui": "unverified; carried by T010/T017"
+      }
+    },
+    {
+      "id": "T-014",
+      "milestone": "P4-05",
+      "title": "技能管理与会话选择",
+      "description": "设置管理、会话显式启停、来源与内容查看；提供代码审查/变更说明样例并验收。",
+      "requirement_ids": [
+        "R-006"
+      ],
+      "depends_on": [
+        "T-013"
+      ],
+      "acceptance_ids": [
+        "A-10"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T03:03:58.551Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "设置导入/内容预览与会话显式启停、内置代码审查/变更说明样例完成。skills UI7、App3、严格IPC21（含MCP DTO）及设置联动通过；持久化选择与重启后受管副本已由真实后端验证。原生窗口点击不计作通过，组合验收继续T017。",
+      "validation": {
+        "evidence": "output/phase4-permission/t013-t015-backend-results.json",
+        "compatibility": "output/phase4-permission/compatibility-fixes.json",
+        "native_gui": "unverified; carried by T010/T017"
+      }
+    },
+    {
+      "id": "T-015",
+      "milestone": "P4-06",
+      "title": "HTTPS MCP传输与受限工具适配",
+      "description": "选定并验证一个文档服务，固定版本认证和Schema子集，目录快照、凭据隔离、文本限额及取消断连处理。",
+      "requirement_ids": [
+        "R-007"
+      ],
+      "depends_on": [
+        "T-014"
+      ],
+      "acceptance_ids": [
+        "A-10",
+        "A-12"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T03:07:42.064Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "固定Microsoft Learn HTTPS/SSE客户端、快照和schema重验、限额/取消、schema23审计与宿主一次性CAS完成。client107/107、host41/41、storage130/130、backend12/12通过；11:43:50实际production client经Electron独立session完成metadata和一次公开查询，4043ms，TLS未放宽。先前15s超时保留，真实按钮审批归T017。",
+      "validation": {
+        "live_transport": "output/phase4-mcp/production-smoke-result.json",
+        "regression": "output/phase4-permission/extensions-full-final.json",
+        "native_gui": "unverified; carried by T017"
+      }
+    },
+    {
+      "id": "T-016",
+      "milestone": "P4-06",
+      "title": "MCP配置与逐次审批界面",
+      "description": "连接检测、工具查看、会话启停、三档逐次参数审批、来源和结果展示，拒绝不外发。",
+      "requirement_ids": [
+        "R-007"
+      ],
+      "depends_on": [
+        "T-015"
+      ],
+      "acceptance_ids": [
+        "A-03",
+        "A-10",
+        "A-12"
+      ],
+      "status": "completed",
+      "files_created": [],
+      "files_modified": [],
+      "started_at": "2026-11-11T03:07:42.064Z",
+      "completed_at": "2026-11-11T03:45:35.426Z",
+      "result": "连接检测/工具展示、会话启停、常驻精确搜索词审批、来源和独立历史接线完成。三档后端均逐次批准；UI增量13/13、App4/4通过。重测失败清失效连接状态，技能正文失败可重试；当前真实窗口因输入geometry不可用未验，保留T017，不冒充GUI通过。",
+      "validation": {
+        "live_transport": "output/phase4-mcp/production-smoke-result.json",
+        "regression": "output/phase4-permission/extensions-full-final.json",
+        "native_gui": "unverified; carried by T017"
+      }
+    },
+    {
+      "id": "T-017",
+      "milestone": "P4-07",
+      "title": "权限矩阵与真实组合任务验收",
+      "description": "完成A-01～14对应的确定性及窗口/真实模型服务验证，独立核对文件与无副作用证据。验收wrapper输出目录传递与本次子PID定位已修，真实执行前复核并补齐full实际写入/敏感路径场景；保持U-09未验直至证据满足。",
+      "requirement_ids": [
+        "R-002",
+        "R-003",
+        "R-004",
+        "R-005",
+        "R-006",
+        "R-007",
+        "R-008"
+      ],
+      "depends_on": [
+        "T-016"
+      ],
+      "acceptance_ids": [
+        "A-01",
+        "A-02",
+        "A-03",
+        "A-04",
+        "A-05",
+        "A-06",
+        "A-07",
+        "A-08",
+        "A-09",
+        "A-10",
+        "A-11",
+        "A-12",
+        "A-13",
+        "A-14"
+      ],
+      "status": "in_progress",
+      "files_created": [
+        "tests/integration/phase4-combination.test.ts",
+        "docs/第四阶段/P4-07-验收证据矩阵.md",
+        "tests/integration/permission-zero-effects.test.ts",
+        "tests/e2e/desktop-fixture.cjs",
+        "tests/e2e/desktop-fixture.node.cjs",
+        "tests/e2e/desktop-acceptance.node.cjs",
+        "tests/integration/desktop-fixture.test.ts",
+        "tests/agent-evals/phase4-skills-options.cjs",
+        "tests/agent-evals/phase4-skills-options.node.cjs",
+        "tests/agent-evals/provider-observation.ts",
+        "tests/unit/providers/provider-observation.test.ts"
+      ],
+      "files_modified": [
+        "tests/unit/tools/executor.test.ts",
+        "tests/e2e/desktop.cjs",
+        "tests/e2e/desktop-acceptance.ps1",
+        "tests/e2e/desktop-labels.json",
+        "scripts/delivery-gate.cjs",
+        "package.json",
+        "tests/agent-evals/phase4-skills-run.cjs",
+        "tests/agent-evals/phase4-skills.ts"
+      ],
+      "started_at": "2026-11-11T03:45:35.426Z",
+      "completed_at": null,
+      "result": "本轮已原生验证已选技能新run版本/hash、停用/重新启用下一轮生效及运行中快照冻结，三轮保存提案取消且字节不变；ask普通写入已审批应用、敏感package修改拒绝后全目录不变且binding未claim。smart已选中但后续动作未发送，full/目录/MCP原生、人工、六文档和真实组合仍缺。新增跨根入口/attempt历史、ProgramData透传、安装证据保留与逐次重试守卫、统一门禁覆盖；最终2084/2069/0/15及子门禁通过。真实模型已由用户正式配置，官方控制可读但持续surface_replaced/action_sent=false，非产品失败或通过。T018依赖不变，15/18。",
+      "latest_resume": {
+        "updated_at": "2026-11-12T06:55:05.262Z",
+        "report": "output/phase4-finish-20261112T043758408Z-a921b5e7/report.md",
+        "full_regression": "output/phase4-finish-20261112T043758408Z-a921b5e7/validation-final/summary.json",
+        "skill_next_run_disable_reenable_and_freeze_passed": true,
+        "skill_native_evidence": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-resume/skill-native-verification.json",
+        "ask_subset_evidence": "output/phase4-finish-20261112T043758408Z-a921b5e7/native-permissions/observer-preparation/ask-complete-before-smart.json",
+        "native_control_actions_blocked": true,
+        "real_model_configured_by_user": true,
+        "human_review": "awaiting_human_review",
+        "real_document_tasks_completed_this_resume": 0,
+        "real_combination_tasks_completed_this_resume": 0,
+        "phase_complete": false
+      },
+      "prior_resume_20261112_mcode": {
+        "updated_at": "2026-11-12T03:02:09.138Z",
+        "report": "output/phase4-resume-20261112-mcode/report.md",
+        "full_regression": "output/phase4-resume-20261112-mcode-validation/trusted-env-rerun/verified-counts-v2.json",
+        "native_control_available": false,
+        "human_review": "awaiting_human_review",
+        "real_document_tasks_completed_this_resume": 0,
+        "real_combination_tasks_completed_this_resume": 0,
+        "phase_complete": false,
+        "scope": "Top-level latest_resume is current; earlier validation/latest_continuation preserve their original batch boundaries."
+      },
+      "validation": {
+        "combination": "tests/integration/phase4-combination.test.ts",
+        "combination_passed": 4,
+        "native_gui": "unverified",
+        "actual_model": "unverified",
+        "permission_zero_effects": "output/phase4-final/permission-final.json",
+        "permission_tests": 47,
+        "permission_strict": "output/phase4-final/strict-tests-final.log",
+        "desktop_fixtures": "output/phase4-e2e-fixtures/evidence.json",
+        "full_regression": "output/phase4-closeout/vitest-host-bounded-workers.json",
+        "full_regression_counts": {
+          "total": 2056,
+          "passed": 2041,
+          "failed": 0,
+          "skipped": 15
+        },
+        "real_skill_slice": {
+          "summary": "output/phase4-skills/2026-11-11T10-04-50-529Z-743ad964-c4c2-481b-986e-e0de48a8a48d/summary.json",
+          "executed": 4,
+          "automated_checks_passed": 3,
+          "failed_case": "S03",
+          "failed_code": "invalid_response",
+          "scope": "Real provider + DesktopBackend selected builtin skills with synthetic inputs; no native GUI or per-query-human approval acceptance",
+          "agent_review": "3/4 independent agent content review passed; S03 incomplete; human review and GUI remain unverified",
+          "production_unchanged": true,
+          "side_effect_attempts": 0,
+          "input_changes": 0,
+          "review_evidence": "output/phase4-completion/skill-evidence-review.json"
+        },
+        "latest_native_attempt": "output/phase4-native-uia/ui-attempt.json",
+        "followup_batch": {
+          "started_at": "2026-11-11T11:46:56.959Z",
+          "status": "s03_backend_answer_gap_closed_stage_incomplete",
+          "scope": "Separate one-shot S03 follow-up with bounded transport observations; no production parser changes",
+          "previous_failure": "output/phase4-skills/2026-11-11T10-04-50-529Z-743ad964-c4c2-481b-986e-e0de48a8a48d/summary.json",
+          "native_attempt": "output/phase4-native-uia/ui-attempt.json",
+          "tasks_completed": 15,
+          "phase_complete": false,
+          "finished_at": "2026-11-11T12:08:11.610Z",
+          "report": "output/phase4-followup/report.md",
+          "audit": "output/phase4-followup/current-evidence.json",
+          "targeted": "output/phase4-followup/provider-targeted.json",
+          "targeted_passed": 82,
+          "options_tests": "output/phase4-followup/options-tests.log",
+          "options_passed": 9,
+          "eval_typecheck": "output/phase4-followup/eval-typecheck.log",
+          "source": "output/phase4-final/source-s03-followup-before.json",
+          "production_changes": 0,
+          "verification_changes": 6,
+          "document_links": "output/phase4-followup/document-links-final.json",
+          "consistency": "output/phase4-followup/consistency-final/delivery-manifest.partial.json",
+          "consistency_scope": "consistency only; not a full delivery run",
+          "diff_check": "output/phase4-followup/diff-check-final.log",
+          "final_recorded_at": "2026-11-11T12:19:11.262Z",
+          "remaining": [
+            "T010 native save/cancel/collision/restore/reveal",
+            "T017 skill GUI and human review",
+            "T017 six real document tasks",
+            "T017 one real combination",
+            "T018 original T017 dependency"
+          ]
+        },
+        "real_skill_followup": {
+          "summary": "output/phase4-skills/s03-observed-39e1af703b814f33b054d99dce62465e/summary.json",
+          "selected": [
+            "S03"
+          ],
+          "repetitions": 1,
+          "executed": 1,
+          "automated_checks_passed": 1,
+          "full_answer_persisted": true,
+          "source_fixture_identical": true,
+          "successful_reads": 2,
+          "local_fetch_attempts": 2,
+          "done_seen_for_both": true,
+          "finish_reasons": [
+            "tool_calls",
+            "stop"
+          ],
+          "side_effect_attempts": 0,
+          "input_changes": 0,
+          "independent_agent_review": "output/phase4-followup/s03-independent-review.json",
+          "review_verdict": "consistent_success_with_minor_wording_note",
+          "human_review": "unverified",
+          "gui_acceptance": "unverified",
+          "original_batch_preserved": true,
+          "original_failure_cause": "undetermined",
+          "scope": "Separate S03 follow-up, not a four-case rerun or GUI/human acceptance"
+        }
+      },
+      "updated_at": "2026-11-12T01:51:30.578Z",
+      "latest_continuation": {
+        "updated_at": "2026-11-12T01:51:30.578Z",
+        "status": "skill_import_verified_native_control_blocked_before_next_run",
+        "report": "output/phase4-native-continued/report.md",
+        "baseline": "output/phase4-native-continued/baseline-evidence.json",
+        "source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate": "output/phase4-save-card-package-20261112/candidate-package-evidence.json",
+        "native_run": "output/phase4-native-reopen-20261112-a7618c86/run.json",
+        "checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "steps": "output/phase4-native-continued/native-steps.md",
+        "current_worktree_production_sha256": "155b9e543eb8ad81022ce2de1ec43ec8a395cc1881a04acdfcc1a7002eb35d06",
+        "current_worktree_verification_sha256": "c76fe54825417b6af2a806570f32dc1791d591bdc9c26ff3c92dda741e639e64",
+        "existing_validation_reused": true,
+        "new_production_changes_by_this_turn": 2,
+        "candidate_installed": false,
+        "native_gui_passed": false,
+        "phase_complete": false,
+        "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+        "candidate_installed_in_isolation": false,
+        "candidate_installation_retained": false,
+        "current_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "observer_version": 2,
+        "native_resume": "output/phase4-native-continued/native-resume-attempt.json",
+        "native_model_configured": true,
+        "model_configuration_evidence": "output/phase4-native-continued/model-configured-20261112.json",
+        "local_date": "2026-11-12",
+        "timezone": "Asia/Shanghai",
+        "source_before": "output/phase4-final/source-save-card-before-20261112.json",
+        "production_changes": [
+          "src/renderer/src/features/outputs/output.css",
+          "src/renderer/src/style.css"
+        ],
+        "verification_changes": [
+          "scripts/perf/ui-output-save.cjs"
+        ],
+        "save_card_evidence": "output/phase4-native-continued/save-card-evidence.json",
+        "existing_validation_scope": "Historical navigation validation remains scoped to its original source; current save-card checks are recorded separately.",
+        "save_card_validation": {
+          "targeted": "output/phase4-native-continued/save-card-targeted-final.json",
+          "targeted_counts": {
+            "total": 114,
+            "passed": 114,
+            "failed": 0,
+            "skipped": 0
+          },
+          "build_log": "output/phase4-native-continued/save-card-build-final.log",
+          "build_exit_code": 0,
+          "required_types": "tsconfig.node.json and tsconfig.web.json passed as part of pnpm build",
+          "layout_before": "output/phase4-native-continued/save-card-layout-before/results.json",
+          "layout_before_cases": 12,
+          "layout_before_passed": 0,
+          "layout_intermediate": "output/phase4-native-continued/save-card-layout-after-2/results.json",
+          "layout_intermediate_counts": {
+            "total": 16,
+            "passed": 15,
+            "failed": 1
+          },
+          "layout_intermediate_failure": "640x450 location-scrolled after a long draft; original failure retained",
+          "layout_final": "output/phase4-native-continued/save-card-layout-final/results.json",
+          "layout_final_counts": {
+            "total": 16,
+            "passed": 16,
+            "failed": 0,
+            "page_errors": 0
+          },
+          "scope": "Actual renderer with a synthetic bridge; geometry, hit testing and browser actions only, not native save acceptance."
+        },
+        "candidate_source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate_covers_current_source": true,
+        "installation_covers_current_source": false,
+        "candidate_refresh_pending": false,
+        "current_source_packaged": true,
+        "current_source_installed": false,
+        "candidate_validation_scope": "Fresh unsigned test candidate covers the current save-card source; package evidence records 17 production asset identities and fixed SQLite/runner probes. No installation or full phase acceptance.",
+        "current_checkpoint_summary": {
+          "output_records": 11,
+          "output_statuses": [
+            "cancelled",
+            "applied",
+            "applied",
+            "cancelled",
+            "rejected",
+            "applied",
+            "applied",
+            "cancelled",
+            "cancelled",
+            "cancelled",
+            "conflict"
+          ],
+          "output_operations": [
+            null,
+            "create",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify"
+          ],
+          "request_lines": 14,
+          "resource_scopes": 8,
+          "resource_targets": 6,
+          "resource_operations": 2,
+          "resource_approval_bindings": 8,
+          "external_calls": 0,
+          "note_txt_present": true,
+          "note_txt_bytes": 100,
+          "note_txt_sha256": "3db26f25b11bc37e5005a67bd0a092bb959555bec6d2615ede58e1f4b67a83ec",
+          "current_file_content_source": "assistant_external_race_change_preserved_by_product_conflict",
+          "current_file_is_product_save": false,
+          "config_unchanged": true,
+          "binding_states": {
+            "pending": 0,
+            "claimed": 0,
+            "consumed": 8
+          },
+          "latest_output_id": "fb83d9af-7dfa-4928-90c9-2f8d3365d7aa",
+          "latest_output_status": "conflict",
+          "latest_output_before_hash": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f",
+          "latest_output_proposed_hash": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac",
+          "external_content_preserved": true,
+          "previous_different_content_restore_verified": true,
+          "checkpoint_scope": "After final autonomous native-control follow-up; all stored metadata, files and 14 requests match the retained race terminal checkpoint."
+        },
+        "native_retry_handoff": {
+          "pid": 42724,
+          "status": "first_native_save_verified",
+          "steps": [
+            "send a new prompt",
+            "save to redirected isolated Desktop",
+            "confirm save",
+            "reveal in File Explorer"
+          ],
+          "completed": true,
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json"
+        },
+        "new_full_suite_executed": false,
+        "new_performance_measured": false,
+        "real_model_acceptance_passed": false,
+        "native_first_save_observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json",
+        "first_native_save_passed": true,
+        "desktop_redirected_to_workspace": true,
+        "desktop_cross_root_save_passed": false,
+        "native_collision_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+          "scope": "User reported the intermediate collision card; native UIA observed the cancelled terminal receipt. No new authorization or file change."
+        },
+        "first_native_save_scope": "Native saved receipt and read-only metadata/file hashes confirmed. Explorer address and selected 60-byte size observed; no per-item UIA selected flag. Desktop is redirected to workspace, so independent Desktop/project cross-root acceptance remains unverified.",
+        "first_native_save_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-user-reported-done-20261112.json",
+        "same_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-user-confirm-20261112.json",
+        "same_content_overwrite_passed": true,
+        "collision_cancel_passed": true,
+        "different_content_restore_passed": true,
+        "same_content_overwrite_native_observation": {
+          "source": "Native UIA observation reported by the coordinating agent after the human clicked confirm",
+          "human_reply": "我点了确定",
+          "receipt": "已保存",
+          "restore_action_offered": true,
+          "restore_action_executed": false,
+          "scope": "Same-content modify confirmation and receipt only; no cancellation or different-byte restoration acceptance."
+        },
+        "collision_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-collision-cancel-20261112.json",
+        "collision_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+        "restore_reject_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-restore-reject-20261112.json",
+        "restore_reject_evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+        "restore_preview_reject_passed": true,
+        "different_content_prepared": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+        "different_content_setup_by_assistant": true,
+        "different_content_setup_is_application_save": false,
+        "different_content_fixture": {
+          "content_a": {
+            "bytes": 97,
+            "sha256": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f"
+          },
+          "content_b": {
+            "bytes": 60,
+            "sha256": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac"
+          },
+          "preparation_scope": "Assistant-authored isolated synthetic fixture setup, not product save or restore success.",
+          "no_pending_outputs_or_approvals_or_runs_at_setup": true
+        },
+        "native_restore_reject_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+          "scope": "User entered restore preview and rejected save; UIA observed rejected receipt. Restoration was not executed."
+        },
+        "native_different_content_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "setup": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+          "ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+          "overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+          "restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+          "scope": "Product native overwrite and restore completed in the isolated redirected Desktop, with exact A97 to B60 to A97 bytes. Intermediate previews were user-reported; UIA observed terminal receipts."
+        },
+        "different_content_ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+        "different_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-overwrite-20261112.json",
+        "different_content_overwrite_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-verified.json",
+        "different_content_overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+        "different_content_restore_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-restore-20261112.json",
+        "different_content_restore_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-verified.json",
+        "different_content_restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+        "different_content_overwrite_passed": true,
+        "picker_cancel_passed": true,
+        "native_picker_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "System dialog cancellation was user-reported; native UIA observed cancelled receipt and completed run. No new authorization or file change."
+        },
+        "historical_candidate": {
+          "candidate": "output/phase4-native-continued/candidate-package-evidence.json",
+          "source": "output/phase4-final/source-native-continuation-20261111.json",
+          "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+          "installed_in_isolation": true,
+          "installation_retained": false,
+          "scope": "The retained candidate and installation fields describe only the 2026-11-11 pre-fix source; the two-CSS repair has not been packaged or installed."
+        },
+        "installation_source": "output/phase4-final/source-native-continuation-20261111.json",
+        "installation_scope": "Historical 2026-11-11 pre-save-card-fix candidate only; current save-card candidate has not been installed.",
+        "candidate_package": {
+          "installer": {
+            "path": "output/phase4-save-card-package-20261112/package/KAgent Setup 0.1.0.exe",
+            "bytes": 159831013,
+            "sha256": "072aafe5e3c088562f95f49ea1008ea147463aa41dfe0534d571710c49cbda65"
+          },
+          "asar": {
+            "path": "output/phase4-save-card-package-20261112/package/win-unpacked/resources/app.asar",
+            "bytes": 25214982,
+            "sha256": "8944397f0832a5645c70f9daf4878d577d362d72980a0a1e310808bfd5a15421"
+          },
+          "production_assets_matched": 17,
+          "sqlite_probe": 42,
+          "runner_protocol": "KAR2",
+          "test_hooks_absent": true,
+          "source_build_dependencies_and_historical_artifacts_unchanged": true,
+          "installation_executed": false
+        },
+        "picker_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-picker-cancel-20261112.json",
+        "picker_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+        "stop_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-stop-20261112.json",
+        "stop_evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+        "stop_prepared_output_cancel_passed": true,
+        "reload_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-reload-20261112.json",
+        "reload_evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+        "reload_prepared_output_cancel_passed": true,
+        "native_cancellation_observations": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+        "race_before_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-before-race-change-20261112.json",
+        "race_changed_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-race-change-before-confirm-20261112.json",
+        "race_result_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-race-confirm-20261112.json",
+        "race_external_change_prepared": "output/phase4-native-reopen-20261112-a7618c86/race-external-change-prepared.json",
+        "race_conflict_evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+        "race_native_observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+        "race_content_conflict_passed": true,
+        "overall_native_acceptance_passed": false,
+        "stale_ipc_replay_executed": false,
+        "stale_ipc_replay_rejection_passed": false,
+        "native_stop_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Prepared output cancelled before writer start; binding consumed/cancelled, old confirmation entry absent. No stale IPC replay attempted."
+        },
+        "native_reload_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Reload reported by user; replacement root document and cancelled historical card with no old confirmation entry observed. No stale IPC replay attempted."
+        },
+        "native_race_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+          "scope": "Native preview directly observed A97 to B60. Assistant changed only the isolated target to C100 with prepared/pending database metadata unchanged; user confirmation produced conflict and preserved exact C100. No path-identity or ancestor-race variants inferred."
+        },
+        "t017_preparation": {
+          "readme": "output/phase4-save-card-package-20261112/t017-preparation/README.md",
+          "corrected_static_review": "output/phase4-save-card-package-20261112/t017-preparation/preparation-manifest-review-fix.json",
+          "status": "historical_prepared_only_then_skill_import_and_one_observer_executed",
+          "executed": false,
+          "scope": "The retained README/manifest describe their preparation generation time. Subsequent native import/view/session selection and one read-only observer execution do not rewrite that historical manifest. Remaining document/combination launch constraints are preserved.",
+          "executed_field_scope": "Historical preparation batch only; subsequent native import and observer execution are recorded separately below."
+        },
+        "remaining_acceptance": [
+          "T-010 A-05 independent Desktop/project same-name targets; current Desktop remains redirected to workspace",
+          "T-010/T-017 real combination acceptance",
+          "T-017 imported skill GUI import/view/session selection is accepted; selected version in a new run snapshot remains unverified because no new run was sent",
+          "T-017 remaining skill disable/next-run and per-query approval paths, human content review, six real document tasks and one real combination",
+          "Actual stale IPC replay rejection and filesystem identity/ancestor-race variants are not established by these native rounds",
+          "T-018 original T-017 dependency and current candidate installation/final actual acceptance"
+        ],
+        "native_control_retry": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+        "skill_import_evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+        "skill_import_gui_passed": true,
+        "skill_managed_copy_and_selection_passed": true,
+        "skill_next_run_snapshot_passed": false,
+        "skill_import": {
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "skill_id": "a278a10e-8aac-42cb-8e92-f24e45215850",
+          "name": "T017本地审阅示例20261112",
+          "version": "1.0.0",
+          "content_hash": "e9866d16fd461ef3c5b4ef075ab5e30bfe87cec74b25e186ebc15b216f53b289",
+          "file_count": 2,
+          "total_bytes": 652,
+          "managed_copy_exact_source_match": true,
+          "only_current_session_selected": true,
+          "native_content_and_reference_expanded_observed": true,
+          "native_switch_checked_state_exposed": false,
+          "scope": "Native import/view/session selection accepted; UIA did not expose the toggle checked value. Selection is independently confirmed in the known synthetic managed library. No new run injection or real task acceptance."
+        },
+        "skill_snapshot_baseline": {
+          "evidence": "output/phase4-save-card-package-20261112/t017-preparation/observations/skills-before-selected-run-20261112.json",
+          "observer_script": "output/phase4-save-card-package-20261112/t017-preparation/observe-metadata.py",
+          "observer_sha256": "adffe67efa24c2613d9bf774e0dda86a7b61c5d91f66d7737252f12c0dc5c5e7",
+          "observed_at": "2026-11-12T01:38:00.354173+00:00",
+          "observer_executed_this_continuation": true,
+          "isolated_root": "D:\\AI\\KAgent-test-runs\\run-TYTFhJ",
+          "ownership_kind": "desktop-e2e-nonce",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "requested_run_id": null,
+          "old_run_snapshots": 9,
+          "old_skill_versions_empty": true,
+          "external_calls": 0,
+          "database_read_only": true,
+          "query_only_confirmed": true,
+          "explicit_synthetic_manifest_read_in_full": true,
+          "next_run_snapshot_passed": false,
+          "scope": "One actual read-only observer execution on the explicit nonce-owned isolated root and session. Nine historical run snapshots are a before-next-run baseline, not new selected-skill injection. Explicit synthetic run metadata was parsed; no real credential store/columns or query/response bodies were read."
+        },
+        "native_skill_next_run_handoff": {
+          "pid": 42724,
+          "status": "native_control_blocked_before_send",
+          "completed": false,
+          "retry_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+          "message_sent": false,
+          "new_skill_run_started": false,
+          "assistant_unsent_draft_cleared": true,
+          "send_disabled_observed": true,
+          "scope": "Official native control had screenshot/geometry and reliable editable-focus/submission limitations. Escape and Ctrl+B worked, and set_value filled text; final Return was blocked by user-input detection, with no send retried. Assistant draft was cleared and expanded sidebar restored. No private IPC/CDP/PowerShell UIAutomation bypass.",
+          "followup_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json",
+          "final_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+          "partial_native_keyboard_success": true,
+          "return_blocked_by_user_input_detection": true,
+          "sidebar_restored_expanded": true
+        },
+        "native_control_retry_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-retry-20261112.json",
+        "native_control_retry_followup": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json"
+      }
+    },
+    {
+      "id": "T-018",
+      "milestone": "P4-07",
+      "title": "最终性能升级门禁与阶段交付",
+      "description": "最终源码构建/测试/性能/安装升级和版本清单，更新任务、result与未验项；保留公开发布边界。",
+      "requirement_ids": [
+        "R-008"
+      ],
+      "depends_on": [
+        "T-017"
+      ],
+      "acceptance_ids": [
+        "A-13",
+        "A-14"
+      ],
+      "status": "in_progress",
+      "files_created": [
+        "tests/unit/message-row.test.tsx"
+      ],
+      "files_modified": [
+        "src/renderer/src/main.tsx",
+        "src/renderer/src/features/conversation/MessageColumn.tsx",
+        "src/renderer/src/features/conversation/PromptRail.tsx",
+        "src/renderer/src/markdown-view.tsx",
+        "tests/unit/markdown-view.test.tsx",
+        "tests/unit/app-shell.test.tsx",
+        "tests/unit/directory-scopes-app.test.tsx",
+        "tests/unit/file-output-app.test.tsx",
+        "tests/unit/mcp-app.test.tsx",
+        "tests/unit/skills-app.test.tsx",
+        "tests/integration/desktop-backend.test.ts",
+        "README.md",
+        "开发计划.md",
+        ".claude/blade-spec/kagent-phase-4/result.md",
+        "docs/第四阶段/P4-04-06-实施记录.md",
+        "docs/测试指南.md",
+        "docs/第四阶段/P4-07-验收证据矩阵.md"
+      ],
+      "started_at": "2026-11-11T03:45:35.426Z",
+      "completed_at": null,
+      "result": "最终验证代码快照全量2084项2069通过/0失败/15跳过，输入前后摘要一致；六项现有类型、新测试strict及12夹具通过，安装/门禁联合定向10/10、attempt链18/18、统一entry+consistency2/2均有独立证据，非完整9/9。本轮生产src/依赖未变，17资源/候选/asar摘要保持前批，未新测性能、生产构建、打包或安装；原预算及schema22夹具到23安装证据保留原批次范围。T017剩余原生/真实任务/人工依赖未满足，T018保持进行中，15/18，五发布阻断不变。",
+      "latest_resume": {
+        "updated_at": "2026-11-12T06:55:05.262Z",
+        "report": "output/phase4-finish-20261112T043758408Z-a921b5e7/report.md",
+        "full_regression": "output/phase4-finish-20261112T043758408Z-a921b5e7/validation-final/summary.json",
+        "production_identity": "output/phase4-finish-20261112T043758408Z-a921b5e7/production-identity-retained.json",
+        "original_dependency_satisfied": false,
+        "full_delivery_command_rerun": false,
+        "new_package_created": false,
+        "new_installation_executed": false,
+        "phase_complete": false
+      },
+      "prior_resume_20261112_mcode": {
+        "updated_at": "2026-11-12T03:02:09.138Z",
+        "report": "output/phase4-resume-20261112-mcode/report.md",
+        "full_regression": "output/phase4-resume-20261112-mcode-validation/trusted-env-rerun/verified-counts-v2.json",
+        "performance": "output/phase4-resume-20261112-mcode/performance/summary.json",
+        "build_runtime": "output/phase4-resume-20261112-mcode/build-runtime/summary.json",
+        "installation": "output/phase4-resume-20261112-mcode/installation-evidence.json",
+        "original_dependency_satisfied": false,
+        "full_delivery_command_rerun": false,
+        "phase_complete": false,
+        "scope": "Top-level latest_resume is current; earlier validation/latest_continuation preserve their original batch boundaries."
+      },
+      "validation": {
+        "package": "output/phase4-closeout/artifact-verification-host.json",
+        "packed": "dist/packed-verification-x64.json",
+        "runtime": "output/phase4-permission/current-runtime.log",
+        "current_types": "output/phase4-permission/current-typecheck.log",
+        "strict_tests": "output/phase4-final/strict-tests.log",
+        "full_attempt": "output/phase4-final/vitest-first-attempt.json",
+        "full_attempt_counts": {
+          "total": 1983,
+          "passed": 1967,
+          "failed": 1,
+          "skipped": 15
+        },
+        "full_attempt_failure": "20s managed-worktree workflow timeout followed by cleanup EPERM; pending isolated rerun",
+        "install_attempt": "output/upgrade-3341ff506625498a9318036fac508e63/evidence",
+        "install_attempt_failure": "v22→23 migrated but draft autosave revision/time tripped exact oracle; original failure preserved; isolated install cleaned, profile retained",
+        "full_current": "output/phase4-closeout/vitest-host-bounded-workers.json",
+        "full_current_counts": {
+          "total": 2056,
+          "passed": 2041,
+          "failed": 0,
+          "skipped": 15
+        },
+        "permission": "output/phase4-final/permission-final.json",
+        "targeted": "output/phase4-final/targeted-final.json",
+        "strict": "output/phase4-final/strict-tests-final.log",
+        "installer": "output/phase4-final/install-v22-packaged-final.log",
+        "installer_evidence": "output/upgrade-a84b33ce1ba448f1b0eda3a89e756f64/evidence",
+        "stream_pass_sample": "output/phase4-final/stream-after3/ui-benchmark-results.json",
+        "stream_failures": [
+          "output/phase4-final/stream/ui-benchmark-results.json",
+          "output/phase4-final/stream-after/ui-benchmark-results.json",
+          "output/phase4-final/stream-after2/ui-benchmark-results.json"
+        ],
+        "interaction_failures": [
+          "output/phase4-final/interaction-after/interaction-results.json",
+          "output/phase4-final/interaction-after2/interaction-results.json",
+          "output/phase4-final/interaction-after3/interaction-results.json",
+          "output/phase4-final/interaction-after4/interaction-results.json"
+        ],
+        "responsive": "output/phase4-closeout/responsive-host/responsive-results.json",
+        "memo_batch": {
+          "full": "output/phase4-final/vitest-memo-final.json",
+          "counts": {
+            "total": 2014,
+            "passed": 1999,
+            "failed": 0,
+            "skipped": 15
+          },
+          "targeted": "output/phase4-final/targeted-memo.json",
+          "targeted_passed": 94,
+          "typecheck": "output/phase4-final/typecheck-memo-corrected.log",
+          "permission_types": "output/phase4-final/permission-types-memo-final.log",
+          "tool_types": "output/phase4-final/tool-types-memo-final.log",
+          "interaction": "output/phase4-final/interaction-semantic-final/interaction-results.json",
+          "interaction_p95_ms": [
+            203,
+            131,
+            28
+          ],
+          "stream": "output/phase4-final/stream-semantic-final/ui-benchmark-results.json",
+          "stream_p95_ms": 16.9,
+          "remaining": "MessageRow memo optimization and final revalidation; T010/T017 native and actual-model acceptance unverified"
+        },
+        "row_batch": {
+          "targeted": "output/phase4-final/targeted-row-final.json",
+          "targeted_passed": 150,
+          "desktop_fixture": "output/phase4-final/desktop-fixture-final.json",
+          "typecheck": "output/phase4-final/typecheck-row-final.log",
+          "permission_types": "output/phase4-final/permission-types-row-final.log",
+          "tool_types": "output/phase4-final/tool-types-row-final.log",
+          "runtime": "output/runtime-1794380910099/results.json",
+          "runtime_passed": 13,
+          "build_and_package": "output/phase4-final/dist-row-final.log",
+          "artifact": "output/phase4-final/artifact-verification-current.json",
+          "full_attempt": "output/phase4-final/vitest-row-final.json",
+          "full_attempt_counts": {
+            "total": 2038,
+            "passed": 2022,
+            "failed": 1,
+            "skipped": 15
+          },
+          "full_pending": "output/phase4-final/vitest-current-final.json",
+          "performance": "output/phase4-final/source-row-before.json",
+          "stream": "output/phase4-final/stream-row1/ui-benchmark-results.json",
+          "interaction": "output/phase4-final/interaction-row1/interaction-results.json"
+        },
+        "full_current_log": "output/phase4-closeout/vitest-host-bounded-workers.log",
+        "typecheck": "output/phase4-closeout/typecheck-host.log",
+        "permission_types": "output/phase4-closeout/permission-types-host.log",
+        "tool_types": "output/phase4-closeout/tool-types-host-corrected.log",
+        "runtime_types": "output/phase4-closeout/runtime-types-host.log",
+        "build_and_package": "output/phase4-closeout/dist-host-final.log",
+        "artifact": "output/phase4-closeout/artifact-verification-host.json",
+        "source_after_build": "output/phase4-final/source-closeout-host-final.json",
+        "install_upgrade": "output/phase4-closeout/install-host-final.log",
+        "install_evidence": "output/upgrade-1a022e94ec9a4642876b574c6c16efdd/evidence",
+        "installer_sha256": "844f9587c7a6f2b403e6372f4349fb62d4ffd7b5086db67a006467e191d868c9",
+        "stream": "output/phase4-closeout/stream-host/ui-benchmark-results.json",
+        "stream_p95_ms": 8.699999988079071,
+        "stream_checks": 16,
+        "stream_long_tasks": 0,
+        "stream_page_errors": 0,
+        "stream_bottom_gap_px": 0,
+        "interaction": "output/phase4-closeout/interaction-host-3/interaction-results.json",
+        "interaction_p95_ms": [
+          196,
+          66,
+          20
+        ],
+        "performance_passed": true,
+        "remaining": "T018原始依赖T017未完成；T010原生、T017技能GUI/人工、六次文档及一次组合未验；性能与S03后端回答子缺口已有通过证据",
+        "asar_sha256": "0ac4ba8e2f73d494403d8049a9662112f24731cf6fd6b87cc1e055c3024ce979",
+        "source_current": "output/phase4-final/source-closeout-host-final.json",
+        "current_evidence": "output/phase4-closeout/current-evidence.json",
+        "current_evidence_hash_differences": 0,
+        "post_document_consistency": "output/phase4-final/consistency-current-20261111/delivery-manifest.partial.json",
+        "post_document_consistency_scope": "consistency only; not full delivery gate",
+        "extra_strict_diagnostic": {
+          "evidence": "output/phase4-final/strict-delivery-tests.log",
+          "status": "not_passed",
+          "scope": "additional broad test-fixture diagnostic outside configured required type checks; not a production typecheck failure"
+        },
+        "previous_delivery_batch": {
+          "full": "output/phase4-final/vitest-delivery-final.json",
+          "counts": {
+            "total": 2051,
+            "passed": 2036,
+            "failed": 0,
+            "skipped": 15
+          },
+          "stream": "output/phase4-final/stream-delivery-final/ui-benchmark-results.json",
+          "interaction": "output/phase4-final/interaction-delivery-final/interaction-results.json",
+          "scope": "historical; performance samples precede current renderer inputs"
+        },
+        "final_diff_check": "output/phase4-final/diff-check-current-20261111.log",
+        "document_links": {
+          "checked": 115,
+          "broken": 0,
+          "scope": "six updated documents; filesystem link targets and added matrix anchor"
+        },
+        "continuation_batch": {
+          "started_at": "2026-11-11T09:36:22.351Z",
+          "status": "batch_evidence_recorded_stage_incomplete",
+          "baseline_source": "output/phase4-final/source-completion-start-20261111.json",
+          "baseline_performance": "output/phase4-final/interaction-current-source/interaction-results.json",
+          "diagnostic_trace": "output/phase4-completion/profile-before/firstpaint-trace.json",
+          "new_source_validation": "production SHA restored to previously verified 376f0e553ae3cbd9af93cd2ee41cbbb6cd357b4b779f3fe9c3113d6b890207be; new harness eval:typecheck passed",
+          "source_restored": "output/phase4-final/source-completion-restored-20261111.json",
+          "experiments": [
+            "output/phase4-completion/interaction-layout-class/interaction-results.json",
+            "output/phase4-completion/interaction-baseline-rerun/interaction-results.json",
+            "output/phase4-completion/interaction-explicit-layout/interaction-results.json"
+          ],
+          "disposition": "Both experimental production changes reverted; no stable first-paint improvement demonstrated; failed samples preserved.",
+          "skill_typecheck": "output/phase4-completion/skill-typecheck.log",
+          "report": "output/phase4-completion/report.md",
+          "new_verification_sha256": "dd43813afd7def05d4e713e53e2365e7d07df997502b83b3db17ac7b3cd330f7",
+          "hash_differences": 0,
+          "finished_at": "2026-11-11T10:37:08.1057054Z",
+          "document_sync": "Six current docs updated; 154 local links including report checked, 0 broken",
+          "document_links": "output/phase4-completion/document-links.json",
+          "partial_consistency": "output/phase4-completion/consistency-final/delivery-manifest.partial.json",
+          "consistency_scope": "consistency only, passed; not full delivery gate",
+          "diff_check": "output/phase4-completion/diff-check-final.log",
+          "next_work": [
+            "First paint remains above 200ms; further profiling requires evidence before a retained implementation change",
+            "S03 real-model response incomplete; preserve single-attempt failure before any separately recorded follow-up",
+            "Native save/directory/skill UI requires recovered screenshot/input environment",
+            "Six document queries and one real combination require actual per-query approval path"
+          ]
+        },
+        "real_skill_slice": {
+          "summary": "output/phase4-skills/2026-11-11T10-04-50-529Z-743ad964-c4c2-481b-986e-e0de48a8a48d/summary.json",
+          "executed": 4,
+          "automated_checks_passed": 3,
+          "failed_case": "S03",
+          "failed_code": "invalid_response",
+          "scope": "Real provider + DesktopBackend selected builtin skills with synthetic inputs; no native GUI or per-query-human approval acceptance",
+          "agent_review": "3/4 independent agent content review passed; S03 incomplete; human review and GUI remain unverified",
+          "production_unchanged": true,
+          "side_effect_attempts": 0,
+          "input_changes": 0,
+          "review_evidence": "output/phase4-completion/skill-evidence-review.json"
+        },
+        "closeout_batch": {
+          "started_at": "2026-11-11T10:46:25.0702956Z",
+          "status": "performance_gap_closed_stage_incomplete",
+          "intent": "Close a real remaining acceptance gap, prioritize fixed-budget performance",
+          "evidence_root": "output/phase4-closeout",
+          "source_changes": [
+            "MessageColumn: connect a session-keyed host after off-document initial assembly",
+            "style: display contents and preserve trailing evidence spacing",
+            "message-row regression: copied feedback survives streaming and resets across sessions"
+          ],
+          "baseline": "output/phase4-final/interaction-current-source/interaction-results.json",
+          "first_observation": {
+            "path": "output/phase4-closeout/interaction-baseline/interaction-results.json",
+            "p95_ms": [
+              186,
+              69,
+              17
+            ],
+            "passed": true,
+            "production_changes": false
+          },
+          "confirmation_plan": {
+            "additional_interaction_runs": 2,
+            "streaming_runs": 1,
+            "responsive_runs": 1,
+            "policy": "Serial fixed budgets; preserve all results; no retry-until-pass",
+            "task_completion": "Requires original T-017 dependency and A-13/A-14, not performance alone"
+          },
+          "baseline_interactions": [
+            {
+              "file": "output/phase4-closeout/interaction-baseline/interaction-results.json",
+              "passed": true,
+              "p95_ms": [
+                186,
+                69,
+                17
+              ]
+            },
+            {
+              "file": "output/phase4-closeout/interaction-confirm-1/interaction-results.json",
+              "passed": false,
+              "p95_ms": [
+                203,
+                118,
+                18
+              ]
+            },
+            {
+              "file": "output/phase4-closeout/interaction-confirm-2/interaction-results.json",
+              "passed": false,
+              "p95_ms": [
+                269,
+                71,
+                16
+              ]
+            }
+          ],
+          "candidate_interactions": [
+            {
+              "file": "output/phase4-closeout/interaction-host-1/interaction-results.json",
+              "passed": true,
+              "p95_ms": [
+                184,
+                60,
+                17
+              ]
+            },
+            {
+              "file": "output/phase4-closeout/interaction-host-2/interaction-results.json",
+              "passed": true,
+              "p95_ms": [
+                183,
+                45,
+                18
+              ]
+            },
+            {
+              "file": "output/phase4-closeout/interaction-host-3/interaction-results.json",
+              "passed": true,
+              "p95_ms": [
+                196,
+                66,
+                20
+              ]
+            }
+          ],
+          "stream": "output/phase4-closeout/stream-host/ui-benchmark-results.json",
+          "responsive": "output/phase4-closeout/responsive-host/responsive-results.json",
+          "targeted": "output/phase4-closeout/targeted-host.json",
+          "targeted_passed": 60,
+          "full_attempt": "output/phase4-closeout/vitest-host.json",
+          "full_attempt_counts": {
+            "total": 2056,
+            "passed": 2040,
+            "failed": 1,
+            "skipped": 15
+          },
+          "full_attempt_failure": "managed-worktree apply-back, duration 21631ms with existing 20000ms workflow timeout; isolated diagnosis pending",
+          "source": "output/phase4-final/source-closeout-host-final.json",
+          "package": "output/phase4-closeout/artifact-verification-host.json",
+          "task_completion": "T018 still requires T017 dependency, A13/A14 and final package verification",
+          "finished_at": "2026-11-11T11:19:40.363Z",
+          "report": "output/phase4-closeout/report.md",
+          "current_evidence": "output/phase4-closeout/current-evidence.json",
+          "full_current": "output/phase4-closeout/vitest-host-bounded-workers.json",
+          "full_current_counts": {
+            "total": 2056,
+            "passed": 2041,
+            "failed": 0,
+            "skipped": 15
+          },
+          "isolated_worktree": "output/phase4-closeout/managed-worktree-isolated.json",
+          "installation": "output/upgrade-1a022e94ec9a4642876b574c6c16efdd/evidence",
+          "native": "output/phase4-closeout/native/ui-attempt.json",
+          "comment_only_final_source_difference": {
+            "productionSha256": "5c6be0381084751342abcb02d49a1060534078b5931d3b782f889a9949bc580b",
+            "commentOnlyDifferenceVerified": true,
+            "rendererFixturesIdentical": true,
+            "explanation": "Final explanatory comment changed only; no generated renderer behavior changed."
+          },
+          "completion_reason": "Performance subgate passed; T018 overall remains in progress because T017 dependency and actual acceptance are incomplete"
+        },
+        "pre_closeout_production_batch": {
+          "full_current": "output/phase4-final/vitest-current-source.json",
+          "full_current_counts": {
+            "total": 2055,
+            "passed": 2040,
+            "failed": 0,
+            "skipped": 15
+          },
+          "typecheck": "output/phase4-final/typecheck-delivery-final.log",
+          "permission_types": "output/phase4-final/permission-types-delivery-final.log",
+          "tool_types": "output/phase4-final/tool-types-delivery-final.log",
+          "runtime_types": "output/phase4-final/runtime-types-delivery-final.log",
+          "build_and_package": "output/phase4-final/dist-delivery-current.log",
+          "artifact": "output/phase4-final/artifact-verification-delivery.json",
+          "source_after_build": "output/phase4-final/source-delivery-current-final.json",
+          "install_upgrade": "output/phase4-final/install-delivery-current.log",
+          "install_evidence": "output/upgrade-4e663485200349fda1e94721641ccbf5/evidence",
+          "installer_sha256": "5225ec2041e0b0acda7f1c454441e4f54ae25c5968039f808cc84e42e9d6a548",
+          "stream": "output/phase4-final/stream-current-source/ui-benchmark-results.json",
+          "stream_p95_ms": 12.3,
+          "interaction": "output/phase4-final/interaction-current-source/interaction-results.json",
+          "interaction_p95_ms": [
+            223,
+            112,
+            17
+          ],
+          "performance_passed": false,
+          "source_current": "output/phase4-final/source-current-final-20261111.json",
+          "current_evidence": "output/phase4-final/current-evidence-check-20261111.json",
+          "asar_sha256": "81152135d0ee7a855e599dc390d50f4b5305b5bf59668d35fafe07cff56e5d5a"
+        },
+        "latest_followup": "output/phase4-followup/current-evidence.json",
+        "latest_followup_scope": "Historical S03 batch: production/package unchanged at that recorded time; current continuation source differs by TaskInfoCard and its one regression."
+      },
+      "updated_at": "2026-11-12T01:51:30.578Z",
+      "latest_continuation": {
+        "updated_at": "2026-11-12T01:51:30.578Z",
+        "status": "skill_import_verified_native_control_blocked_before_next_run",
+        "report": "output/phase4-native-continued/report.md",
+        "baseline": "output/phase4-native-continued/baseline-evidence.json",
+        "source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate": "output/phase4-save-card-package-20261112/candidate-package-evidence.json",
+        "native_run": "output/phase4-native-reopen-20261112-a7618c86/run.json",
+        "checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "steps": "output/phase4-native-continued/native-steps.md",
+        "current_worktree_production_sha256": "155b9e543eb8ad81022ce2de1ec43ec8a395cc1881a04acdfcc1a7002eb35d06",
+        "current_worktree_verification_sha256": "c76fe54825417b6af2a806570f32dc1791d591bdc9c26ff3c92dda741e639e64",
+        "existing_validation_reused": true,
+        "new_production_changes_by_this_turn": 2,
+        "candidate_installed": false,
+        "native_gui_passed": false,
+        "phase_complete": false,
+        "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+        "candidate_installed_in_isolation": false,
+        "candidate_installation_retained": false,
+        "current_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+        "observer_version": 2,
+        "native_resume": "output/phase4-native-continued/native-resume-attempt.json",
+        "native_model_configured": true,
+        "model_configuration_evidence": "output/phase4-native-continued/model-configured-20261112.json",
+        "local_date": "2026-11-12",
+        "timezone": "Asia/Shanghai",
+        "source_before": "output/phase4-final/source-save-card-before-20261112.json",
+        "production_changes": [
+          "src/renderer/src/features/outputs/output.css",
+          "src/renderer/src/style.css"
+        ],
+        "verification_changes": [
+          "scripts/perf/ui-output-save.cjs"
+        ],
+        "save_card_evidence": "output/phase4-native-continued/save-card-evidence.json",
+        "existing_validation_scope": "Historical navigation validation remains scoped to its original source; current save-card checks are recorded separately.",
+        "save_card_validation": {
+          "targeted": "output/phase4-native-continued/save-card-targeted-final.json",
+          "targeted_counts": {
+            "total": 114,
+            "passed": 114,
+            "failed": 0,
+            "skipped": 0
+          },
+          "build_log": "output/phase4-native-continued/save-card-build-final.log",
+          "build_exit_code": 0,
+          "required_types": "tsconfig.node.json and tsconfig.web.json passed as part of pnpm build",
+          "layout_before": "output/phase4-native-continued/save-card-layout-before/results.json",
+          "layout_before_cases": 12,
+          "layout_before_passed": 0,
+          "layout_intermediate": "output/phase4-native-continued/save-card-layout-after-2/results.json",
+          "layout_intermediate_counts": {
+            "total": 16,
+            "passed": 15,
+            "failed": 1
+          },
+          "layout_intermediate_failure": "640x450 location-scrolled after a long draft; original failure retained",
+          "layout_final": "output/phase4-native-continued/save-card-layout-final/results.json",
+          "layout_final_counts": {
+            "total": 16,
+            "passed": 16,
+            "failed": 0,
+            "page_errors": 0
+          },
+          "scope": "Actual renderer with a synthetic bridge; geometry, hit testing and browser actions only, not native save acceptance."
+        },
+        "candidate_source": "output/phase4-final/source-save-card-after-20261112.json",
+        "candidate_covers_current_source": true,
+        "installation_covers_current_source": false,
+        "candidate_refresh_pending": false,
+        "current_source_packaged": true,
+        "current_source_installed": false,
+        "candidate_validation_scope": "Fresh unsigned test candidate covers the current save-card source; package evidence records 17 production asset identities and fixed SQLite/runner probes. No installation or full phase acceptance.",
+        "current_checkpoint_summary": {
+          "output_records": 11,
+          "output_statuses": [
+            "cancelled",
+            "applied",
+            "applied",
+            "cancelled",
+            "rejected",
+            "applied",
+            "applied",
+            "cancelled",
+            "cancelled",
+            "cancelled",
+            "conflict"
+          ],
+          "output_operations": [
+            null,
+            "create",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify",
+            null,
+            "modify",
+            "modify",
+            "modify"
+          ],
+          "request_lines": 14,
+          "resource_scopes": 8,
+          "resource_targets": 6,
+          "resource_operations": 2,
+          "resource_approval_bindings": 8,
+          "external_calls": 0,
+          "note_txt_present": true,
+          "note_txt_bytes": 100,
+          "note_txt_sha256": "3db26f25b11bc37e5005a67bd0a092bb959555bec6d2615ede58e1f4b67a83ec",
+          "current_file_content_source": "assistant_external_race_change_preserved_by_product_conflict",
+          "current_file_is_product_save": false,
+          "config_unchanged": true,
+          "binding_states": {
+            "pending": 0,
+            "claimed": 0,
+            "consumed": 8
+          },
+          "latest_output_id": "fb83d9af-7dfa-4928-90c9-2f8d3365d7aa",
+          "latest_output_status": "conflict",
+          "latest_output_before_hash": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f",
+          "latest_output_proposed_hash": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac",
+          "external_content_preserved": true,
+          "previous_different_content_restore_verified": true,
+          "checkpoint_scope": "After final autonomous native-control follow-up; all stored metadata, files and 14 requests match the retained race terminal checkpoint."
+        },
+        "native_retry_handoff": {
+          "pid": 42724,
+          "status": "first_native_save_verified",
+          "steps": [
+            "send a new prompt",
+            "save to redirected isolated Desktop",
+            "confirm save",
+            "reveal in File Explorer"
+          ],
+          "completed": true,
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json"
+        },
+        "new_full_suite_executed": false,
+        "new_performance_measured": false,
+        "real_model_acceptance_passed": false,
+        "native_first_save_observation": "output/phase4-native-reopen-20261112-a7618c86/first-save-native-observation.json",
+        "first_native_save_passed": true,
+        "desktop_redirected_to_workspace": true,
+        "desktop_cross_root_save_passed": false,
+        "native_collision_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+          "scope": "User reported the intermediate collision card; native UIA observed the cancelled terminal receipt. No new authorization or file change."
+        },
+        "first_native_save_scope": "Native saved receipt and read-only metadata/file hashes confirmed. Explorer address and selected 60-byte size observed; no per-item UIA selected flag. Desktop is redirected to workspace, so independent Desktop/project cross-root acceptance remains unverified.",
+        "first_native_save_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-user-reported-done-20261112.json",
+        "same_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-user-confirm-20261112.json",
+        "same_content_overwrite_passed": true,
+        "collision_cancel_passed": true,
+        "different_content_restore_passed": true,
+        "same_content_overwrite_native_observation": {
+          "source": "Native UIA observation reported by the coordinating agent after the human clicked confirm",
+          "human_reply": "我点了确定",
+          "receipt": "已保存",
+          "restore_action_offered": true,
+          "restore_action_executed": false,
+          "scope": "Same-content modify confirmation and receipt only; no cancellation or different-byte restoration acceptance."
+        },
+        "collision_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-collision-cancel-20261112.json",
+        "collision_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/collision-cancel-verified.json",
+        "restore_reject_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-restore-reject-20261112.json",
+        "restore_reject_evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+        "restore_preview_reject_passed": true,
+        "different_content_prepared": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+        "different_content_setup_by_assistant": true,
+        "different_content_setup_is_application_save": false,
+        "different_content_fixture": {
+          "content_a": {
+            "bytes": 97,
+            "sha256": "e181778de4ca00163fea3be027f33a22dc1864c1776d8e18c727be5fed1ad25f"
+          },
+          "content_b": {
+            "bytes": 60,
+            "sha256": "006200a0f592c49cdf7187c14491eb107d289fdf0538357eba333d678934c9ac"
+          },
+          "preparation_scope": "Assistant-authored isolated synthetic fixture setup, not product save or restore success.",
+          "no_pending_outputs_or_approvals_or_runs_at_setup": true
+        },
+        "native_restore_reject_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/restore-reject-verified.json",
+          "scope": "User entered restore preview and rejected save; UIA observed rejected receipt. Restoration was not executed."
+        },
+        "native_different_content_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "setup": "output/phase4-native-reopen-20261112-a7618c86/different-content-prepared.json",
+          "ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+          "overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+          "restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+          "scope": "Product native overwrite and restore completed in the isolated redirected Desktop, with exact A97 to B60 to A97 bytes. Intermediate previews were user-reported; UIA observed terminal receipts."
+        },
+        "different_content_ready_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-different-content-ready-20261112.json",
+        "different_content_overwrite_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-overwrite-20261112.json",
+        "different_content_overwrite_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-verified.json",
+        "different_content_overwrite_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-overwrite-observation.json",
+        "different_content_restore_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-different-content-restore-20261112.json",
+        "different_content_restore_evidence": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-verified.json",
+        "different_content_restore_observation": "output/phase4-native-reopen-20261112-a7618c86/different-content-restore-observation.json",
+        "different_content_overwrite_passed": true,
+        "picker_cancel_passed": true,
+        "native_picker_cancel_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "System dialog cancellation was user-reported; native UIA observed cancelled receipt and completed run. No new authorization or file change."
+        },
+        "historical_candidate": {
+          "candidate": "output/phase4-native-continued/candidate-package-evidence.json",
+          "source": "output/phase4-final/source-native-continuation-20261111.json",
+          "installation": "output/phase4-native-continued/candidate-installation-evidence.json",
+          "installed_in_isolation": true,
+          "installation_retained": false,
+          "scope": "The retained candidate and installation fields describe only the 2026-11-11 pre-fix source; the two-CSS repair has not been packaged or installed."
+        },
+        "installation_source": "output/phase4-final/source-native-continuation-20261111.json",
+        "installation_scope": "Historical 2026-11-11 pre-save-card-fix candidate only; current save-card candidate has not been installed.",
+        "candidate_package": {
+          "installer": {
+            "path": "output/phase4-save-card-package-20261112/package/KAgent Setup 0.1.0.exe",
+            "bytes": 159831013,
+            "sha256": "072aafe5e3c088562f95f49ea1008ea147463aa41dfe0534d571710c49cbda65"
+          },
+          "asar": {
+            "path": "output/phase4-save-card-package-20261112/package/win-unpacked/resources/app.asar",
+            "bytes": 25214982,
+            "sha256": "8944397f0832a5645c70f9daf4878d577d362d72980a0a1e310808bfd5a15421"
+          },
+          "production_assets_matched": 17,
+          "sqlite_probe": 42,
+          "runner_protocol": "KAR2",
+          "test_hooks_absent": true,
+          "source_build_dependencies_and_historical_artifacts_unchanged": true,
+          "installation_executed": false
+        },
+        "picker_cancel_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-picker-cancel-20261112.json",
+        "picker_cancel_evidence": "output/phase4-native-reopen-20261112-a7618c86/picker-cancel-verified.json",
+        "stop_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-stop-20261112.json",
+        "stop_evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+        "stop_prepared_output_cancel_passed": true,
+        "reload_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-reload-20261112.json",
+        "reload_evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+        "reload_prepared_output_cancel_passed": true,
+        "native_cancellation_observations": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+        "race_before_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-before-race-change-20261112.json",
+        "race_changed_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-race-change-before-confirm-20261112.json",
+        "race_result_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-race-confirm-20261112.json",
+        "race_external_change_prepared": "output/phase4-native-reopen-20261112-a7618c86/race-external-change-prepared.json",
+        "race_conflict_evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+        "race_native_observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+        "race_content_conflict_passed": true,
+        "overall_native_acceptance_passed": false,
+        "stale_ipc_replay_executed": false,
+        "stale_ipc_replay_rejection_passed": false,
+        "native_stop_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/stop-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Prepared output cancelled before writer start; binding consumed/cancelled, old confirmation entry absent. No stale IPC replay attempted."
+        },
+        "native_reload_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/reload-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/native-cancellation-observations.json",
+          "scope": "Reload reported by user; replacement root document and cancelled historical card with no old confirmation entry observed. No stale IPC replay attempted."
+        },
+        "native_race_handoff": {
+          "pid": 42724,
+          "status": "verified",
+          "completed": true,
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/race-conflict-verified.json",
+          "observation": "output/phase4-native-reopen-20261112-a7618c86/race-native-observation.json",
+          "scope": "Native preview directly observed A97 to B60. Assistant changed only the isolated target to C100 with prepared/pending database metadata unchanged; user confirmation produced conflict and preserved exact C100. No path-identity or ancestor-race variants inferred."
+        },
+        "t017_preparation": {
+          "readme": "output/phase4-save-card-package-20261112/t017-preparation/README.md",
+          "corrected_static_review": "output/phase4-save-card-package-20261112/t017-preparation/preparation-manifest-review-fix.json",
+          "status": "historical_prepared_only_then_skill_import_and_one_observer_executed",
+          "executed": false,
+          "scope": "The retained README/manifest describe their preparation generation time. Subsequent native import/view/session selection and one read-only observer execution do not rewrite that historical manifest. Remaining document/combination launch constraints are preserved.",
+          "executed_field_scope": "Historical preparation batch only; subsequent native import and observer execution are recorded separately below."
+        },
+        "remaining_acceptance": [
+          "T-010 A-05 independent Desktop/project same-name targets; current Desktop remains redirected to workspace",
+          "T-010/T-017 real combination acceptance",
+          "T-017 imported skill GUI import/view/session selection is accepted; selected version in a new run snapshot remains unverified because no new run was sent",
+          "T-017 remaining skill disable/next-run and per-query approval paths, human content review, six real document tasks and one real combination",
+          "Actual stale IPC replay rejection and filesystem identity/ancestor-race variants are not established by these native rounds",
+          "T-018 original T-017 dependency and current candidate installation/final actual acceptance"
+        ],
+        "native_control_retry": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+        "skill_import_evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+        "skill_import_gui_passed": true,
+        "skill_managed_copy_and_selection_passed": true,
+        "skill_next_run_snapshot_passed": false,
+        "skill_import": {
+          "evidence": "output/phase4-native-reopen-20261112-a7618c86/skill-import-verified.json",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "skill_id": "a278a10e-8aac-42cb-8e92-f24e45215850",
+          "name": "T017本地审阅示例20261112",
+          "version": "1.0.0",
+          "content_hash": "e9866d16fd461ef3c5b4ef075ab5e30bfe87cec74b25e186ebc15b216f53b289",
+          "file_count": 2,
+          "total_bytes": 652,
+          "managed_copy_exact_source_match": true,
+          "only_current_session_selected": true,
+          "native_content_and_reference_expanded_observed": true,
+          "native_switch_checked_state_exposed": false,
+          "scope": "Native import/view/session selection accepted; UIA did not expose the toggle checked value. Selection is independently confirmed in the known synthetic managed library. No new run injection or real task acceptance."
+        },
+        "skill_snapshot_baseline": {
+          "evidence": "output/phase4-save-card-package-20261112/t017-preparation/observations/skills-before-selected-run-20261112.json",
+          "observer_script": "output/phase4-save-card-package-20261112/t017-preparation/observe-metadata.py",
+          "observer_sha256": "adffe67efa24c2613d9bf774e0dda86a7b61c5d91f66d7737252f12c0dc5c5e7",
+          "observed_at": "2026-11-12T01:38:00.354173+00:00",
+          "observer_executed_this_continuation": true,
+          "isolated_root": "D:\\AI\\KAgent-test-runs\\run-TYTFhJ",
+          "ownership_kind": "desktop-e2e-nonce",
+          "session_id": "3031c8e2-6e93-46f8-9a1d-c87b94c1d21a",
+          "requested_run_id": null,
+          "old_run_snapshots": 9,
+          "old_skill_versions_empty": true,
+          "external_calls": 0,
+          "database_read_only": true,
+          "query_only_confirmed": true,
+          "explicit_synthetic_manifest_read_in_full": true,
+          "next_run_snapshot_passed": false,
+          "scope": "One actual read-only observer execution on the explicit nonce-owned isolated root and session. Nine historical run snapshots are a before-next-run baseline, not new selected-skill injection. Explicit synthetic run metadata was parsed; no real credential store/columns or query/response bodies were read."
+        },
+        "native_skill_next_run_handoff": {
+          "pid": 42724,
+          "status": "native_control_blocked_before_send",
+          "completed": false,
+          "retry_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-20261112.json",
+          "message_sent": false,
+          "new_skill_run_started": false,
+          "assistant_unsent_draft_cleared": true,
+          "send_disabled_observed": true,
+          "scope": "Official native control had screenshot/geometry and reliable editable-focus/submission limitations. Escape and Ctrl+B worked, and set_value filled text; final Return was blocked by user-input detection, with no send retried. Assistant draft was cleared and expanded sidebar restored. No private IPC/CDP/PowerShell UIAutomation bypass.",
+          "followup_evidence": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json",
+          "final_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-final-20261112.json",
+          "partial_native_keyboard_success": true,
+          "return_blocked_by_user_input_detection": true,
+          "sidebar_restored_expanded": true
+        },
+        "native_control_retry_checkpoint": "output/phase4-native-reopen-20261112-a7618c86/checkpoint-after-native-control-retry-20261112.json",
+        "native_control_retry_followup": "output/phase4-native-reopen-20261112-a7618c86/native-control-retry-followup-20261112.json"
+      }
+    }
+  ]
+}

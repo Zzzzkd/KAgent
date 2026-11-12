@@ -32,6 +32,7 @@ function setup(initial: Session[] = []) {
     id: sessionId, title: '会话', workspace: path, mode: path ? 'workspace' : 'chat', createdAt: '', updatedAt: '',
   });
   const backend = {
+    authorizeWorkspace: vi.fn((root: string) => workspace.bind(root)),
     createSession: vi.fn(async (path: string): Promise<Session> => {
       created.push(path);
       const next = make(path);

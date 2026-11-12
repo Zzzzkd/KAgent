@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, nativeTheme, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, safeStorage, session } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SqliteStore } from './storage/sqlite';
@@ -7,9 +7,11 @@ import { DesktopBackend } from './app/backend';
 import { ApplicationService } from './app/service';
 import { ModelConfigStore, ModelRegistry, ProfileSecrets } from './app/model-config';
 import { publishEvent, registerIpc } from './ipc/register';
-import { installWindowChrome, overlayColors } from './app/window-shell';
+import { applyAppearanceTheme, installWindowChrome, overlayColors } from './app/window-shell';
 import { windowChromeOptions } from './app/window-chrome';
 import { createProductVerificationSetup } from './execution/product-verification';
+import { PermissionService } from './permissions/permission-service';
+import { LearnMcpClient } from './mcp/client';
 
 export interface ApplicationOptions {
   selectWorkspace?: (window: BrowserWindow) => Promise<string | null>;
@@ -53,10 +55,17 @@ function createWindow(): void {
     const dev = process.env.ELECTRON_RENDERER_URL;
     const url = dev ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
     const userData = app.getPath('userData');
+    const permissions = new PermissionService({ userData,
+      installPaths: [process.execPath, ...(app.isPackaged ? [app.getAppPath(), process.resourcesPath] : []),
+        ...(!app.isPackaged && process.env.KAGENT_ENABLE_VERIFICATION === '1' ? [join(app.getAppPath(), 'output')] : []),
+        ...(process.env.KAGENT_NODE_RUNTIME_PATH ? [process.env.KAGENT_NODE_RUNTIME_PATH] : [])] });
     const legacySettingsPath = join(userData, 'settings.json');
     const legacySecretPath = join(userData, 'secret.bin');
     const secrets = new SecretStore(safeStorage, legacySecretPath);
     store = new SqliteStore(join(userData, 'kagent.sqlite'));
+    // Restore before the renderer loads or the hidden window is shown, so its
+    // first paint and native caption controls use the saved appearance.
+    applyAppearanceTheme(window, store.getPreference('ui.theme'));
     // The single-instance lock is held; stale audit entries cannot be resumed.
     store.recoverInterruptedAudit();
     // Multiple named model profiles. Legacy settings.json + secret.bin are imported
@@ -82,7 +91,7 @@ function createWindow(): void {
     };
     const verificationSetup = createProductVerificationSetup({ enabled: process.env.KAGENT_ENABLE_VERIFICATION === '1',
       store, userData, appPath: app.getAppPath(), resourcesPath: process.resourcesPath,
-      isPackaged: app.isPackaged, runtimePath: process.env.KAGENT_NODE_RUNTIME_PATH });
+      isPackaged: app.isPackaged, runtimePath: process.env.KAGENT_NODE_RUNTIME_PATH, permissions });
     backend = new DesktopBackend(store, secrets, legacySettingsPath, ({ sessionId, writeFailed, auditFailed }) => {
       if (!allAuditInvalid) {
         pendingAudit.add(sessionId);
@@ -100,7 +109,9 @@ function createWindow(): void {
         : auditFailed ? '任务审计记录未能完整保存；请检查实际文件状态，不要仅依赖审计记录。' : '';
       const deliveryDetail = deliveryFailed ? '界面审计状态可能未更新，请刷新界面以重新加载审计记录；必要时核对实际文件状态。' : '';
       if (detail || deliveryDetail) dialog.showErrorBox('任务状态提醒', [detail, deliveryDetail].filter(Boolean).join('\n'));
-    }, sessionId => registry.resolveForSession(sessionId), verificationSetup);
+    }, sessionId => registry.resolveForSession(sessionId), verificationSetup, permissions,
+    () => new LearnMcpClient({ fetch: (input, init) => session.fromPartition('kagent-readonly-docs').fetch(
+      input instanceof URL ? input.href : input, { ...init, bypassCustomProtocolHandlers: true }) }));
     // The first main-frame navigation is the initial load; subsequent document
     // navigations and renderer crashes invalidate any pending renderer approvals.
     let initialNavigation = true;
@@ -172,7 +183,9 @@ function createWindow(): void {
       } finally { recovering = false; }
     };
     window.on('closed', () => { void recoverDestroyedWindow(); });
-    void window.loadURL(url).catch(() => {
+    void backend.initializeExtensions().then(() => {
+      if (!currentWindow.isDestroyed()) return currentWindow.loadURL(url);
+    }).catch(() => {
       if (currentWindow.isDestroyed()) return;
       // Never expose a renderer URL or raw filesystem/network error.
       dialog.showErrorBox('启动失败', '无法加载应用界面。请重试；如果问题持续，请联系支持人员。');
